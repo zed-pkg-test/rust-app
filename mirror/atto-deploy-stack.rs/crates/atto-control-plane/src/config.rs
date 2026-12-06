@@ -38,17 +38,25 @@ impl Config {
         if runtime_token.len() < 32 {
             bail!("ATTO_RUNTIME_TOKEN must contain at least 32 bytes");
         }
+        if operator_token == runtime_token {
+            bail!("ATTO_CONTROL_TOKEN and ATTO_RUNTIME_TOKEN must be different credentials");
+        }
 
         let mut registry = RuntimeRegistry::default();
         if let Ok(raw) = std::env::var("ATTO_RUNTIME_ENDPOINTS") {
-            for entry in raw.split(',').filter(|entry| !entry.trim().is_empty()) {
+            let entries: Vec<_> = raw.split(',').map(str::trim).filter(|entry| !entry.is_empty()).collect();
+            if entries.len() > 128 {
+                bail!("ATTO_RUNTIME_ENDPOINTS supports at most 128 runtime processes");
+            }
+            for entry in entries {
                 let (id, endpoint) = entry
                     .split_once('=')
                     .context("runtime entries must use process-uuid=https://host:port/")?;
                 let id = Uuid::parse_str(id.trim()).context("invalid process UUID in ATTO_RUNTIME_ENDPOINTS")?;
                 let endpoint = Url::parse(endpoint.trim()).context("invalid runtime endpoint URL")?;
                 validate_runtime_url(&endpoint)?;
-                registry.insert(RuntimeTarget::new(id, endpoint, runtime_token.clone()));
+                registry.insert(RuntimeTarget::new(id, endpoint, runtime_token.clone()))
+                    .context("register runtime process endpoint")?;
             }
         }
 
