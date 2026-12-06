@@ -38,12 +38,16 @@ pub struct RuntimeRegistry {
 }
 
 impl RuntimeRegistry {
-    pub fn insert(&mut self, target: RuntimeTarget) {
+    pub fn insert(&mut self, target: RuntimeTarget) -> anyhow::Result<()> {
         // The registry is assembled before it is shared with request handlers.
-        Arc::get_mut(&mut self.targets)
-            .expect("cannot mutate a shared runtime registry")
-            .get_mut()
-            .insert(target.process_id.0, target);
+        let targets = Arc::get_mut(&mut self.targets)
+            .ok_or_else(|| anyhow!("cannot mutate a shared runtime registry"))?
+            .get_mut();
+        if targets.contains_key(&target.process_id.0) {
+            return Err(anyhow!("duplicate runtime process ID {}", target.process_id.0));
+        }
+        targets.insert(target.process_id.0, target);
+        Ok(())
     }
 
     pub async fn get(&self, id: Uuid) -> Option<RuntimeTarget> {
@@ -67,6 +71,9 @@ impl HttpRuntimeClient {
         let client = Client::builder()
             .timeout(timeout)
             .connect_timeout(timeout)
+            // Runtime endpoints are configured by operators, but a redirect
+            // must never forward a runtime bearer credential to another host.
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .context("build runtime HTTP client")?;
         Ok(Self { client })
@@ -178,5 +185,48 @@ impl RuntimeOperations for HttpRuntimeClient {
     async fn restart_actor(&self, target: &RuntimeTarget, actor: &ActorRef, request: &RestartActorRequest)
         -> anyhow::Result<OperationAccepted> {
         self.post_json(target, &format!("actors/{}/restart", actor.id), request).await
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_rejects_duplicate_process_identity() {
+        let process_id = Uuid::new_v4();
+        let endpoint = Url::parse("http://127.0.0.1:7444/").unwrap();
+        let mut registry = RuntimeRegistry::default();
+
+        assert!(registry.insert(RuntimeTarget::new(
+            process_id,
+            endpoint.clone(),
+            "runtime-secret-one".to_owned(),
+        )).is_ok());
+
+        let duplicate = registry.insert(RuntimeTarget::new(
+            process_id,
+            endpoint,
+            "runtime-secret-two".to_owned(),
+        ));
+        assert!(duplicate.is_err());
+    }
+
+    #[tokio::test]
+    async fn registry_returns_only_the_registered_target() {
+        let process_id = Uuid::new_v4();
+        let endpoint = Url::parse("http://127.0.0.1:7444/").unwrap();
+        let mut registry = RuntimeRegistry::default();
+        registry.insert(RuntimeTarget::new(
+            process_id,
+            endpoint.clone(),
+            "runtime-secret".to_owned(),
+        )).unwrap();
+
+        let target = registry.get(process_id).await.unwrap();
+        assert_eq!(target.process_id.0, process_id);
+        assert_eq!(target.endpoint, endpoint);
+        assert_eq!(registry.list().await.len(), 1);
     }
 }
