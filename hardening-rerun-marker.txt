@@ -1,0 +1,2 @@
+Fresh pull-request event for the exact-SHA mirrored Atto deploy stack hardening workspace.
+Authentication test now targets /api explicitly; refreshed source auth.rs blob is exact.
