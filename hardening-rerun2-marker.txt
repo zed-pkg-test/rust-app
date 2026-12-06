@@ -1,0 +1,1 @@
+Exact source mirror includes auth test URI fix b9d5bdbe4f64f4802fbce868afcec42677300098.

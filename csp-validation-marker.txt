@@ -1,0 +1,1 @@
+Exact SHA-matched Atto Console strict-CSP hardening source mirror.
