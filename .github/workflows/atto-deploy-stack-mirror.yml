@@ -1,16 +1,15 @@
-name: Atto deploy stack mirror validation
+name: Atto deploy stack mirrored-source validation
 
 on:
-  push:
-    branches:
-      - ci/atto-deploy-stack-pr1-*
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: atto-deploy-stack-mirror-${{ github.ref }}
+  group: atto-deploy-stack-mirror-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -20,7 +19,9 @@ jobs:
       run:
         working-directory: mirror/atto-deploy-stack.rs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
