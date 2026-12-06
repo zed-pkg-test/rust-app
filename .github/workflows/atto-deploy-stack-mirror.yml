@@ -1,6 +1,8 @@
 name: Atto deploy stack mirrored-source validation
 
 on:
+  push:
+    branches: [ci/atto-deploy-stack-pr1-20261206]
   pull_request:
     branches: [main]
   workflow_dispatch:
