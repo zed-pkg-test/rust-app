@@ -40,5 +40,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: atto-deploy-stack-rustfmt-${{ github.event.pull_request.head.sha || github.sha }}
-          path: mirror/atto-deploy-stack.rs/
+          path: |
+            mirror/atto-deploy-stack.rs/Cargo.toml
+            mirror/atto-deploy-stack.rs/crates/**/Cargo.toml
+            mirror/atto-deploy-stack.rs/crates/**/*.rs
+            mirror/atto-deploy-stack.rs/crates/atto-control-plane/assets/index.html
           if-no-files-found: error
