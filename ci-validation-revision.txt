@@ -1,1 +1,2 @@
 Atto deploy stack hardening rerun marker. Source tree remains under mirror/atto-deploy-stack.rs and is blob-SHA verified.
+Protocol test dependency manifest refreshed and blob-SHA matched. Formatter artifact excludes target.
