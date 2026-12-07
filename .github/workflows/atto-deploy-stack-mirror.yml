@@ -2,7 +2,7 @@ name: Atto deploy stack mirrored-source validation
 
 on:
   push:
-    branches: [ci/atto-deploy-v2-ledger-20261206]
+    branches: [ci/atto-ledger-directory-20261207]
   pull_request:
     branches: [main]
   workflow_dispatch:
