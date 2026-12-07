@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, fmt::Write as _};
 
 use atto_control_protocol::{
     API_VERSION, ActorPage, ActorRef, DeployRequest, OperationAccepted, ProcessGeneration,
@@ -15,12 +15,14 @@ use axum::{
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
     AppState,
     auth::require_bearer,
-    runtime::{RuntimeOperations, RuntimeTarget},
+    ledger::{AuditPage, OperationIntent, OperationRecord, OperationStatus},
+    runtime::{RuntimeHttpError, RuntimeOperations, RuntimeTarget},
 };
 
 #[derive(Serialize)]
@@ -92,8 +94,8 @@ async fn target(state: &AppState, process_id: Uuid) -> Result<RuntimeTarget, Api
 
 fn runtime_failure(error: anyhow::Error) -> ApiError {
     if let Some(runtime_error) = error.downcast_ref::<crate::runtime::RuntimeHttpError>() {
-        let status = if runtime_error.status == StatusCode::CONFLICT.as_u16() {
-            StatusCode::CONFLICT
+        let status = if (400..500).contains(&runtime_error.status) {
+            StatusCode::from_u16(runtime_error.status).unwrap_or(StatusCode::BAD_GATEWAY)
         } else {
             StatusCode::BAD_GATEWAY
         };
@@ -110,6 +112,152 @@ fn runtime_failure(error: anyhow::Error) -> ApiError {
         format!("{error:#}"),
         true,
     )
+}
+
+
+fn ledger_failure(error: impl std::fmt::Display) -> ApiError {
+    tracing::error!(error = %error, "durable operation ledger failure");
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "operation_ledger_unavailable",
+        "durable operation ledger unavailable; mutation was not acknowledged",
+        true,
+    )
+}
+
+fn command_fingerprint<T: Serialize>(value: &T) -> Result<String, ApiError> {
+    let bytes = serde_json::to_vec(value)
+        .map_err(|_| bad_request("command could not be normalized for idempotency"))?;
+    let digest = Sha256::digest(bytes);
+    let mut encoded = String::with_capacity(64);
+    for byte in digest {
+        let _ = write!(&mut encoded, "{byte:02x}");
+    }
+    Ok(encoded)
+}
+
+async fn record_intent(
+    state: &AppState,
+    intent: OperationIntent,
+) -> Result<(OperationRecord, bool), ApiError> {
+    let ledger = state.ledger.clone();
+    tokio::task::spawn_blocking(move || ledger.record_intent(&intent))
+        .await
+        .map_err(ledger_failure)?
+        .map_err(|error| {
+            if error.to_string().contains("idempotency key was already used for a different command") {
+                ApiError::new(
+                    StatusCode::CONFLICT,
+                    "idempotency_key_conflict",
+                    "idempotency key already identifies a different command",
+                    false,
+                )
+            } else {
+                ledger_failure(error)
+            }
+        })
+}
+
+fn accepted_from_record(record: &OperationRecord) -> Result<Option<OperationAccepted>, ApiError> {
+    if !matches!(
+        &record.status,
+        OperationStatus::Accepted | OperationStatus::Running | OperationStatus::Converged
+    ) {
+        return Ok(None);
+    }
+    let operation_id = record.runtime_operation_id.ok_or_else(|| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "missing_runtime_receipt",
+            "accepted operation is missing its runtime receipt",
+            false,
+        )
+    })?;
+    let accepted_at_unix_ms = record.runtime_accepted_at_unix_ms.ok_or_else(|| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "missing_runtime_timestamp",
+            "accepted operation is missing its runtime timestamp",
+            false,
+        )
+    })?;
+    Ok(Some(OperationAccepted {
+        api_version: API_VERSION,
+        operation_id,
+        accepted_at_unix_ms,
+        message: record
+            .runtime_message
+            .clone()
+            .unwrap_or_else(|| "Runtime accepted the operation".to_owned()),
+    }))
+}
+
+async fn record_runtime_acceptance(
+    state: &AppState,
+    operation_id: Uuid,
+    accepted: &OperationAccepted,
+) -> Result<(), ApiError> {
+    if accepted.api_version != API_VERSION
+        || accepted.operation_id.is_nil()
+        || accepted.accepted_at_unix_ms == 0
+    {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "invalid_runtime_receipt",
+            "runtime returned an invalid operation receipt",
+            true,
+        ));
+    }
+    let ledger = state.ledger.clone();
+    let runtime_id = accepted.operation_id;
+    let accepted_at = accepted.accepted_at_unix_ms;
+    let message = "Runtime accepted the operation".to_owned();
+    tokio::task::spawn_blocking(move || {
+        ledger.accept_runtime_operation(operation_id, runtime_id, accepted_at, &message)
+    })
+    .await
+    .map_err(ledger_failure)?
+    .map(|_| ())
+    .map_err(ledger_failure)
+}
+
+async fn record_dispatch_unknown(
+    state: &AppState,
+    operation_id: Uuid,
+    summary: &'static str,
+) -> Result<(), ApiError> {
+    let ledger = state.ledger.clone();
+    tokio::task::spawn_blocking(move || {
+        ledger.record_dispatch_unknown(operation_id, "runtime_outcome_unknown", summary)
+    })
+    .await
+    .map_err(ledger_failure)?
+    .map(|_| ())
+    .map_err(ledger_failure)
+}
+
+async fn record_runtime_rejection(
+    state: &AppState,
+    operation_id: Uuid,
+    status: u16,
+    summary: &'static str,
+) -> Result<(), ApiError> {
+    let ledger = state.ledger.clone();
+    let reason_code = format!("runtime_http_{status}");
+    tokio::task::spawn_blocking(move || {
+        ledger.record_runtime_rejection(operation_id, &reason_code, summary)
+    })
+    .await
+    .map_err(ledger_failure)?
+    .map(|_| ())
+    .map_err(ledger_failure)
+}
+
+fn is_definitive_runtime_rejection(error: &anyhow::Error) -> Option<u16> {
+    error
+        .downcast_ref::<RuntimeHttpError>()
+        .filter(|runtime| (400..500).contains(&runtime.status) && !runtime.retryable)
+        .map(|runtime| runtime.status)
 }
 
 fn validate_snapshot(
@@ -322,6 +470,7 @@ async fn process_actors(
     Ok(Json(page))
 }
 
+
 async fn scale_group(
     State(state): State<AppState>,
     Path((process_id, group)): Path<(Uuid, String)>,
@@ -334,13 +483,56 @@ async fn scale_group(
     validate_process_generation(request.expected_process_generation)
         .map_err(|e| bad_request(e.to_string()))?;
     let process = target(&state, process_id).await?;
-    let accepted = state
-        .runtime
-        .scale_group(&process, &group, &request)
-        .await
-        .map_err(runtime_failure)?;
-    Ok(Json(accepted))
+    let (operation, duplicate) = record_intent(&state, OperationIntent {
+        idempotency_key: request.idempotency_key,
+        kind: "scale_group".into(),
+        target: format!(
+            "process:{process_id}/process-generation:{}/group:{group}",
+            request.expected_process_generation
+        ),
+        principal: "shared-token:local-operator".into(),
+        request_fingerprint: command_fingerprint(&request)?,
+        safe_summary: format!("Set group {group} desired replicas to {}", request.desired_replicas),
+        correlation_id: None,
+    }).await?;
+    if duplicate {
+        if let Some(accepted) = accepted_from_record(&operation)? {
+            return Ok(Json(accepted));
+        }
+        if operation.status == OperationStatus::Failed {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "operation_already_failed",
+                "operation already failed; use a new idempotency key for a new attempt",
+                false,
+            ));
+        }
+    }
+    match state.runtime.scale_group(&process, &group, &request).await {
+        Ok(accepted) => {
+            record_runtime_acceptance(&state, operation.operation_id, &accepted).await?;
+            Ok(Json(accepted))
+        }
+        Err(error) => {
+            if let Some(status) = is_definitive_runtime_rejection(&error) {
+                record_runtime_rejection(
+                    &state,
+                    operation.operation_id,
+                    status,
+                    "Runtime definitively rejected the scale request",
+                ).await?;
+            } else {
+                record_dispatch_unknown(
+                    &state,
+                    operation.operation_id,
+                    "Runtime outcome is unknown; retry with the same idempotency key",
+                ).await?;
+            }
+            Err(runtime_failure(error))
+        }
+    }
 }
+
 
 async fn deploy(
     State(state): State<AppState>,
@@ -369,13 +561,61 @@ async fn deploy(
         ));
     }
     let process = target(&state, process_id).await?;
-    let accepted = state
-        .runtime
-        .deploy(&process, &request)
-        .await
-        .map_err(runtime_failure)?;
-    Ok(Json(accepted))
+    let (operation, duplicate) = record_intent(&state, OperationIntent {
+        idempotency_key: request.idempotency_key,
+        kind: "deploy".into(),
+        target: format!(
+            "process:{process_id}/process-generation:{}/application:{}/group:{}",
+            request.expected_process_generation,
+            request.application,
+            request.group
+        ),
+        principal: "shared-token:local-operator".into(),
+        request_fingerprint: command_fingerprint(&request)?,
+        safe_summary: format!(
+            "Deploy {} version {} with {} replicas",
+            request.application, request.version, request.replicas
+        ),
+        correlation_id: None,
+    }).await?;
+    if duplicate {
+        if let Some(accepted) = accepted_from_record(&operation)? {
+            return Ok(Json(accepted));
+        }
+        if operation.status == OperationStatus::Failed {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "operation_already_failed",
+                "operation already failed; use a new idempotency key for a new attempt",
+                false,
+            ));
+        }
+    }
+    match state.runtime.deploy(&process, &request).await {
+        Ok(accepted) => {
+            record_runtime_acceptance(&state, operation.operation_id, &accepted).await?;
+            Ok(Json(accepted))
+        }
+        Err(error) => {
+            if let Some(status) = is_definitive_runtime_rejection(&error) {
+                record_runtime_rejection(
+                    &state,
+                    operation.operation_id,
+                    status,
+                    "Runtime definitively rejected the deployment request",
+                ).await?;
+            } else {
+                record_dispatch_unknown(
+                    &state,
+                    operation.operation_id,
+                    "Runtime outcome is unknown; retry with the same idempotency key",
+                ).await?;
+            }
+            Err(runtime_failure(error))
+        }
+    }
 }
+
 
 async fn restart_actor(
     State(state): State<AppState>,
@@ -396,12 +636,59 @@ async fn restart_actor(
     }
     let process = target(&state, process_id).await?;
     let actor: ActorRef = request.actor.clone();
-    let accepted = state
-        .runtime
-        .restart_actor(&process, &actor, &request)
-        .await
-        .map_err(runtime_failure)?;
-    Ok(Json(accepted))
+    let (operation, duplicate) = record_intent(&state, OperationIntent {
+        idempotency_key: request.idempotency_key,
+        kind: "restart_actor".into(),
+        target: format!(
+            "process:{process_id}/process-generation:{}/actor:{}/generation:{}",
+            request.expected_process_generation,
+            actor.id,
+            actor.generation
+        ),
+        principal: "shared-token:local-operator".into(),
+        request_fingerprint: command_fingerprint(&request)?,
+        safe_summary: format!(
+            "Request restart for actor {} generation {}",
+            actor.id, actor.generation
+        ),
+        correlation_id: None,
+    }).await?;
+    if duplicate {
+        if let Some(accepted) = accepted_from_record(&operation)? {
+            return Ok(Json(accepted));
+        }
+        if operation.status == OperationStatus::Failed {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "operation_already_failed",
+                "operation already failed; use a new idempotency key for a new attempt",
+                false,
+            ));
+        }
+    }
+    match state.runtime.restart_actor(&process, &actor, &request).await {
+        Ok(accepted) => {
+            record_runtime_acceptance(&state, operation.operation_id, &accepted).await?;
+            Ok(Json(accepted))
+        }
+        Err(error) => {
+            if let Some(status) = is_definitive_runtime_rejection(&error) {
+                record_runtime_rejection(
+                    &state,
+                    operation.operation_id,
+                    status,
+                    "Runtime definitively rejected the actor restart request",
+                ).await?;
+            } else {
+                record_dispatch_unknown(
+                    &state,
+                    operation.operation_id,
+                    "Runtime outcome is unknown; retry with the same idempotency key",
+                ).await?;
+            }
+            Err(runtime_failure(error))
+        }
+    }
 }
 
 pub fn router(state: AppState, token: std::sync::Arc<str>) -> Router {
@@ -418,6 +705,8 @@ pub fn router(state: AppState, token: std::sync::Arc<str>) -> Router {
             "/processes/{process_id}/actors/{actor_id}/restart",
             post(restart_actor),
         )
+        .route("/operations/{operation_id}", get(get_operation))
+        .route("/audit/events", get(list_audit_events))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(middleware::map_response(harden_api_response))
         .layer(middleware::from_fn_with_state(token, require_bearer));
@@ -672,4 +961,45 @@ mod tests {
         };
         assert!(validate_actor_page(&target, process_generation, page, 10).is_err());
     }
+
+    #[test]
+    fn command_fingerprint_binds_idempotency_to_process_incarnation() {
+        let key = Uuid::new_v4();
+        let command = |generation| ScaleGroupRequest {
+            api_version: API_VERSION,
+            desired_replicas: 3,
+            expected_generation: 7,
+            expected_process_generation: generation,
+            idempotency_key: key,
+        };
+        let old_boot = command(Uuid::new_v4());
+        let restarted_boot = command(Uuid::new_v4());
+        let old_fingerprint = command_fingerprint(&old_boot).unwrap();
+        let new_fingerprint = command_fingerprint(&restarted_boot).unwrap();
+        assert_ne!(old_fingerprint, new_fingerprint);
+    }
+
+    #[test]
+    fn stale_generation_conflict_is_definitive_but_transport_failure_is_not() {
+        let stale = anyhow::Error::new(RuntimeHttpError {
+            status: StatusCode::CONFLICT.as_u16(),
+            code: "stale_process_generation".into(),
+            message: "process restarted".into(),
+            retryable: false,
+        });
+        let unavailable = anyhow::Error::new(RuntimeHttpError {
+            status: StatusCode::SERVICE_UNAVAILABLE.as_u16(),
+            code: "runtime_unavailable".into(),
+            message: "runtime unavailable".into(),
+            retryable: true,
+        });
+        assert_eq!(is_definitive_runtime_rejection(&stale), Some(409));
+        assert_eq!(
+            is_definitive_runtime_rejection(&unavailable),
+            None
+        );
+        let transport = anyhow::anyhow!("connection reset before response");
+        assert_eq!(is_definitive_runtime_rejection(&transport), None);
+    }
+
 }
