@@ -2,7 +2,7 @@ name: Atto deploy stack mirrored-source validation
 
 on:
   push:
-    branches: [ci/atto-deploy-stack-pr1-20261206]
+    branches: [ci/atto-deploy-v2-ledger-20261206]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -35,6 +35,8 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo test --workspace --all-targets
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run exhaustive v2 operation-ledger model
+        run: python3 formal/verify_operation_ledger_v2.py
       - name: Preserve rustfmt output
         if: always()
         uses: actions/upload-artifact@v4
