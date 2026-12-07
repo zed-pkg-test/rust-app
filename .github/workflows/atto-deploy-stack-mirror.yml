@@ -33,6 +33,8 @@ jobs:
       - name: Format mirrored source
         run: cargo fmt --all
       - run: cargo fmt --all -- --check
+      - name: Compile all workspace targets
+        run: cargo check --workspace --all-targets
       - run: cargo test --workspace --all-targets
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run exhaustive v2 operation-ledger model
