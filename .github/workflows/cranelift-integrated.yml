@@ -40,6 +40,7 @@ jobs:
           bash -euo pipefail ../qualification/host-array-word-address.yml.sh
           for OPT in debug optimized; do
             export OPT
+            export MODE="$OPT"
             bash -euo pipefail ../qualification/cleanup-ordinal-actual-refinement.yml.sh
             bash -euo pipefail ../qualification/cleanup-ordinal-mask-refinement.yml.sh
           done
