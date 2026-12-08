@@ -1,0 +1,115 @@
+name: Current nested owner and identity framing qualification
+on:
+  push:
+    branches: ['ci/current-nested-owner-and-identity-20261208']
+    paths: ['.github/workflows/current-nested-owner-and-identity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  owner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public source and verify root
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 6e8b8812427c16fca8c153b295a829c5110ff46f
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 6e8b8812427c16fca8c153b295a829c5110ff46f
+          test "$(git -C source rev-parse HEAD^{tree})" = bcc48de5505ab8828e0b2dc25baf7881b9143d0f
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute material qualification 1
+        working-directory: source
+        env:
+          EXPECTED: 6e8b8812427c16fca8c153b295a829c5110ff46f
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          rustc --edition=2024 --test -D warnings tests/owner_storage_v1_standalone.rs -o "$RUNNER_TEMP/owner"
+          "$RUNNER_TEMP/owner"
+          bash tests/owner_storage_v1_compile_fail.sh
+      - name: Execute material qualification 2
+        working-directory: source
+        env:
+          EXPECTED: 6e8b8812427c16fca8c153b295a829c5110ff46f
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --edition=2024 --test -D warnings -C opt-level=3 -C overflow-checks=yes tests/owner_storage_v1_standalone.rs -o "$RUNNER_TEMP/owner-opt"
+          "$RUNNER_TEMP/owner-opt"
+      - name: Execute material qualification 3
+        working-directory: source
+        env:
+          EXPECTED: 6e8b8812427c16fca8c153b295a829c5110ff46f
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -T:30 formal/OwnerPrefixTransactionV1.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          test "$(git hash-object formal/OwnerPrefixTransactionV1.smt2)" = 1312c1df51b47b20d0c13942d3d7021ec15a8b2d
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s = Path("formal/OwnerPrefixTransactionV1.smt2").read_text()
+          mutants = [
+            ("capacity", "(bvult len cap) (distinct gen max) payload-ok", "(bvule len cap) (distinct gen max) payload-ok", 1),
+            ("wrap", "(distinct gen max) payload-ok))", "payload-ok))", 2),
+            ("partial-write", "(ite admitted (store (store data len a) (bvadd cap len) b) data)", "(ite admitted (store (store data len a) (bvadd cap len) b) (store data len a))", 3),
+            ("missing-second", "(store (store data len a) (bvadd cap len) b)", "(store data len a)", 4),
+            ("overwrite-prefix", "(store (store data len a) (bvadd cap len) b)", "(store (store (store data (_ bv0 64) a) len a) (bvadd cap len) b)", 5),
+            ("no-length", "(ite admitted (bvadd len one) len)", "len", 6),
+          ]
+          for name, old, new, q in mutants:
+              if s.count(old) != 1:
+                  raise SystemExit("nonunique mutation: " + name)
+              p = subprocess.run(["z3", "-in", "-smt2"], input=s.replace(old, new, 1), text=True, capture_output=True, timeout=60, check=True)
+              out = p.stdout.splitlines()
+              if p.stderr or len(out) != 9 or any(x not in ("sat", "unsat") for x in out) or out[q-1] != "sat":
+                  raise SystemExit(f"undetected mutation: {name}: {out} {p.stderr}")
+              print("OWNER_PREFIX_MUTANT_DETECTED", name, q)
+          PY
+      - name: Verify tracked source unchanged
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public source and verify root
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git d35dc9b8c1f3a2bd95c5c88101f44225a918e6f7
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = d35dc9b8c1f3a2bd95c5c88101f44225a918e6f7
+          test "$(git -C source rev-parse HEAD^{tree})" = e8f4460eef4316bb79e9f6d1520c8c5d2bd99c69
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute material qualification 1
+        working-directory: source
+        env:
+          EXPECTED: d35dc9b8c1f3a2bd95c5c88101f44225a918e6f7
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --version
+          bash tests/identity_census.sh
+          bash tests/run_identity_negative_census.sh
+          cargo check --locked --lib
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3=4.8.12-3.1build1
+          test "$(git hash-object verification/formal/run-identity-wire-framing.sh)" = 0ecbb79c4c2e03d619acfb99cde91e0080dc617a
+          bash verification/formal/run-identity-wire-framing.sh
+          timeout 60s z3 -smt2 verification/formal/identity-sequence-framing.smt2 > "$RUNNER_TEMP/sequence.out" 2> "$RUNNER_TEMP/sequence.err"
+          test ! -s "$RUNNER_TEMP/sequence.err"
+          printf '%s\n' unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/sequence.out"
+          cat "$RUNNER_TEMP/sequence.out"
+      - name: Verify tracked source unchanged
+        working-directory: source
+        run: git diff --exit-code HEAD --
