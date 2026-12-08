@@ -1,0 +1,31 @@
+name: Exact public dotnet identity census
+on:
+  push:
+    branches: ['ci/public-net-identity-905-eface436']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact anonymous public checkout
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git eface43616ccbc19b0c81eb421715f9b0940e90e
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = eface43616ccbc19b0c81eb421715f9b0940e90e
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = dcb09f5fbcc09b629d9b838aba245456105d6bf6
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute actual production encoder
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          dotnet --version
+          dotnet run --project verification/IdentityCensus/IdentityCensus.csproj -c Release
+          git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
+          git diff --exit-code
