@@ -1,0 +1,61 @@
+name: Shared Atto queue lease guest exact candidate qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/shared-lease.yml']
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.java.git c0ee51ffca09a43c59b506b184329140583733b0
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = c0ee51ffca09a43c59b506b184329140583733b0
+          test "$(git -C source rev-parse HEAD^{tree})" = 30a26c8880a6a87ae7928cfa4be0c6db94039bb3
+          test "$(git -C source hash-object contracts/queue-delivery-v1/lease-guards.atto)" = 3618b3090f30a25c727d47538b811ed82bd87175
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sha256sum source/contracts/queue-delivery-v1/lease-guards.atto
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Execute source guest and mutants
+        working-directory: source
+        run: |
+          set -euo pipefail
+          mvn -B -ntp -Dores.runtime.carriers=native -Dtest=QueueDeliveryLeaseGuestTest -DfailIfNoTests=true test
+          report=target/surefire-reports/TEST-dev.oreslang.QueueDeliveryLeaseGuestTest.xml
+          test -s "$report"
+          grep -F 'tests="1"' "$report"
+          grep -F 'skipped="0"' "$report"
+          grep -F 'failures="0"' "$report"
+          grep -F 'errors="0"' "$report"
+          echo 'QUEUE_DELIVERY_SCALAR_PASS cases=27 mutants=5'
+          git diff --exit-code HEAD --
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git f4d5879ac8231e62e64f7dd9ed482b93df579bb6
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = f4d5879ac8231e62e64f7dd9ed482b93df579bb6
+          test "$(git -C source rev-parse HEAD^{tree})" = a9b4753b3b09016dbbb822cc22e3067c2e781879
+          test "$(git -C source hash-object contracts/queue-delivery-v1/lease-guards.atto)" = 3618b3090f30a25c727d47538b811ed82bd87175
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sha256sum source/contracts/queue-delivery-v1/lease-guards.atto
+      - name: Build actual compiler and execute shared guest
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --bin attoc
+          node tests/queue-delivery-v1.mjs "$PWD/target/release/attoc"
+          git diff --exit-code HEAD --
