@@ -1,0 +1,34 @@
+name: Cranelift host identity qualification
+on:
+  push:
+    branches: ['ci/cranelift-781-0b845d78']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 0b845d789861ab5e6e96bc960e86ca4d5b0d2820
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 0b845d789861ab5e6e96bc960e86ca4d5b0d2820
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = e9f18fed1b58bbd83fbcc329b159a99c676b1b9b
+      - name: Execute canonical and rejection census
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          rustc --version
+          bash tests/identity_census.sh
+          bash tests/run_identity_negative_census.sh
+      - name: Check actual host library integration
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          cargo check --locked --lib
+          git diff --exit-code
+          git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
