@@ -1,0 +1,24 @@
+name: Unsigned quorum admission Java reference
+on:
+  pull_request:
+    paths:
+      - 'verification/quorum-admission/**'
+      - '.github/workflows/quorum-admission.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: |
+          javac -Xlint:all -Werror -d /tmp/quorum verification/quorum-admission/QuorumAcceptorReference.java
+          java -Xint -cp /tmp/quorum QuorumAcceptorReference
+          java -cp /tmp/quorum QuorumAcceptorReference
