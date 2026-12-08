@@ -1,0 +1,59 @@
+name: Exact public cache and identity qualification
+on:
+  push:
+    branches: ['ci/public-cache-leases-1578-and-identity-20261207']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-platform-conformance
+            head: 2267a39fac2192e238231e83d0b701af9c06f5d2
+            tree: dddfb50dbf24df80d3f0fa0b8a1e194b402a3de1
+            kind: cache
+          - repo: atto-source.rs
+            head: 4dcd7eb3c771f944b4b2fc300fc81c226180a4aa
+            tree: 189c4c368fab96a877b42078310b2b567013a61a
+            kind: rust
+          - repo: atto-source.llvm
+            head: 9e4e5f489fa962419d581b66bce97e60b32a8bf1
+            tree: 8eae9b77826114c3839132b4d8ad8076b5c3f5fe
+            kind: llvm
+    steps:
+      - name: Anonymous exact public checkout
+        env:
+          SOURCE_REPO: ${{ matrix.repo }}
+          SOURCE_HEAD: ${{ matrix.head }}
+          SOURCE_TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$SOURCE_REPO.git" "$SOURCE_HEAD"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+      - name: Execute cooperative reader lease harness
+        if: matrix.kind == 'cache'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          node --version
+          flock --version
+          node research/persistent-cache/conformance/test-reader-leases.mjs
+      - name: Execute actual Rust and LLVM metadata tests
+        if: matrix.kind != 'cache'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          rustc --version
+          bash tests/run_identity_negative_census.sh
+          if test -f tests/identity_census.sh; then bash tests/identity_census.sh; fi
+      - name: Record exact qualified identity
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          test -z "$(git status --porcelain)"
+          git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
