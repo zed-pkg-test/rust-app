@@ -1,0 +1,114 @@
+name: Atto public exact-head identity qualification
+on:
+  push:
+    branches: ['ci/atto-identity-public-qualification-20261208']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: java
+            head: b5eba5e37a752bff5185f5b0840bd17df5afb37e
+            tree: 289dac8a4972e2284f40fb63edfafaaeb94ef633
+          - backend: llvm
+            head: 2381b61b52628a1dc9283e90af797d11045254ed
+            tree: bdf99a3aab0d9b986296da309278665d5ea60212
+          - backend: cranelift
+            head: 85f82f44410188a611551543b6ab5f8165cea3cb
+            tree: 9b972d7a4488224f57528b968a368881f9038e5b
+          - backend: forge
+            head: eacff727615758f8501177734e734b1b39ee7a5a
+            tree: 5e5e7c2b57799782f55884a777607add1f3e9ea3
+          - backend: js
+            head: dd61f25ca0749a49a0049312f0c3cbfd4b5c2b6d
+            tree: d1e1f3e0316b7b2f71b64c58c4fc51a45f41d537
+          - backend: rs
+            head: 13cf27f312326bd9dfc78618035d1061508c4a3d
+            tree: 29d4fa32d496aff29e75b0a60270ca6f94292cba
+    env:
+      BACKEND: ${{ matrix.backend }}
+      SOURCE_HEAD: ${{ matrix.head }}
+      SOURCE_TREE: ${{ matrix.tree }}
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Anonymous exact public source checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$SOURCE_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git write-tree)" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Actual production encoder and scoped compiler integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          case "$BACKEND" in
+            java)
+              export JAVA_HOME="${JAVA_HOME_21_X64:?JDK21 missing}"
+              export PATH="$JAVA_HOME/bin:$PATH"
+              javac -version
+              mkdir "$RUNNER_TEMP/java-classes"
+              javac --release 21 -Xlint:all -Werror -d "$RUNNER_TEMP/java-classes" src/main/java/dev/oreslang/compiler/IncrementalDeclarationId.java src/test/java/dev/oreslang/compiler/IdentityCensus.java src/test/java/dev/oreslang/compiler/IdentityNegativeCensus.java
+              java -cp "$RUNNER_TEMP/java-classes" dev.oreslang.compiler.IdentityCensus
+              java -cp "$RUNNER_TEMP/java-classes" dev.oreslang.compiler.IdentityNegativeCensus
+              ;;
+            llvm|cranelift)
+              rustc --version
+              bash tests/identity_census.sh
+              bash tests/run_identity_negative_census.sh
+              if [[ "$BACKEND" == cranelift ]]; then CARGO_TARGET_DIR="$RUNNER_TEMP/cargo-target" cargo check --locked --lib; fi
+              ;;
+            forge)
+              bash tests/declaration_identity_census.sh
+              ;;
+            js)
+              node --version
+              node tests/identity-census.mjs
+              node --test tests/incremental-declaration-id.test.mjs tests/incremental-declaration-parity.test.mjs tests/identity-negative-census.test.mjs
+              ;;
+            rs)
+              rustc --version
+              rustc --edition=2021 --test -D warnings src/incremental_declaration_id.rs -o "$RUNNER_TEMP/identity-tests"
+              "$RUNNER_TEMP/identity-tests"
+              CARGO_TARGET_DIR="$RUNNER_TEMP/cargo-target" cargo test --locked --test incremental_build --test static_import_graph
+              ;;
+            *) exit 2;;
+          esac
+      - name: Shared formal transcript and four mutation controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3=4.8.12-3.1build1
+          test "$(git hash-object verification/formal/run-identity-wire-framing.sh)" = 0ecbb79c4c2e03d619acfb99cde91e0080dc617a
+          bash verification/formal/run-identity-wire-framing.sh
+          if [[ "$BACKEND" == rs ]]; then
+            timeout 60s z3 -smt2 verification/formal/incremental-import-refresh.smt2 > "$RUNNER_TEMP/refresh.out" 2> "$RUNNER_TEMP/refresh.err"
+            test ! -s "$RUNNER_TEMP/refresh.err"
+            printf '%s\n' unsat unsat unsat unsat unsat sat > "$RUNNER_TEMP/refresh.expected"
+            diff -u "$RUNNER_TEMP/refresh.expected" "$RUNNER_TEMP/refresh.out"
+            cat "$RUNNER_TEMP/refresh.out"
+          fi
+      - name: Exact source unchanged after execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git write-tree)" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
