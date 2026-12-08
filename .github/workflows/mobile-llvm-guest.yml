@@ -1,0 +1,39 @@
+name: Exact public mobile LLVM native guest
+on:
+  push:
+    branches: [ci/public-mobile-llvm-21fc357-20261208]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact public trees
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          fetch_exact() {
+            git init "$4"
+            git -C "$4" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$1.git" "$2"
+            git -C "$4" checkout --detach FETCH_HEAD
+            test "$(git -C "$4" rev-parse HEAD)" = "$2"
+            test "$(git -C "$4" rev-parse 'HEAD^{tree}')" = "$3"
+            git -C "$4" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-platform.mobile 21fc357030c463af4ee478580ecddd8adff75fed 6db582c6c2053b203cca8edd63180bf8e122040d "$RUNNER_TEMP/mobile"
+          fetch_exact atto-source.llvm b43f9cedc5ce86a211e91c44ee5ef1d99c84b97c f0012c9798c0ea72355d3b028990bf931e36a800 "$RUNNER_TEMP/llvm"
+          test -x "$RUNNER_TEMP/mobile/webview/llvm-actor-parity-v1/check-native.sh"
+      - name: Build real LLVM compiler
+        run: |
+          set -euo pipefail
+          if ! command -v llvm-config; then sudo apt-get update && sudo apt-get install -y llvm-dev clang; fi
+          llvm-config --version
+          cmake -S "$RUNNER_TEMP/llvm" -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc -j2
+      - name: Execute actual native actor guests
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/mobile/webview/llvm-actor-parity-v1/check-native.sh" "$RUNNER_TEMP/llvm" "$RUNNER_TEMP/build/oreslang-llvmc"
+          git -C "$RUNNER_TEMP/llvm" diff --exit-code HEAD
+          git -C "$RUNNER_TEMP/mobile" diff --exit-code HEAD
