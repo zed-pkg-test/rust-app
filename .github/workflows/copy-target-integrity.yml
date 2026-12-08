@@ -1,0 +1,23 @@
+name: Exact public copy target corpus integrity
+on:
+  push:
+    branches: ['ci/conformance-605-targets-b685f662']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source and execute target integrity
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-platform-conformance.git b685f662fcebbd9571921defb86cc4d5c7c8dd86
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = b685f662fcebbd9571921defb86cc4d5c7c8dd86
+          test "$(git rev-parse 'HEAD^{tree}')" = 97394f091b344a15bd65c3ae8fd27e1893ee73f0
+          node --test tests/copy-ownership-parity-v1.test.mjs tests/copy-ownership-admission-targets.test.mjs
+          git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
