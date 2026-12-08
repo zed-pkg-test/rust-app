@@ -1,0 +1,187 @@
+name: Cranelift exact owner array proof and graph qualification
+on:
+  push:
+    branches: ['ci/cranelift-owner-array-order-20261208']
+    paths: ['.github/workflows/cranelift-owner-array-order-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  owner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Fetch exact public source and verify tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 616dbe53549f5756d06c376c51459a8f0da71de0
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 616dbe53549f5756d06c376c51459a8f0da71de0
+          test "$(git rev-parse HEAD^{tree})" = 777b491532de57a6dcf385190ec982ae1d22853a
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned qualification commands 1
+        working-directory: source
+        env:
+          EXPECTED: 616dbe53549f5756d06c376c51459a8f0da71de0
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          rustc --edition=2024 --test -D warnings tests/owner_storage_v1_standalone.rs -o "$RUNNER_TEMP/owner"
+          "$RUNNER_TEMP/owner"
+          bash tests/owner_storage_v1_compile_fail.sh
+      - name: Execute source-owned qualification commands 2
+        working-directory: source
+        env:
+          EXPECTED: 616dbe53549f5756d06c376c51459a8f0da71de0
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --edition=2024 --test -D warnings -C opt-level=3 -C overflow-checks=yes tests/owner_storage_v1_standalone.rs -o "$RUNNER_TEMP/owner-opt"
+          "$RUNNER_TEMP/owner-opt"
+      - name: Execute source-owned qualification commands 3
+        working-directory: source
+        env:
+          EXPECTED: 616dbe53549f5756d06c376c51459a8f0da71de0
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -T:30 formal/OwnerPrefixTransactionV1.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          test "$(git hash-object formal/OwnerPrefixTransactionV1.smt2)" = 1312c1df51b47b20d0c13942d3d7021ec15a8b2d
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s = Path("formal/OwnerPrefixTransactionV1.smt2").read_text()
+          mutants = [
+            ("capacity", "(bvult len cap) (distinct gen max) payload-ok", "(bvule len cap) (distinct gen max) payload-ok", 1),
+            ("wrap", "(distinct gen max) payload-ok))", "payload-ok))", 2),
+            ("partial-write", "(ite admitted (store (store data len a) (bvadd cap len) b) data)", "(ite admitted (store (store data len a) (bvadd cap len) b) (store data len a))", 3),
+            ("missing-second", "(store (store data len a) (bvadd cap len) b)", "(store data len a)", 4),
+            ("overwrite-prefix", "(store (store data len a) (bvadd cap len) b)", "(store (store (store data (_ bv0 64) a) len a) (bvadd cap len) b)", 5),
+            ("no-length", "(ite admitted (bvadd len one) len)", "len", 6),
+          ]
+          for name, old, new, q in mutants:
+              if s.count(old) != 1:
+                  raise SystemExit("nonunique mutation: " + name)
+              p = subprocess.run(["z3", "-in", "-smt2"], input=s.replace(old, new, 1), text=True, capture_output=True, timeout=60, check=True)
+              out = p.stdout.splitlines()
+              if p.stderr or len(out) != 9 or any(x not in ("sat", "unsat") for x in out) or out[q-1] != "sat":
+                  raise SystemExit(f"undetected mutation: {name}: {out} {p.stderr}")
+              print("OWNER_PREFIX_MUTANT_DETECTED", name, q)
+          PY
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  array-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Fetch exact public source and verify tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 4fcb3db0eb52cf9d7dded7624c6d78fb1d75592a
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4fcb3db0eb52cf9d7dded7624c6d78fb1d75592a
+          test "$(git rev-parse HEAD^{tree})" = 8e008aa853b67224900dab0e749b3acdd26b5bcd
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned qualification commands 1
+        working-directory: source
+        env:
+          EXPECTED: 4fcb3db0eb52cf9d7dded7624c6d78fb1d75592a
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          cases = [
+            ("cleanup-ordinal-transition-v1.smt2", "5691a79f5d729b0e67c54e41d128dfb316c123a0", 6, 4, [
+              ("init-noop", "(bvor (p count) (bvshl one count))", "(p count)", 1),
+              ("drop-low", "(bvand (p count) (bvnot (bvshl one (bvsub count one))))", "(bvand (p count) (bvnot one))", 2)]),
+            ("growing-array-frame-layout-v1.smt2", "be9a243a8d2b048f1f6f87d47ac8632ae5427225", 8, 6, [
+              ("wrong-base", "(define-fun base () (_ BitVec 64) (bvsub cap one))", "(define-fun base () (_ BitVec 64) cap)", 1),
+              ("wrong-charge", "(define-fun bytes () (_ BitVec 64) (bvmul end eight))", "(define-fun bytes () (_ BitVec 64) end)", 7)]),
+            ("growing-array-copy-invariant-v1.smt2", "c67bab96a356823b614e5ab04e9f1421313191bb", 7, 5, [
+              ("omit-destination", "(store (store mem (+ new j) (select mem (+ old j))) (+ old j) zero)", "(store mem (+ old j) zero)", 2),
+              ("omit-clear", "(store (store mem (+ new j) (select mem (+ old j))) (+ old j) zero)", "(store mem (+ new j) (select mem (+ old j)))", 2),
+              ("clear-first", "(store (store mem (+ new j) (select mem (+ old j))) (+ old j) zero)", "(store (store mem (+ old j) zero) (+ new j) zero)", 2),
+              ("clobber-last", "(store mem (+ new cap) value)", "(store mem (+ new (- cap 1)) value)", 6)]),
+          ]
+          def solve(model):
+              p = subprocess.run(["z3", "-in", "-smt2"], input=model, text=True, capture_output=True, timeout=60, check=True)
+              out = p.stdout.splitlines()
+              if p.stderr or any(x not in ("sat", "unsat") for x in out):
+                  raise SystemExit(f"invalid solver output: {p.stderr} {out}")
+              return out
+          for name, sha, u, s, mutations in cases:
+              path = Path("formal") / name
+              actual = subprocess.run(["git", "hash-object", str(path)], text=True, capture_output=True, check=True).stdout.strip()
+              if actual != sha:
+                  raise SystemExit(f"blob mismatch {path}: {actual}")
+              model = path.read_text()
+              expected = ["unsat"] * u + ["sat"] * s
+              if solve(model) != expected:
+                  raise SystemExit("baseline mismatch: " + name)
+              print(f"ABSTRACT_PROOF_PASS {name} unsat={u} sat={s}")
+              for tag, old, new, q in mutations:
+                  if model.count(old) != 1:
+                      raise SystemExit("nonunique mutation: " + tag)
+                  out = solve(model.replace(old, new, 1))
+                  if len(out) != len(expected) or out[q-1] != "sat":
+                      raise SystemExit(f"undetected mutation: {tag}: {out}")
+                  print(f"ABSTRACT_MUTANT_DETECTED {name} {tag} query={q}")
+          print("ABSTRACT_ARRAY_CLEANUP_PASS baseline=36 unsat=21 sat=15 mutations=8")
+          PY
+          git diff --exit-code HEAD --
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  graph:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Fetch exact public source and verify tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git f69921cef5eb07ec4aa0aa8762552df4a2faf220
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f69921cef5eb07ec4aa0aa8762552df4a2faf220
+          test "$(git rev-parse HEAD^{tree})" = 982ec1ec8789b018d89568c4f75e072e4902a7a4
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned qualification commands 1
+        working-directory: source
+        env:
+          EXPECTED: f69921cef5eb07ec4aa0aa8762552df4a2faf220
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo test --locked --lib production_order_refinement:: -- --nocapture | tee "$RUNNER_TEMP/order.log"
+          grep -E '^PRODUCTION_ORDER_REFINEMENT cases=65536 accepted=[0-9]+ fallback=[0-9]+ rejected=[0-9]+$' "$RUNNER_TEMP/order.log"
+          cargo test --locked --release --lib production_order_five_vertices:: -- --nocapture | tee "$RUNNER_TEMP/five.log"
+          grep -E '^PRODUCTION_ORDER_FIVE cases=1048576 admitted=[0-9]+ fallback=[0-9]+ denied=[0-9]+$' "$RUNNER_TEMP/five.log"
+          cargo test --locked --lib shared_scalar_call_order_native_incremental -- --nocapture | tee "$RUNNER_TEMP/corpus.log"
+          grep -Fx 'CRANELIFT_SHARED_SCALAR_PASS cases=48 invocations=144 rollback=48' "$RUNNER_TEMP/corpus.log"
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
