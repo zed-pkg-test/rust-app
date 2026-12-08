@@ -1,0 +1,37 @@
+name: Exact Cranelift host Array shared oracle
+on:
+  push:
+    branches: ['ci/cranelift-host-array-oracle-ee8452f-20261208']
+    paths: ['.github/workflows/cranelift-host-array-oracle-ee8452f.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact public source anonymously
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git ee8452f4dc4c110c545d52a19da26b4e57e1ae02
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = ee8452f4dc4c110c545d52a19da26b4e57e1ae02
+          test "$(git rev-parse HEAD^{tree})" = cac28c0ff76746bcf485e11d0ae7162c91c6929a
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned native differential gate
+        working-directory: source
+        env:
+          EXPECTED: ee8452f4dc4c110c545d52a19da26b4e57e1ae02
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/growing-array-corpus-v1.mjs)" = f37457b6e6f25c73e6927a9cd8ae471aa7f8d329
+          cargo build --locked --bin orescranelift
+          node tests/growing-array-host-oracle-v1.mjs "$PWD/target/debug/orescranelift" | tee "$RUNNER_TEMP/oracle.log"
+          grep -Fx 'HOST_ARRAY_SHARED_ORACLE_PASS fixtures=16 cases=1056 calls=2112 rejects=5 default_reject=1' "$RUNNER_TEMP/oracle.log"
+          git diff --exit-code HEAD --
