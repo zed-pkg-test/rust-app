@@ -15,10 +15,10 @@ jobs:
         run: |
           set -euo pipefail
           git init source
-          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 23b91990d9a4ba360af60093fee3390a084a0c0e
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 7b65c456a1aecdb8aa2464862cb500f1ecce9e11
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 23b91990d9a4ba360af60093fee3390a084a0c0e
-          test "$(git -C source rev-parse HEAD^{tree})" = a6346e5270df5b7e688f50a5e45dda617443f142
+          test "$(git -C source rev-parse HEAD)" = 7b65c456a1aecdb8aa2464862cb500f1ecce9e11
+          test "$(git -C source rev-parse HEAD^{tree})" = 01ed152e45d5b9628fe31fa90980d75de05038d9
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
           git init provider
           GIT_TERMINAL_PROMPT=0 git -C provider -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-db.git 72a78b82f57f25788572b9ed740622c277ff281b
