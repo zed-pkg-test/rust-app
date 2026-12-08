@@ -1,0 +1,20 @@
+name: Supervisor observation .NET host reference
+on:
+  pull_request:
+    paths:
+      - 'verification/supervisor-observation/**'
+      - '.github/workflows/supervisor-observation-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: |
+          dotnet --list-sdks
+          for config in Debug Release; do
+            dotnet run --project verification/supervisor-observation/Reference.csproj -c $config
+          done
