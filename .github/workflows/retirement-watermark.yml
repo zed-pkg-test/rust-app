@@ -1,0 +1,22 @@
+name: Retirement watermark Wasm reference
+on:
+  pull_request:
+    paths:
+      - 'verification/retirement-watermark/**'
+      - '.github/workflows/retirement-watermark.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          for opt in 0 2; do
+            clang --target=wasm32 -std=c17 -Wall -Wextra -Werror -ffreestanding -nostdlib -Wl,--no-entry -Wl,--export=retire_gate -O$opt verification/retirement-watermark/retirement.c -o /tmp/retirement.wasm
+            node verification/retirement-watermark/verify_retirement.mjs /tmp/retirement.wasm
+          done
