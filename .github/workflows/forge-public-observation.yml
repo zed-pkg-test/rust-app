@@ -1,0 +1,30 @@
+name: Forge exact public native guest qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/forge-public-observation.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public candidate anonymously
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_SYSTEM: /dev/null
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.forge.git bf4454373dae3026307796d258a24be115a6e4f1
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = bf4454373dae3026307796d258a24be115a6e4f1
+          test "$(git -C source rev-parse HEAD^{tree})" = 074dc112770ce2f3dc8d62e185c7fc86c3b6ca0d
+          git -C source rev-parse HEAD 'HEAD^{tree}'
+      - name: Build exact Forge compiler
+        run: |
+          cmake -S source -B "$RUNNER_TEMP/build" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oresforge --parallel 2
+      - name: Execute compiler-generated native guests
+        run: node source/verification/supervisor-observation/native.mjs "$RUNNER_TEMP/build/oresforge"
