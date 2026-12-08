@@ -22,7 +22,7 @@ jobs:
             git -C "$4" log -1 --format='SOURCE_HEAD_TREE %H %T'
           }
           fetch_exact atto-platform.mobile 21fc357030c463af4ee478580ecddd8adff75fed 6db582c6c2053b203cca8edd63180bf8e122040d "$RUNNER_TEMP/mobile"
-          fetch_exact atto-source.js d425fe4a20c9c7212b9b88d115f4bc43a0f97f32 38f3f1329088eeac5610e58c6d4cf6c9b13657b5 "$RUNNER_TEMP/js"
+          fetch_exact atto-source.js be21b6a57e34e1bae9a41fd274c7e071f4137a45 3a3e56821bde3446c7d988eeebf5c6bcb08d561d "$RUNNER_TEMP/js"
       - name: Verify source and execute native Wasm and independent JS
         run: |
           set -euo pipefail
@@ -35,8 +35,8 @@ jobs:
           test "$(git hash-object mutation-fence-race.c)" = 2d32bed66016d10011d41cd93f682368d412be95
           test "$(git hash-object mutation-fence-restart.py)" = 5a2141597d97e79b5c4a0ac65edac7f7320876cf
           test "$(git hash-object mutation-fence.smt2)" = 33e478b1ff0f87de7e8771e334dddf121091ffa6
-          test "$(git -C "$RUNNER_TEMP/js" hash-object verification/mobile-mutation-fence-v1/mutation-fence-js.mjs)" = c96efb179a122acbd057b707052d1ea2c5a69c3f
-          test "$(git -C "$RUNNER_TEMP/js" hash-object verification/mobile-mutation-fence-v1/mutation-fence-js.test.mjs)" = f893a35b2eaaa940e627038b2ea300fd1724fd82
+          test "$(git -C "$RUNNER_TEMP/js" hash-object verification/mobile-mutation-fence-v1/mutation-fence-js.mjs)" = bc64640d45c7984206bdf06cebaeeeb5b8bac197
+          test "$(git -C "$RUNNER_TEMP/js" hash-object verification/mobile-mutation-fence-v1/mutation-fence-js.test.mjs)" = a8ab9736961a36b33a9fbb822824e7b61c631571
           includes=(-I ../mobile-joint-v1 -I ../mobile-incarnation-v1)
           clang -std=c11 -Wall -Wextra -Werror -O2 -fvisibility=hidden -shared -fPIC "${includes[@]}" mutation-fence.c -o "$RUNNER_TEMP/mf.so"
           test "$(nm -D --defined-only "$RUNNER_TEMP/mf.so" | awk '{print $3}' | sort)" = "$(printf 'mf_bind\nmf_call')"
@@ -46,6 +46,7 @@ jobs:
           node "$RUNNER_TEMP/js/verification/mobile-mutation-fence-v1/mutation-fence-js.test.mjs" "$RUNNER_TEMP/corpus" | tee "$RUNNER_TEMP/js-log"
           grep -F 'MUTATION_FENCE_NATIVE_PASS 1024 59137 98cc0918ff12e50710d44ce939342d4fae53c4d87c2ee752f122170ca37d0b9c' "$RUNNER_TEMP/native"
           for lane in wasm js-log; do grep -F 'PASS 59137 98cc0918ff12e50710d44ce939342d4fae53c4d87c2ee752f122170ca37d0b9c' "$RUNNER_TEMP/$lane"; done
+          grep -F "MUTATION_FENCE_JS_EDGE_PASS zero-domain precedence" "$RUNNER_TEMP/js-log"
       - name: Actual POSIX concurrency, restart and SMT
         run: |
           set -euo pipefail
