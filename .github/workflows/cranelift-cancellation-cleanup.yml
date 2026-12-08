@@ -1,0 +1,177 @@
+name: Cranelift exact cancellation composition and cleanup transition port
+on:
+  push:
+    branches: ['ci/cranelift-cancellation-cleanup-20261208']
+    paths: ['.github/workflows/cranelift-cancellation-cleanup.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  owner-composition:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact public source and verify root
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 3c9aca7f1faf3a4aefecd145934b36a27760408e
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 3c9aca7f1faf3a4aefecd145934b36a27760408e
+          test "$(git rev-parse HEAD^{tree})" = d57d5b0166288a421202df89edf840a5c63d0f5e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned qualification
+        working-directory: source
+        env:
+          EXPECTED: 3c9aca7f1faf3a4aefecd145934b36a27760408e
+          EXPECTED_HEAD: 3c9aca7f1faf3a4aefecd145934b36a27760408e
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/OwnerScopeCancellationComposition.smt2)" = 075b8889307ed247f899250a63062b43f539baa2
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 - <<'PY'
+          import pathlib, subprocess
+          model = pathlib.Path('formal/OwnerScopeCancellationComposition.smt2').read_text()
+          def solve(src):
+              p = subprocess.run(['z3','-in','-smt2'],input=src,text=True,capture_output=True,timeout=60,check=True)
+              out = p.stdout.splitlines()
+              if p.stderr or len(out) != 16 or any(v not in ('sat','unsat') for v in out):
+                  raise SystemExit(f'invalid solver result: {out} {p.stderr}')
+              return out
+          if solve(model) != ['unsat']*12+['sat']*4:
+              raise SystemExit('baseline mismatch')
+          mutants = [
+              ('read-after-cancel','(and (= action 0) open (not writer)','(and (= action 0) (not closed) (not writer)',4),
+              ('write-after-cancel','(and (= action 1) open idle)','(and (= action 1) (not closed) idle)',4),
+              ('append-after-cancel','(and (= action 2) open idle','(and (= action 2) (not closed) idle',12),
+              ('forget-cancellation','(or cancelled cancel)','cancel',3),
+              ('revoke-on-cancel','(ite ar (+ readers 1) (ite rr (- readers 1) readers))','(ite cancel 0 (ite ar (+ readers 1) (ite rr (- readers 1) readers)))',5),
+              ('finish-with-borrow','(and (= action 7) (not closed) idle)','(and (= action 7) (not closed))',6),
+              ('commit-on-fault','(and settle (not fault))','settle',7),
+              ('commit-without-token','(and settle (not fault))','(and (= action 6) (not fault))',8),
+              ('no-generation-advance','(ite commit (+ gen 1) gen)','gen',9),
+              ('ignore-capacity','(and (= action 2) open idle (< len cap) (< gen maxgen))','(and (= action 2) open idle (< gen maxgen))',2),
+          ]
+          for name,old,new,q in mutants:
+              if model.count(old)!=1 or solve(model.replace(old,new,1))[q-1]!='sat':
+                  raise SystemExit('undetected mutation: '+name)
+              print('OWNER_SCOPE_MUTANT_DETECTED',name,q)
+          print('OWNER_SCOPE_PROOF_PASS baseline=16 unsat=12 sat=4 mutants=10')
+          PY
+          python3 -B formal/owner-scope-cancellation-explore.py | tee "$RUNNER_TEMP/owner-scope.log"
+          grep -Fx "FINITE_REFERENCE_PASS {'configurations': 20, 'states': 560, 'edges': 5040, 'witnesses': 72}" "$RUNNER_TEMP/owner-scope.log"
+          git diff --exit-code HEAD --
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  cleanup-actual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [debug, optimized]
+    steps:
+      - name: Fetch exact public source and verify root
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git e976496e2a0a0283bde87cc808adf399b252e309
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = e976496e2a0a0283bde87cc808adf399b252e309
+          test "$(git rev-parse HEAD^{tree})" = 65d0d4c6d8bcc1cc9a21a4eefdab0994627663c2
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned qualification
+        working-directory: source
+        env:
+          EXPECTED: e976496e2a0a0283bde87cc808adf399b252e309
+          EXPECTED_HEAD: e976496e2a0a0283bde87cc808adf399b252e309
+          MODE: ${{ matrix.mode }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/cleanup_capture_map.rs)" = "$(git rev-parse HEAD:src/cleanup_capture_map.rs)"
+          rustc --version
+          flags=()
+          if test "$MODE" = optimized; then flags+=(-O); else test "$MODE" = debug; fi
+          rustc --edition=2021 --test -D warnings -C overflow-checks=yes "${flags[@]}" src/cleanup_capture_map.rs -o "$RUNNER_TEMP/actual-refinement"
+          timeout 180s "$RUNNER_TEMP/actual-refinement" --nocapture | tee "$RUNNER_TEMP/actual-refinement.log"
+          test "$(grep -Fxc 'CRANELIFT_CAPTURE_MAP_PARITY cases=1253543' "$RUNNER_TEMP/actual-refinement.log")" = 1
+          grep -E '^test result: ok\. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out' "$RUNNER_TEMP/actual-refinement.log"
+          grep -Fx 'test tests::full_width_and_reverse_drop_do_not_wrap ... ok' "$RUNNER_TEMP/actual-refinement.log"
+          test "$(grep -Fxc 'CLEANUP_TRANSITIONS_PASS states=2145 init=2080 drop=2080' "$RUNNER_TEMP/actual-refinement.log")" = 1
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo "ACTUAL_RUST_REFINEMENT_PASS MODE=$MODE"
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  cleanup-mask:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [debug, optimized]
+    steps:
+      - name: Fetch exact public source and verify root
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git e976496e2a0a0283bde87cc808adf399b252e309
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = e976496e2a0a0283bde87cc808adf399b252e309
+          test "$(git rev-parse HEAD^{tree})" = 65d0d4c6d8bcc1cc9a21a4eefdab0994627663c2
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned qualification
+        working-directory: source
+        env:
+          EXPECTED: e976496e2a0a0283bde87cc808adf399b252e309
+          EXPECTED_HEAD: e976496e2a0a0283bde87cc808adf399b252e309
+          OPT: ${{ matrix.mode }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/cleanup_capture_map.rs)" = "$(git rev-parse HEAD:src/cleanup_capture_map.rs)"
+          rustc --version
+          flags=()
+          if [ "$OPT" = optimized ]; then flags=(-O); fi
+          rustc --edition=2024 -D warnings --test -C overflow-checks=yes "${flags[@]}" src/cleanup_capture_map.rs -o "$RUNNER_TEMP/host-tests"
+          timeout 180s "$RUNNER_TEMP/host-tests" --nocapture | tee "$RUNNER_TEMP/host.log"
+          grep -E '^test result: ok\. 3 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/host.log"
+          grep -F 'test tests::full_width_and_reverse_drop_do_not_wrap ... ok' "$RUNNER_TEMP/host.log"
+          grep -Fx 'CRANELIFT_CAPTURE_MAP_PARITY cases=1253543' "$RUNNER_TEMP/host.log"
+          test "$(git hash-object formal/cleanup-mask-equivalence-v1.smt2)" = fd9f7aa05dbf631cd6930c434f9670b5552e3126
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/cleanup-mask-equivalence-v1.smt2 > "$RUNNER_TEMP/proof.log"
+          printf '%s\n' unsat unsat sat sat | diff - "$RUNNER_TEMP/proof.log"
+          test "$(grep -Fxc 'CLEANUP_TRANSITIONS_PASS states=2145 init=2080 drop=2080' "$RUNNER_TEMP/host.log")" = 1
+          test "$(git hash-object formal/cleanup-ordinal-transition-v1.smt2)" = 5691a79f5d729b0e67c54e41d128dfb316c123a0
+          timeout 60s z3 -smt2 formal/cleanup-ordinal-transition-v1.smt2 > "$RUNNER_TEMP/transitions.log" 2> "$RUNNER_TEMP/transitions.err"
+          test ! -s "$RUNNER_TEMP/transitions.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/transitions.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          echo ACTUAL_HOST_REFINEMENT_PASS
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
