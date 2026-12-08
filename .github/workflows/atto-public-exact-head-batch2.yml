@@ -1,0 +1,90 @@
+name: Atto public exact-head formal batch 2
+on:
+  push:
+    branches: ['qualification/atto-spec-platform-batch2-20261208']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-spec
+            head: ce92c06d198a540a156957c1699a406e634aff8e
+            tree: f8155a22508ec4a3d2efa8fff9bc00de71c28064
+            mode: scheduler
+          - repo: atto-spec
+            head: 2c81f01e37abce1070be6bad1c56351e4ad5e9f4
+            tree: b5928193f45bdbc4a2057aaabbee930381741978
+            mode: scheduler
+          - repo: atto-platform-conformance
+            head: 2d9f00330ca72b806490ad099aa48a7bb87ddda4
+            tree: 2638c81ac6d36355b577c41beecae4c889a47113
+            mode: dispatch
+          - repo: atto-platform-conformance
+            head: 10ea91a863c89f95e03cfd1cd4caf1331b0c2874
+            tree: 3bfe96dd2b0942f678092bf38643bbdfd724d90d
+            mode: mailbox
+          - repo: atto-platform-conformance
+            head: 3c6bd993446dd3999b0c061fd1eb6c641a1a0f56
+            tree: 6d06c1ac3bcfa78b8a1d41777756e22e9dc1e681
+            mode: continuation
+    steps:
+      - name: Anonymous exact public checkout
+        env:
+          SOURCE_REPO: ${{ matrix.repo }}
+          SOURCE_HEAD: ${{ matrix.head }}
+          SOURCE_TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          case "$SOURCE_REPO" in atto-spec|atto-platform-conformance) ;; *) exit 1;; esac
+          mkdir -p "$RUNNER_TEMP/public-source" "$RUNNER_TEMP/clean-home"
+          export HOME="$RUNNER_TEMP/clean-home"
+          export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+          git -C "$RUNNER_TEMP/public-source" init -q
+          git -C "$RUNNER_TEMP/public-source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags "https://github.com/atto-lang/$SOURCE_REPO.git" "$SOURCE_HEAD"
+          git -C "$RUNNER_TEMP/public-source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/public-source" rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C "$RUNNER_TEMP/public-source" rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C "$RUNNER_TEMP/public-source" status --porcelain)"
+          echo "SOURCE_HEAD_TREE $SOURCE_HEAD $SOURCE_TREE"
+      - name: Execute material qualification
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/public-source"
+          node --version
+          case "$MODE" in
+            scheduler) node --test tests/deterministic-actor-model.test.mjs ;;
+            dispatch) node tests/cache-affine-dispatch-fencing-v1.mjs ;;
+            mailbox)
+              node tests/mailbox-publication-retirement-v1.mjs
+              for opt in 0 3; do
+                gcc -std=c11 -O"$opt" -Wall -Wextra -Werror tests/mailbox-publication-retirement-v1.c -o "$RUNNER_TEMP/mailbox-$opt"
+                "$RUNNER_TEMP/mailbox-$opt"
+              done
+              clang -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/mailbox-publication-retirement-v1.c -o "$RUNNER_TEMP/mailbox-san"
+              "$RUNNER_TEMP/mailbox-san"
+              ;;
+            continuation)
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends z3
+              z3 --version
+              z3 -smt2 formal/OwnerParkedContinuationV1.smt2 | tee "$RUNNER_TEMP/verdicts"
+              printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\n' | diff - "$RUNNER_TEMP/verdicts"
+              ;;
+            *) exit 1 ;;
+          esac
+      - name: Record qualified public identity
+        env:
+          SOURCE_HEAD: ${{ matrix.head }}
+          SOURCE_TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          test "$(git -C "$RUNNER_TEMP/public-source" rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C "$RUNNER_TEMP/public-source" rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C "$RUNNER_TEMP/public-source" status --porcelain)"
+          echo "QUALIFIED_SOURCE_HEAD $SOURCE_HEAD TREE $SOURCE_TREE SCOPE HOST_REFERENCE_ONLY"
