@@ -1,0 +1,60 @@
+name: Exact public mobile transactional effect fencing
+on:
+  push:
+    branches: [ci/public-mobile-effect-514af2b-20261208]
+permissions:
+  contents: read
+jobs:
+  effects:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/mobile"
+          git -C "$RUNNER_TEMP/mobile" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform.mobile.git 514af2bb6008ce6d912b4edc46bc8b3d9be6c35d
+          cd "$RUNNER_TEMP/mobile"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 514af2bb6008ce6d912b4edc46bc8b3d9be6c35d
+          test "$(git rev-parse 'HEAD^{tree}')" = bc2a43467e9e4abeb19c8f8dd5632ccc2c38d59b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cd verification/mobile-effect-fence-v1
+          test "$(git hash-object effect-fence.c)" = e9a7e9b35e0aa11d10e66059c270d1d0443c91b6
+          test "$(git hash-object effect-fence-cli.c)" = 1ee96ffa50a90e710c56d5e383e0e511975185ba
+          test "$(git hash-object effect-fence-test.py)" = 7178f78dc4ad81886d7022526d35555bf27c8685
+          test "$(git hash-object effect-fence.smt2)" = 9c70339d7ea7982b80717d916f92e8ef0800cf5d
+          test "$(git hash-object effect-fence-mutant.py)" = 685727c758a3da783cc6506088c9e79fd2ffe630
+      - name: Execute optimized and UBSan SQLite transactions and subprocess races
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y libsqlite3-dev z3
+          cd "$RUNNER_TEMP/mobile/verification/mobile-effect-fence-v1"
+          for lane in opt ubsan; do
+            cc=clang; flags=(-O2)
+            if [[ "$lane" == ubsan ]]; then cc=gcc; flags=(-O1 -g -fsanitize=undefined -fno-sanitize-recover=all); fi
+            "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" -shared -fPIC effect-fence.c -lsqlite3 -o "$RUNNER_TEMP/ef.so"
+            "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" -DEF_TEST effect-fence.c effect-fence-cli.c -lsqlite3 -o "$RUNNER_TEMP/ef"
+            python3 effect-fence-test.py "$RUNNER_TEMP/ef.so" "$RUNNER_TEMP/ef" | tee "$RUNNER_TEMP/$lane"
+            grep -F 'EFFECT_FENCE_PARITY_PASS 4096 bb0728d83b13d0226b48076b06af0d386699c6825f2c3b689d7d704fb5b08115' "$RUNNER_TEMP/$lane"
+          done
+      - name: Prove abstract obligations and execute mutation controls
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/mobile/verification/mobile-effect-fence-v1"
+          result=$(z3 effect-fence.smt2); printf '%s\n' "$result"
+          test "$result" = "$(printf 'unsat\n%.0s' {1..12}; printf 'sat\nsat')"
+          clang -std=c11 -Wall -Wextra -Werror -O2 -shared -fPIC effect-fence.c -lsqlite3 -o "$RUNNER_TEMP/base.so"
+          python3 effect-fence-mutant.py "$RUNNER_TEMP/base.so"
+          for kind in stale gap duplicate; do
+            case "$kind" in
+              stale) sed 's/if(generation!=g){rc=EF_DENIED;goto end;}/if(generation>g){rc=EF_DENIED;goto end;}/' effect-fence.c > "$RUNNER_TEMP/mut.c";;
+              gap) sed 's/seq!=n+1/seq<=n/' effect-fence.c > "$RUNNER_TEMP/mut.c";;
+              duplicate) sed 's/if(seq==n\&\&delta==last){rc=EF_DUP;goto reply;}/if(seq==n\&\&delta==last){n=seq-1;}/' effect-fence.c > "$RUNNER_TEMP/mut.c";;
+            esac
+            clang -std=c11 -Wall -Wextra -Werror -O2 -shared -fPIC "$RUNNER_TEMP/mut.c" -lsqlite3 -o "$RUNNER_TEMP/mut.so"
+            if python3 effect-fence-mutant.py "$RUNNER_TEMP/mut.so" > "$RUNNER_TEMP/mut.log" 2>&1;then echo "MUTANT_SURVIVED $kind";exit 1;fi
+            grep -q AssertionError "$RUNNER_TEMP/mut.log";echo "MUTANT_DETECTED $kind"
+          done
+          git diff --exit-code HEAD
