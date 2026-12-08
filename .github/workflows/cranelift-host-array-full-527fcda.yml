@@ -16,15 +16,15 @@ jobs:
           set -euo pipefail
           git init source
           cd source
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 527fcda5699c6b269f6b4e478c49002ca44abd37
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 4d8e5c03772de696b6f8b13792edb18d51509637
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 527fcda5699c6b269f6b4e478c49002ca44abd37
-          test "$(git rev-parse HEAD^{tree})" = a19a528ae314d3940a6defcbc9a37c1e9db70c14
+          test "$(git rev-parse HEAD)" = 4d8e5c03772de696b6f8b13792edb18d51509637
+          test "$(git rev-parse HEAD^{tree})" = 5a2345c0aad8c2989cab5bda2e4e67a3d49451da
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute actual source-owned native qualification
         working-directory: source
         env:
-          EXPECTED: 527fcda5699c6b269f6b4e478c49002ca44abd37
+          EXPECTED: 4d8e5c03772de696b6f8b13792edb18d51509637
         shell: bash
         run: |
           set -euo pipefail
@@ -38,7 +38,7 @@ jobs:
           for count in (16,17):
               ops = ['v.add(100);','v.set(0,-9223372036854775808);']
               ops.extend(f'v.add({100+i});' for i in range(1,count))
-              ops.extend(['v.set(15,9223372036854775807);','stdio.println(v.get(chosen));','stdio.println(v.get(0));','stdio.println(v.get(15));','stdio.println(v.size());'])
+              ops.extend(['v.set(15,9223372036854775807);','stdio.println(v.get(chosen));','stdio.println(v.get(0));','stdio.println(v.get(15));','stdio.println(v.size);'])
               source = 'fnc index():int{return 0;} pub fnc main():void{let mut Array<int> v = new Array<int>(); val int chosen=index(); '+ ' '.join(ops)+' return;}'
               (root / f'full-{count}.atto').write_text(source)
           PY
