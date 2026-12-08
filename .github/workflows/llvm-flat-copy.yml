@@ -1,7 +1,7 @@
 name: Exact public LLVM flat class copy qualification
 on:
   push:
-    branches: ['ci/llvm-1901-flat-authority-c8026c2b']
+    branches: ['ci/llvm-1901-flat-authority-40135b96']
 permissions: {}
 jobs:
   qualify:
@@ -14,10 +14,10 @@ jobs:
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
           mkdir -p "$RUNNER_TEMP/git-home"
           git init "$RUNNER_TEMP/source"
-          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git c8026c2bae17f957164e073884f023c8abc91671
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 40135b963dde69e61514be7b91d64944a77c1ddd
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = c8026c2bae17f957164e073884f023c8abc91671
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = ebe680941de9328b00cfa0f3c8ebfc9e873d765b
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 40135b963dde69e61514be7b91d64944a77c1ddd
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 6b4676efda3aa8728f6892b74e33c3feaee8751d
       - name: Execute actual copy and frontend regression guests
         working-directory: ${{ runner.temp }}/source/frontend
         run: |
@@ -41,3 +41,18 @@ jobs:
           bash ci/test_native_copy_modes.sh
           git diff --exit-code
           git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
+      - name: Verify independent descendant reference
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          git init "$RUNNER_TEMP/reference"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/reference" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-platform-conformance.git 2cd935f7ba8cdf3aea1d9b6edca374c8b1797bd0
+          git -C "$RUNNER_TEMP/reference" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/reference" rev-parse HEAD)" = 2cd935f7ba8cdf3aea1d9b6edca374c8b1797bd0
+          test "$(git -C "$RUNNER_TEMP/reference" rev-parse 'HEAD^{tree}')" = e04abed242f57f61b11b50f8e7f3edc7e676c974
+          cd "$RUNNER_TEMP/reference/research/descendant-copy"
+          node conformance/test.mjs
+          node conformance/mutation-controls.mjs
+          z3 verification/formal/descendant-count.smt2 | tee "$RUNNER_TEMP/ref-proof.txt"
+          printf 'unsat\nunsat\nunsat\nsat\nsat\nunsat\n' | diff - "$RUNNER_TEMP/ref-proof.txt"
+          git log -1 --format='QUALIFIED_REFERENCE_HEAD %H TREE %T'
