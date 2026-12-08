@@ -1,0 +1,20 @@
+name: Atto identity source-free runner probe
+on:
+  push:
+    branches: ['ci/atto-identity-capacity-20261208']
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Real source-free compiler and execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --version
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' 'fn main() { assert_eq!(u32::from_be_bytes([0,1,0,0]),65536); println!("CAPACITY_PROBE_PASS"); }' > "$work/probe.rs"
+          rustc -D warnings "$work/probe.rs" -o "$work/probe"
+          "$work/probe"
