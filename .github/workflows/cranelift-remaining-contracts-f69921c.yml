@@ -1,0 +1,178 @@
+name: Cranelift remaining integration contracts and parent owner qualification
+on:
+  push:
+    branches: ['ci/cranelift-remaining-contracts-f69921c-20261208']
+    paths: ['.github/workflows/cranelift-remaining-contracts-f69921c.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  normalization:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public source anonymously
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git f69921cef5eb07ec4aa0aa8762552df4a2faf220
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f69921cef5eb07ec4aa0aa8762552df4a2faf220
+          test "$(git rev-parse HEAD^{tree})" = 982ec1ec8789b018d89568c4f75e072e4902a7a4
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute qualification 1
+        working-directory: source
+        env:
+          EXPECTED: f69921cef5eb07ec4aa0aa8762552df4a2faf220
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/NamedIntegerNormalization.smt2)" = ae8b4b17414d1592501e8493c68a764a320ef004
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          timeout 60s z3 -smt2 formal/NamedIntegerNormalization.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          cat "$RUNNER_TEMP/proof.out"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof.out"
+          test "$(git hash-object formal/NamedIntegerNormalizationBV.smt2)" = b0be94e45b7e552e857744b63890ab810fee1ada
+          timeout 60s z3 -smt2 formal/NamedIntegerNormalizationBV.smt2 > "$RUNNER_TEMP/proof-bv.out" 2> "$RUNNER_TEMP/proof-bv.err"
+          test ! -s "$RUNNER_TEMP/proof-bv.err"
+          cat "$RUNNER_TEMP/proof-bv.out"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof-bv.out"
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          cases = [
+              ("NamedIntegerNormalization.smt2", "(ite (< r 0) (ite (> d 0) (+ r d) (- r d)) r)", 8,
+               [("no-adjustment", "r", 0), ("always-add", "(ite (< r 0) (+ r d) r)", 0), ("adjust-positive", "(+ r mag)", 3)]),
+              ("NamedIntegerNormalizationBV.smt2", "(ite (bvslt r zero) (ite (bvsgt d zero) (bvadd r d) (bvsub r d)) r)", 7,
+               [("no-adjustment", "r", 0), ("always-add", "(ite (bvslt r zero) (bvadd r d) r)", 0), ("adjust-positive", "(bvadd r ((_ extract 63 0) mag))", 2)]),
+          ]
+          for name, original, count, mutants in cases:
+              model = (Path("formal") / name).read_text()
+              if model.count(original) != 1:
+                  raise SystemExit("mutation target is not unique: " + name)
+              for tag, replacement, query in mutants:
+                  run = subprocess.run(["z3", "-in", "-smt2"], input=model.replace(original, replacement, 1),
+                                       text=True, capture_output=True, timeout=60, check=True)
+                  out = run.stdout.splitlines()
+                  if run.stderr or len(out) != count or any(x not in ("sat", "unsat") for x in out) or out[query] != "sat":
+                      raise SystemExit(f"undetected or invalid mutation: {name} {tag}: {out}")
+                  print(f"NORMALIZATION_MUTANT_DETECTED {name} {tag} query={query+1}")
+          PY
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  queue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public source anonymously
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git f69921cef5eb07ec4aa0aa8762552df4a2faf220
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f69921cef5eb07ec4aa0aa8762552df4a2faf220
+          test "$(git rev-parse HEAD^{tree})" = 982ec1ec8789b018d89568c4f75e072e4902a7a4
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute qualification 1
+        working-directory: source
+        env:
+          EXPECTED: f69921cef5eb07ec4aa0aa8762552df4a2faf220
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object contracts/queue-delivery-v1/lease-guards.atto)" = 2d2790c735c493afd2b03121d4dc706101fad500
+          cargo build --locked --bin orescranelift
+          python3 contracts/queue-delivery-v1/run.py "$PWD/target/debug/orescranelift" | tee "$RUNNER_TEMP/queue.log"
+          grep -Fx 'QUEUE_DELIVERY_SCALAR_PASS cases=27 mutants=5' "$RUNNER_TEMP/queue.log"
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public source anonymously
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git f69921cef5eb07ec4aa0aa8762552df4a2faf220
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f69921cef5eb07ec4aa0aa8762552df4a2faf220
+          test "$(git rev-parse HEAD^{tree})" = 982ec1ec8789b018d89568c4f75e072e4902a7a4
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute qualification 1
+        working-directory: source
+        env:
+          EXPECTED: f69921cef5eb07ec4aa0aa8762552df4a2faf220
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --version
+          bash tests/identity_census.sh
+          bash tests/run_identity_negative_census.sh
+          cargo check --locked --lib
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  owner-parent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public source anonymously
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git b3b20b728b4aed87f5c375453d9f759fce073bd4
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = b3b20b728b4aed87f5c375453d9f759fce073bd4
+          test "$(git rev-parse HEAD^{tree})" = ae48ecc7c5132b9e91f6c386077f661c4fa4e128
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute qualification 1
+        working-directory: source
+        env:
+          EXPECTED: b3b20b728b4aed87f5c375453d9f759fce073bd4
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          rustc --edition=2024 --test -D warnings tests/owner_storage_v1_standalone.rs -o "$RUNNER_TEMP/owner"
+          "$RUNNER_TEMP/owner"
+          bash tests/owner_storage_v1_compile_fail.sh
+      - name: Execute qualification 2
+        working-directory: source
+        env:
+          EXPECTED: b3b20b728b4aed87f5c375453d9f759fce073bd4
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --edition=2024 --test -D warnings -C opt-level=3 -C overflow-checks=yes tests/owner_storage_v1_standalone.rs -o "$RUNNER_TEMP/owner-opt"
+          "$RUNNER_TEMP/owner-opt"
+      - name: Execute qualification 3
+        working-directory: source
+        env:
+          EXPECTED: b3b20b728b4aed87f5c375453d9f759fce073bd4
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -T:30 formal/OwnerPrefixTransactionV1.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
