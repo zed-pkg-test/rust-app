@@ -1,0 +1,42 @@
+name: Atto JS current-main incremental equivalence
+on:
+  push:
+    branches: ['ci/atto-js-incremental-equivalence-20261208']
+permissions: {}
+jobs:
+  equivalence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SOURCE_HEAD: c9705764f73c5e2140c45b9c1ebc2475b52fa629
+      SOURCE_TREE: fa704eeac8b03f433a0e6662c43c32397cb02b34
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Exact anonymous public source checkout
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git "$SOURCE_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git write-tree)" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute actual ESM, cold/warm equivalence, rollback and existing incremental regressions
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --version
+          node --test tests/current-main-incremental-equivalence.test.mjs tests/incremental-session.test.mjs tests/incremental-declaration-id.test.mjs
+      - name: Verify unchanged source
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git write-tree)" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
