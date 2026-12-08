@@ -1,0 +1,86 @@
+name: Atto post-merge formal and Rust compiled mailbox qualification
+on:
+  push:
+    branches: ['qualification/atto-postmerge-rust-mailbox-20261208']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-platform-conformance
+            head: 4fdf505a19f150a6a90b50151bf376eb912a489b
+            tree: 7170f96aced047884618051687ac2133f61c477d
+            mode: combined
+          - repo: atto-source.rs
+            head: 7f9bc9204092e6c6c0efef4e6cef9868a95bebbf
+            tree: 60462f34640f87a170fcfcef9b40ff334dfb9d45
+            mode: rust
+    steps:
+      - name: Verify anonymous public exact checkout
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          case "$REPO" in atto-platform-conformance|atto-source.rs) ;; *) exit 1;; esac
+          mkdir -p "$RUNNER_TEMP/src" "$RUNNER_TEMP/git-home"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/src" init -q
+          HOME="$RUNNER_TEMP/git-home" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/src" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C "$RUNNER_TEMP/src" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/src" rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git -C "$RUNNER_TEMP/src" rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          echo "SOURCE_HEAD_TREE $HEAD_SHA $TREE_SHA"
+      - name: Execute combined platform formal references
+        if: matrix.mode == 'combined'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          node tests/cache-affine-dispatch-fencing-v1.mjs
+          node tests/mailbox-publication-retirement-v1.mjs
+          for opt in 0 3; do
+            gcc -std=c11 -O"$opt" -Wall -Wextra -Werror tests/mailbox-publication-retirement-v1.c -o "$RUNNER_TEMP/mailbox-$opt"
+            "$RUNNER_TEMP/mailbox-$opt"
+          done
+          clang -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined tests/mailbox-publication-retirement-v1.c -o "$RUNNER_TEMP/mailbox-san"
+          "$RUNNER_TEMP/mailbox-san"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/OwnerParkedContinuationV1.smt2 | tee "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/proof"
+      - name: Test composed browser mailbox trace verifier and SMT accounting
+        if: matrix.mode == 'rust'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          node --test tests/actor-trace-refinement.test.mjs
+          test "$(git hash-object verification/formal/scalar-actor-mailbox-conservation-v1.smt2)" = 9ec08afc69eb883f389bf2a372c4f36f3694896f
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 verification/formal/scalar-actor-mailbox-conservation-v1.smt2 | tee "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat | diff - "$RUNNER_TEMP/proof"
+      - name: Build real native and wasm32 compilers and execute compiled guest traces
+        if: matrix.mode == 'rust'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          cargo +1.85.1 build --locked --release --bin attoc
+          cargo +1.85.1 rustc --locked --release --lib --target wasm32-unknown-unknown --crate-type cdylib -- -C link-arg=--max-memory=67108864
+          ATTOC=target/release/attoc node tests/conformance.mjs | tee "$RUNNER_TEMP/guest.log"
+          grep -E '^COMPILED_WASM_GUEST_TRACE actor_instances=[1-9][0-9]* admitted_and_settled=[1-9][0-9]* backend=browser-wasm guest=EXECUTED scheduling=serial-host-only$' "$RUNNER_TEMP/guest.log"
+      - name: Record final qualified source identity
+        env:
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          git diff --exit-code HEAD --
+          echo "QUALIFIED_SOURCE_HEAD $HEAD_SHA TREE $TREE_SHA"
