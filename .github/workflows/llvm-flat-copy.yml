@@ -1,7 +1,7 @@
 name: Exact public LLVM flat class copy qualification
 on:
   push:
-    branches: ['ci/llvm-1901-deep-consent-bff01dd7']
+    branches: ['ci/llvm-1903-consent-32760d67']
 permissions: {}
 jobs:
   qualify:
@@ -14,10 +14,10 @@ jobs:
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
           mkdir -p "$RUNNER_TEMP/git-home"
           git init "$RUNNER_TEMP/source"
-          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git bff01dd7cabb32fd13f315cc9e5b190ba7d72462
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 32760d67b663f2b13484037eb1d12ad07049c2d2
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = bff01dd7cabb32fd13f315cc9e5b190ba7d72462
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = d94464ba28b238166809f5d9322b813e7169507a
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 32760d67b663f2b13484037eb1d12ad07049c2d2
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 7c4bf360440769fb201daae7bba2aa5b3871a108
       - name: Execute actual copy and frontend regression guests
         working-directory: ${{ runner.temp }}/source/frontend
         run: |
@@ -34,6 +34,8 @@ jobs:
           if ! command -v z3 >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y z3; fi
           z3 verification/formal/flat-copy-slot-isolation.smt2 | tee "$RUNNER_TEMP/proof.txt"
           printf 'unsat\nunsat\nsat\n' | diff - "$RUNNER_TEMP/proof.txt"
+          z3 verification/formal/nominal-copy-consent.smt2 | tee "$RUNNER_TEMP/consent-proof.txt"
+          printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\n' | diff - "$RUNNER_TEMP/consent-proof.txt"
       - name: Verify native scalar copy remains intact
         working-directory: ${{ runner.temp }}/source
         run: |
