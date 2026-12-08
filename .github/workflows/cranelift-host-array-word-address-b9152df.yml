@@ -16,21 +16,21 @@ jobs:
           set -euo pipefail
           git init source
           cd source
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git b9152df695eb85c84781e675488c021d2fa40bfb
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 2187ace6422336abbf1bf88753d3674d85bb4fb4
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = b9152df695eb85c84781e675488c021d2fa40bfb
-          test "$(git rev-parse HEAD^{tree})" = dc51c352ac62a1f44dda468bfe6d64187fb58640
+          test "$(git rev-parse HEAD)" = 2187ace6422336abbf1bf88753d3674d85bb4fb4
+          test "$(git rev-parse HEAD^{tree})" = d3eab4d6a96b5743fa026f89ad9ba0c7a8c4a2b2
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute source-owned proof gate
         working-directory: source
         env:
-          EXPECTED: b9152df695eb85c84781e675488c021d2fa40bfb
+          EXPECTED: 2187ace6422336abbf1bf88753d3674d85bb4fb4
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object formal/HostArrayWordAddress.smt2)" = a6aced99bf19ed811d209ad7283f830dea944a09
+          test "$(git hash-object formal/HostArrayWordAddress.smt2)" = af9fb4915681d03df4ce51e032252bdc2499208a
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends z3
           z3 --version
