@@ -1,0 +1,46 @@
+name: Exact public Cranelift integrated array and cleanup qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/cranelift-integrated.yml','qualification/**']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Fetch exact public compiler candidate
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 2194c802f6ecddb982fe1194b57fbb0477a31635
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 2194c802f6ecddb982fe1194b57fbb0477a31635
+          test "$(git -C source rev-parse HEAD^{tree})" = 2f29795cd182178cc06c51bb1aa05a67699eb10f
+      - name: Execute exact candidate native array checks and lock policy
+        run: |
+          set -euo pipefail
+          export EXPECTED=2194c802f6ecddb982fe1194b57fbb0477a31635
+          cd source
+          bash -euo pipefail ../qualification/native-host-backed-array-boundaries.yml.sh
+          bash -euo pipefail ../qualification/host-array-shared-oracle.yml.sh
+          cargo test --locked --test lock_policy
+      - name: Execute exact candidate abstract models and cleanup checks
+        run: |
+          set -euo pipefail
+          export EXPECTED=2194c802f6ecddb982fe1194b57fbb0477a31635
+          export EXPECTED_HEAD=2194c802f6ecddb982fe1194b57fbb0477a31635
+          cd source
+          bash -euo pipefail ../qualification/abstract-array-cleanup-proof-replay.yml.sh
+          bash -euo pipefail ../qualification/host-array-growth-admission.yml.sh
+          bash -euo pipefail ../qualification/host-array-word-address.yml.sh
+          for OPT in debug optimized; do
+            export OPT
+            export MODE="$OPT"
+            bash -euo pipefail ../qualification/cleanup-ordinal-actual-refinement.yml.sh
+            bash -euo pipefail ../qualification/cleanup-ordinal-mask-refinement.yml.sh
+          done
