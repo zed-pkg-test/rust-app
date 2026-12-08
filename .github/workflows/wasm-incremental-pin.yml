@@ -1,0 +1,51 @@
+name: Exact public Wasm incremental guest qualification
+on:
+  push:
+    branches: ['ci/wasm-823-pinned-incremental-36f70a34']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source trees
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home" "$RUNNER_TEMP/guests"
+          checkout_public() {
+            local repo="$1" sha="$2" tree="$3" dest="$4"
+            git init "$dest"
+            HOME="$RUNNER_TEMP/git-home" git -C "$dest" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags "https://github.com/atto-lang/$repo.git" "$sha"
+            git -C "$dest" checkout --detach FETCH_HEAD
+            test "$(git -C "$dest" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dest" rev-parse 'HEAD^{tree}')" = "$tree"
+          }
+          checkout_public atto-source.wasm 36f70a3461c7454279ad1ff8c3390d0adc19aa24 f4188bc9f3616802be6c259f3e072652d2f135e0 "$RUNNER_TEMP/wasm"
+          checkout_public atto-source.rs 9236a032cc456936c8ce5a9bb089a7c38555c9e5 baf27086987c5a9e149ab8d4f352012ad6f54d7d "$RUNNER_TEMP/rust"
+      - name: Execute host pin mutation and snapshot tests
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          node --version
+          node --test tests/pinned-browser-guest.test.mjs
+      - name: Compile real Atto guests with upstream incremental compiler
+        working-directory: ${{ runner.temp }}/rust
+        run: |
+          set -euo pipefail
+          test ! -e examples/pinned_incremental_qualification.rs
+          cp "$RUNNER_TEMP/wasm/tests/emit-pinned-incremental.rs" examples/pinned_incremental_qualification.rs
+          cmp "$RUNNER_TEMP/wasm/tests/emit-pinned-incremental.rs" examples/pinned_incremental_qualification.rs
+          rustup toolchain install 1.88.0 --profile minimal
+          cargo +1.88.0 run --locked --example pinned_incremental_qualification -- "$RUNNER_TEMP/wasm/tests/fixtures/incremental-pinned" "$RUNNER_TEMP/guests"
+          rm examples/pinned_incremental_qualification.rs
+          git diff --exit-code
+          test -z "$(git status --porcelain)"
+      - name: Execute compiled Wasm guests and reject stale pins
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          node tests/pinned-incremental-consumer.mjs "$RUNNER_TEMP/guests"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='QUALIFIED_WASM_HEAD %H TREE %T'
+          git -C "$RUNNER_TEMP/rust" log -1 --format='QUALIFIED_RUST_HEAD %H TREE %T'
