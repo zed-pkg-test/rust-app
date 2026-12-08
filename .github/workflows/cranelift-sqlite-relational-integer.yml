@@ -1,0 +1,199 @@
+name: Exact Cranelift SQLite relational and integer qualification
+on:
+  push:
+    branches: ['ci/cranelift-sqlite-relational-integer-20261208']
+    paths: ['.github/workflows/cranelift-sqlite-relational-integer.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sqlite-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public source and verify tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 23b91990d9a4ba360af60093fee3390a084a0c0e
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 23b91990d9a4ba360af60093fee3390a084a0c0e
+          test "$(git rev-parse HEAD^{tree})" = a6346e5270df5b7e688f50a5e45dda617443f142
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Fetch exact public SQLite provider
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev
+          git init .sqlite-provider
+          GIT_TERMINAL_PROMPT=0 git -C .sqlite-provider -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-db.git 72a78b82f57f25788572b9ed740622c277ff281b
+          git -C .sqlite-provider checkout --detach FETCH_HEAD
+          test "$(git -C .sqlite-provider rev-parse HEAD)" = 72a78b82f57f25788572b9ed740622c277ff281b
+          test "$(git -C .sqlite-provider rev-parse HEAD^{tree})" = 6ddca80e673b4de39e3544e406fe6603cc071e4b
+          git -C .sqlite-provider log -1 --format='PROVIDER_HEAD_TREE %H %T'
+      - name: Execute material qualification
+        working-directory: source
+        env:
+          EXPECTED: 23b91990d9a4ba360af60093fee3390a084a0c0e
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git -C .sqlite-provider rev-parse HEAD)" = "72a78b82f57f25788572b9ed740622c277ff281b"
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          cc -std=c11 -Wall -Wextra -Werror -O2 -I.sqlite-provider/native -c .sqlite-provider/native/sqlite_local_store.c -o "$d/store.o"
+          cc -std=c11 -Wall -Wextra -Werror -O2 -I.sqlite-provider/native -c .sqlite-provider/native/sqlite_owned_gate.c -o "$d/gate.o"
+          cc -std=c11 -Wall -Wextra -Werror -O2 -I.sqlite-provider/native -c .sqlite-provider/native/sqlite_receipt_auth.c -o "$d/auth.o"
+          ar rcs "$d/libatto_sqlite_host.a" "$d/store.o" "$d/gate.o" "$d/auth.o"
+          rustc --edition=2024 -D warnings --test src/sqlite_fenced_host_v1.rs -L native="$d" -o "$d/native"
+          "$d/native"
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  sqlite-restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public source and verify tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 23b91990d9a4ba360af60093fee3390a084a0c0e
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 23b91990d9a4ba360af60093fee3390a084a0c0e
+          test "$(git rev-parse HEAD^{tree})" = a6346e5270df5b7e688f50a5e45dda617443f142
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Fetch exact public SQLite provider
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev
+          git init .sqlite-provider
+          GIT_TERMINAL_PROMPT=0 git -C .sqlite-provider -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-db.git 26254a4a75ea3f082391ad575b9308cc73413050
+          git -C .sqlite-provider checkout --detach FETCH_HEAD
+          test "$(git -C .sqlite-provider rev-parse HEAD)" = 26254a4a75ea3f082391ad575b9308cc73413050
+          test "$(git -C .sqlite-provider rev-parse HEAD^{tree})" = dbe3ed42f8c0b274da74b9034a3ce59b9d91fce0
+          git -C .sqlite-provider log -1 --format='PROVIDER_HEAD_TREE %H %T'
+      - name: Execute material qualification
+        working-directory: source
+        env:
+          EXPECTED: 23b91990d9a4ba360af60093fee3390a084a0c0e
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git -C .sqlite-provider rev-parse HEAD)" = "26254a4a75ea3f082391ad575b9308cc73413050"
+          cc -std=c11 -Wall -Wextra -Werror -O2 -I.sqlite-provider/native -c .sqlite-provider/native/sqlite_local_store.c -o /tmp/restore.o
+          rustc --edition=2024 -D warnings --test verification/sqlite_bounded_restore_v1.rs -C link-arg=/tmp/restore.o -l sqlite3 -o /tmp/witness
+          /tmp/witness
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  sqlite-drain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public source and verify tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 23b91990d9a4ba360af60093fee3390a084a0c0e
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 23b91990d9a4ba360af60093fee3390a084a0c0e
+          test "$(git rev-parse HEAD^{tree})" = a6346e5270df5b7e688f50a5e45dda617443f142
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Fetch exact public SQLite provider
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev
+          git init .sqlite-provider
+          GIT_TERMINAL_PROMPT=0 git -C .sqlite-provider -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-db.git bbab2b6c67ec2ab95d6d483c3c755c4161e47487
+          git -C .sqlite-provider checkout --detach FETCH_HEAD
+          test "$(git -C .sqlite-provider rev-parse HEAD)" = bbab2b6c67ec2ab95d6d483c3c755c4161e47487
+          test "$(git -C .sqlite-provider rev-parse HEAD^{tree})" = 8050d1cba99ceeb8cdbb7c72ff1ee522c22e5427
+          git -C .sqlite-provider log -1 --format='PROVIDER_HEAD_TREE %H %T'
+      - name: Execute material qualification
+        working-directory: source
+        env:
+          EXPECTED: 23b91990d9a4ba360af60093fee3390a084a0c0e
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git -C .sqlite-provider rev-parse HEAD)" = "bbab2b6c67ec2ab95d6d483c3c755c4161e47487"
+          cc -std=c11 -Wall -Wextra -Werror -O2 -I.sqlite-provider/native -c .sqlite-provider/native/sqlite_local_store.c -o /tmp/store.o
+          cc -std=c11 -Wall -Wextra -Werror -O2 -I.sqlite-provider/native -c .sqlite-provider/native/sqlite_scheduled_snapshot.c -o /tmp/driver.o
+          rustc --edition=2024 -D warnings --test verification/sqlite_snapshot_drain_v1.rs -C link-arg=/tmp/store.o -C link-arg=/tmp/driver.o -l sqlite3 -o /tmp/witness
+          /tmp/witness
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  relational:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public source and verify tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 9b49c284a9936d4f54745b978be32f78a15f596a
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 9b49c284a9936d4f54745b978be32f78a15f596a
+          test "$(git rev-parse HEAD^{tree})" = 7ee4ecd6b34b5d69884983a24b7e77545f4380bc
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute material qualification
+        working-directory: source
+        env:
+          EXPECTED: 9b49c284a9936d4f54745b978be32f78a15f596a
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git rev-parse 'HEAD^{tree}'
+          rustc --version
+          clang --version
+          cargo build --locked --release --bin orescranelift
+          python3 tests/shared_relational_aot_v1.py target/release/orescranelift
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  integer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public source and verify tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git ae1cb5a963ac3eda9dc06742f5bc7299f24d46b9
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = ae1cb5a963ac3eda9dc06742f5bc7299f24d46b9
+          test "$(git rev-parse HEAD^{tree})" = c1a2532a11022c2045085fab99a6875412c1992d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute material qualification
+        working-directory: source
+        env:
+          EXPECTED: ae1cb5a963ac3eda9dc06742f5bc7299f24d46b9
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --test named_integer_helper_native -- --nocapture
+          rustfmt --edition 2024 --check tests/named_integer_helper_native.rs
+      - name: Verify tracked source unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
