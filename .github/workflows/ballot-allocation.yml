@@ -1,0 +1,22 @@
+name: Unsigned ballot allocation Wasm reference
+on:
+  pull_request:
+    paths:
+      - 'verification/ballot-allocation/**'
+      - '.github/workflows/ballot-allocation.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          for opt in 0 2; do
+            clang --target=wasm32 -std=c17 -Wall -Wextra -Werror -ffreestanding -nostdlib -Wl,--no-entry -Wl,--export=allocate_ballot -O$opt verification/ballot-allocation/ballot.c -o /tmp/ballot.wasm
+            node verification/ballot-allocation/verify.mjs /tmp/ballot.wasm
+          done
