@@ -1,0 +1,223 @@
+name: Exact host-backed allocation parity
+on:
+  push:
+    branches: ['ci/host-allocation-parity-20261208']
+    paths: ['.github/workflows/host-allocation-parity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Fetch exact public source and tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git d6294214ce76051de70b9c5381b389df0b72a152
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d6294214ce76051de70b9c5381b389df0b72a152
+          test "$(git rev-parse HEAD^{tree})" = 82014c84456d3ddd69e0ff210b7767614e4b0abf
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned allocation qualification
+        working-directory: source
+        env:
+          EXPECTED_HEAD: d6294214ce76051de70b9c5381b389df0b72a152
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object 'src/sequence_index_guest.rs')" = 5e7a9d66cbb9b16f196ba3cb72d52e819b7fdb66
+          test "$(git hash-object 'src/main.rs')" = 37fb3a49edc53f55afc15cc32bd5f52802d1be2d
+          test "$(git hash-object 'src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp')" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object 'src/main/cpp/oreslang/runtime/MultiPoolScopedAllocationV1.hpp')" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          test "$(git hash-object 'verification/growing-array-host-backed-driver.cpp')" = f590597b3fe49b9f20064b60f2ec64cead4f13ad
+          test "$(git hash-object 'verification/growing-array-host-backed-v1.atto')" = 5920a3c1a3822cb42422e77bc42318474df51a91
+          cargo build --locked --bin atto-llvm
+          compiler=target/debug/atto-llvm
+          "$compiler" verification/growing-array-host-backed-v1.atto -o "$RUNNER_TEMP/guest.ll" --growing-array-host-backed-v1
+          "$compiler" verification/growing-array-host-backed-v1.atto -o "$RUNNER_TEMP/legacy.ll" --emit-llvm
+          clang -O2 -x ir "$RUNNER_TEMP/legacy.ll" -o "$RUNNER_TEMP/legacy"
+          printf '%s\n' -9223372036854775808 7 > "$RUNNER_TEMP/expected"
+          "$RUNNER_TEMP/legacy" | diff -u "$RUNNER_TEMP/expected" -
+          for opt in 0 2; do
+            clang -O"$opt" -x ir -c "$RUNNER_TEMP/guest.ll" -o "$RUNNER_TEMP/guest-$opt.o"
+          done
+          for opt in 0 2; do
+            nm -g "$RUNNER_TEMP/guest-$opt.o" | grep -E ' T atto_growing_array_host_run$'
+            if nm -g "$RUNNER_TEMP/guest-$opt.o" | grep -E ' T main$'; then exit 1; fi
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror -pthread -Isrc/main/cpp/oreslang/runtime verification/growing-array-host-backed-driver.cpp "$RUNNER_TEMP/guest-$opt.o" -Wl,--wrap=printf -o "$RUNNER_TEMP/driver-$opt"
+            "$RUNNER_TEMP/driver-$opt" | tee "$RUNNER_TEMP/driver-$opt.out"
+            grep -Fx 'NATIVE_HOST_ARRAY_PASS runs=1928 success=772 index_errors=772 budget_errors=384 frees=1928 allocation_failures=64 invalid_backing=10' "$RUNNER_TEMP/driver-$opt.out"
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -Isrc/main/cpp/oreslang/runtime verification/growing-array-host-backed-driver.cpp "$RUNNER_TEMP/guest-0.o" -Wl,--wrap=printf -o "$RUNNER_TEMP/san"
+          "$RUNNER_TEMP/san" | tee "$RUNNER_TEMP/san.out"
+          grep -Fx 'NATIVE_HOST_ARRAY_PASS runs=1928 success=772 index_errors=772 budget_errors=384 frees=1928 allocation_failures=64 invalid_backing=10' "$RUNNER_TEMP/san.out"
+      - name: Verify tracked files unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Fetch exact public source and tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.forge.git 5f9020629f7c3e6b96b58c6b64be7f7c89df8bf2
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 5f9020629f7c3e6b96b58c6b64be7f7c89df8bf2
+          test "$(git rev-parse HEAD^{tree})" = c0c74496dab32a78a249f45e91129be252c2658a
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned allocation qualification
+        working-directory: source
+        env:
+          EXPECTED_HEAD: 5f9020629f7c3e6b96b58c6b64be7f7c89df8bf2
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object 'compiler/growing_array_native.hpp')" = 8dabdb99573ee1abb287d3c775fcbc6d84dc8f55
+          test "$(git hash-object 'compiler/main.cpp')" = f3135680fb2014718a2b01b726979754e11d7fd6
+          test "$(git hash-object 'runtime/MultiPoolReservationLedgerV1.hpp')" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object 'runtime/MultiPoolScopedAllocationV1.hpp')" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          test "$(git hash-object 'verification/growing-array-host-backed-driver.cpp')" = f590597b3fe49b9f20064b60f2ec64cead4f13ad
+          test "$(git hash-object 'verification/growing-array-host-backed-v1.atto')" = 5920a3c1a3822cb42422e77bc42318474df51a91
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build "$RUNNER_TEMP/build" --target oresforge -j2
+          compiler="$RUNNER_TEMP/build/oresforge"
+          "$compiler" emit-growing-array-host-backed-v1 x86_64 verification/growing-array-host-backed-v1.atto > "$RUNNER_TEMP/guest.s"
+          "$compiler" emit-growing-array-asm-v1 x86_64 verification/growing-array-host-backed-v1.atto > "$RUNNER_TEMP/legacy.s"
+          gcc "$RUNNER_TEMP/legacy.s" -o "$RUNNER_TEMP/legacy"
+          printf '%s\n' -9223372036854775808 7 > "$RUNNER_TEMP/expected"
+          "$RUNNER_TEMP/legacy" | diff -u "$RUNNER_TEMP/expected" -
+          for opt in 0 2; do
+            if [ "$opt" = 0 ]; then cc=gcc; else cc=clang; fi
+            "$cc" -c "$RUNNER_TEMP/guest.s" -o "$RUNNER_TEMP/guest-$opt.o"
+          done
+          for opt in 0 2; do
+            nm -g "$RUNNER_TEMP/guest-$opt.o" | grep -E ' T atto_growing_array_host_run$'
+            if nm -g "$RUNNER_TEMP/guest-$opt.o" | grep -E ' T main$'; then exit 1; fi
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror -pthread -Iruntime verification/growing-array-host-backed-driver.cpp "$RUNNER_TEMP/guest-$opt.o" -Wl,--wrap=printf -o "$RUNNER_TEMP/driver-$opt"
+            "$RUNNER_TEMP/driver-$opt" | tee "$RUNNER_TEMP/driver-$opt.out"
+            grep -Fx 'NATIVE_HOST_ARRAY_PASS runs=1928 success=772 index_errors=772 budget_errors=384 frees=1928 allocation_failures=64 invalid_backing=10' "$RUNNER_TEMP/driver-$opt.out"
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -Iruntime verification/growing-array-host-backed-driver.cpp "$RUNNER_TEMP/guest-0.o" -Wl,--wrap=printf -o "$RUNNER_TEMP/san"
+          "$RUNNER_TEMP/san" | tee "$RUNNER_TEMP/san.out"
+          grep -Fx 'NATIVE_HOST_ARRAY_PASS runs=1928 success=772 index_errors=772 budget_errors=384 frees=1928 allocation_failures=64 invalid_backing=10' "$RUNNER_TEMP/san.out"
+      - name: Verify tracked files unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Fetch exact public source and tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 2194c802f6ecddb982fe1194b57fbb0477a31635
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 2194c802f6ecddb982fe1194b57fbb0477a31635
+          test "$(git rev-parse HEAD^{tree})" = 2f29795cd182178cc06c51bb1aa05a67699eb10f
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned allocation qualification
+        working-directory: source
+        env:
+          EXPECTED_HEAD: 2194c802f6ecddb982fe1194b57fbb0477a31635
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object 'src/frontend.rs')" = b3e8e802cfc8b40c18c1c6ab45bb676440670eca
+          test "$(git hash-object 'src/frontend/sequence_native.rs')" = 4e29087d59b5b6f324f97660be645bd9e86404d4
+          test "$(git hash-object 'src/sequence_native.rs')" = 692c1a71cdfb9890334802d589e7c94094e5d060
+          test "$(git hash-object 'src/main.rs')" = 24fa7f6eb19edb16af0e4f75af4172453dc06efc
+          test "$(git hash-object 'verification/growing-array-host-backed-driver.cpp')" = ab3715818a396e858c1377764790804453c1e912
+          test "$(git hash-object 'verification/growing-array-host-backed-v1.atto')" = 5920a3c1a3822cb42422e77bc42318474df51a91
+          git init -q "$RUNNER_TEMP/native"
+          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/native" -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 916a95cc731b08bcd7972d5ab59b0d042aa0ecf2
+          test "$(git -C "$RUNNER_TEMP/native" rev-parse FETCH_HEAD)" = 916a95cc731b08bcd7972d5ab59b0d042aa0ecf2
+          mkdir "$RUNNER_TEMP/headers"
+          for spec in MultiPoolReservationLedgerV1.hpp:88677b213ef1f0fde8b7924d93df7208a49593d5 MultiPoolScopedAllocationV1.hpp:ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e; do
+            name="${spec%:*}"
+            git -C "$RUNNER_TEMP/native" show "FETCH_HEAD:src/main/cpp/oreslang/runtime/$name" > "$RUNNER_TEMP/headers/$name"
+            test "$(git hash-object "$RUNNER_TEMP/headers/$name")" = "${spec#*:}"
+          done
+          cargo build --locked --bin orescranelift
+          compiler=target/debug/orescranelift
+          "$compiler" emit-growing-array-host-backed-v1 verification/growing-array-host-backed-v1.atto > "$RUNNER_TEMP/guest.o"
+          nm -g "$RUNNER_TEMP/guest.o" | grep -E ' T atto_growing_array_host_run$'
+          if nm -g "$RUNNER_TEMP/guest.o" | grep -E ' T main$'; then exit 1; fi
+          for opt in 0 2; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror -pthread -I"$RUNNER_TEMP/headers" verification/growing-array-host-backed-driver.cpp "$RUNNER_TEMP/guest.o" -Wl,--wrap=printf -o "$RUNNER_TEMP/driver-$opt"
+            "$RUNNER_TEMP/driver-$opt" | tee "$RUNNER_TEMP/driver-$opt.out"
+            grep -Fx 'NATIVE_HOST_ARRAY_PASS runs=1928 success=772 index_errors=772 budget_errors=384 frees=1928 allocation_failures=64 invalid_backing=10' "$RUNNER_TEMP/driver-$opt.out"
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I"$RUNNER_TEMP/headers" verification/growing-array-host-backed-driver.cpp "$RUNNER_TEMP/guest.o" -Wl,--wrap=printf -o "$RUNNER_TEMP/san"
+          "$RUNNER_TEMP/san" | tee "$RUNNER_TEMP/san.out"
+          grep -Fx 'NATIVE_HOST_ARRAY_PASS runs=1928 success=772 index_errors=772 budget_errors=384 frees=1928 allocation_failures=64 invalid_backing=10' "$RUNNER_TEMP/san.out"
+          # Default entry must still reject this unlowered collection form.
+          if "$compiler" emit-object verification/growing-array-host-backed-v1.atto > "$RUNNER_TEMP/denied.o"; then exit 1; fi
+          test ! -s "$RUNNER_TEMP/denied.o"
+          node tests/bounded-boolean-sort.mjs "$compiler"
+      - name: Verify tracked files unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Fetch exact public source and tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.js.git 71e7223844163bb630a075aea33b48ce2b55a6b7
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 71e7223844163bb630a075aea33b48ce2b55a6b7
+          test "$(git rev-parse HEAD^{tree})" = f1cac1d532788c9aa4135a018ea1142447bc0b41
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned allocation qualification
+        working-directory: source
+        env:
+          EXPECTED_HEAD: 71e7223844163bb630a075aea33b48ce2b55a6b7
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object 'src/multi-pool-reservation-ledger-v1.mjs')" = fc9709b260575562d2cc9aa76faaa6a2ce977043
+          test "$(git hash-object 'src/growing-array-guest-runner-v1.mjs')" = 5010b5e841b1c33ca70ed21a561c2bd28c65f55e
+          test "$(git hash-object 'tests/growing-array-guest-runner-v1.mjs')" = 577999077439756176cbff01ba86f52230297c4e
+          test "$(git hash-object 'verification/growing-array-guest-v1.atto')" = 5920a3c1a3822cb42422e77bc42318474df51a91
+          test "$(git hash-object 'verification/growing-array-dirty-trap-v1.wat')" = 0a47a6ba6bd15d6da5b36922c8abb1cb3fa0200d
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wabt
+          git init -q "$RUNNER_TEMP/compiler"
+          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/compiler" -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git fc3b8918ab8cd717196e5c1163e1d3d477c32344
+          git -C "$RUNNER_TEMP/compiler" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/compiler" rev-parse HEAD)" = fc3b8918ab8cd717196e5c1163e1d3d477c32344
+          git -C "$RUNNER_TEMP/compiler" log -1 --format='COMPILER_HEAD_TREE %H %T'
+          cargo build --locked --manifest-path "$RUNNER_TEMP/compiler/Cargo.toml" --bin attoc
+          attoc="$RUNNER_TEMP/compiler/target/debug/attoc"
+          "$attoc" --growing-array-host-backed-v1 verification/growing-array-guest-v1.atto -o "$RUNNER_TEMP/guest.wasm"
+          echo 'pub fnc main():int{return 7;}' > "$RUNNER_TEMP/legacy.atto"
+          "$attoc" "$RUNNER_TEMP/legacy.atto" > "$RUNNER_TEMP/legacy.wasm"
+          wat2wasm verification/growing-array-dirty-trap-v1.wat -o "$RUNNER_TEMP/trap.wasm"
+          node tests/growing-array-guest-runner-v1.mjs "$RUNNER_TEMP/guest.wasm" "$RUNNER_TEMP/legacy.wasm" "$RUNNER_TEMP/trap.wasm" | tee "$RUNNER_TEMP/result"
+          grep -Fx 'GUEST_RUNNER_PASS runs=1928 success=772 index_errors=772 budget_errors=384 trap_reuses=64' "$RUNNER_TEMP/result"
+      - name: Verify tracked files unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
