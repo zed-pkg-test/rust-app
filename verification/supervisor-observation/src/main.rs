@@ -10,6 +10,7 @@ fn main() {
     for _ in 0..6 { ctx.func.signature.params.push(AbiParam::new(types::I64)); }
     ctx.func.signature.returns.push(AbiParam::new(types::I64));
     let id = module.declare_function("admit", Linkage::Local, &ctx.func.signature).unwrap();
+    let frontend_config = module.target_config();
     let mut builder_ctx = FunctionBuilderContext::new();
     let mut b = FunctionBuilder::new(&mut ctx.func, &mut builder_ctx);
     let block = b.create_block();
@@ -18,16 +19,16 @@ fn main() {
     b.seal_block(block);
     let [auth, same, current, report, previous, sequence]: [_; 6] =
         b.block_params(block).try_into().unwrap();
-    let a = b.ins().icmp_imm(IntCC::Equal, auth, 1);
-    let s = b.ins().icmp_imm(IntCC::Equal, same, 1);
-    let nonzero = b.ins().icmp_imm(IntCC::NotEqual, sequence, 0);
+    let a = b.ins().icmp_imm_u(IntCC::Equal, auth, 1);
+    let s = b.ins().icmp_imm_u(IntCC::Equal, same, 1);
+    let nonzero = b.ins().icmp_imm_u(IntCC::NotEqual, sequence, 0);
     let trusted = b.ins().band(a, s);
     let trusted = b.ins().band(trusted, nonzero);
-    let accepted = b.ins().icmp_imm(IntCC::Equal, current, 1);
-    let running = b.ins().icmp_imm(IntCC::Equal, current, 2);
-    let report_running = b.ins().icmp_imm(IntCC::Equal, report, 2);
-    let report_converged = b.ins().icmp_imm(IntCC::Equal, report, 3);
-    let report_failed = b.ins().icmp_imm(IntCC::Equal, report, 4);
+    let accepted = b.ins().icmp_imm_u(IntCC::Equal, current, 1);
+    let running = b.ins().icmp_imm_u(IntCC::Equal, current, 2);
+    let report_running = b.ins().icmp_imm_u(IntCC::Equal, report, 2);
+    let report_converged = b.ins().icmp_imm_u(IntCC::Equal, report, 3);
+    let report_failed = b.ins().icmp_imm_u(IntCC::Equal, report, 4);
     let terminal = b.ins().bor(report_converged, report_failed);
     let report_valid = b.ins().bor(report_running, terminal);
     let from_accepted = b.ins().band(accepted, report_valid);
@@ -46,7 +47,7 @@ fn main() {
     let decision = b.ins().select(replay, two, decision);
     let decision = b.ins().select(trusted, decision, zero);
     b.ins().return_(&[decision]);
-    b.finalize();
+    b.finalize(frontend_config);
     module.define_function(id, &mut ctx).unwrap();
     module.finalize_definitions().unwrap();
     // The JIT module owns the live code and the emitted signature is six
