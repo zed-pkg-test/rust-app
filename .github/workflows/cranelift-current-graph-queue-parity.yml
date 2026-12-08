@@ -16,15 +16,15 @@ jobs:
           set -euo pipefail
           git init source
           cd source
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git ee1c49c3bfd2515121aec78b65d5ad35696fc293
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 12db0ab53280c383660ca6c5a4aa9be45b5e54d8
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = ee1c49c3bfd2515121aec78b65d5ad35696fc293
-          test "$(git rev-parse HEAD^{tree})" = b61a51db59156b6bae8115c5eadaacd97ef66685
+          test "$(git rev-parse HEAD)" = 12db0ab53280c383660ca6c5a4aa9be45b5e54d8
+          test "$(git rev-parse HEAD^{tree})" = bae870d356048645921d0dc85357aa22335f7643
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute material qualification
         working-directory: source
         env:
-          EXPECTED: ee1c49c3bfd2515121aec78b65d5ad35696fc293
+          EXPECTED: 12db0ab53280c383660ca6c5a4aa9be45b5e54d8
         shell: bash
         run: |
           set -euo pipefail
@@ -49,15 +49,15 @@ jobs:
           set -euo pipefail
           git init source
           cd source
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git ee1c49c3bfd2515121aec78b65d5ad35696fc293
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 12db0ab53280c383660ca6c5a4aa9be45b5e54d8
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = ee1c49c3bfd2515121aec78b65d5ad35696fc293
-          test "$(git rev-parse HEAD^{tree})" = b61a51db59156b6bae8115c5eadaacd97ef66685
+          test "$(git rev-parse HEAD)" = 12db0ab53280c383660ca6c5a4aa9be45b5e54d8
+          test "$(git rev-parse HEAD^{tree})" = bae870d356048645921d0dc85357aa22335f7643
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute material qualification
         working-directory: source
         env:
-          EXPECTED: ee1c49c3bfd2515121aec78b65d5ad35696fc293
+          EXPECTED: 12db0ab53280c383660ca6c5a4aa9be45b5e54d8
         shell: bash
         run: |
           set -euo pipefail
@@ -109,15 +109,15 @@ jobs:
           set -euo pipefail
           git init source
           cd source
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git ee1c49c3bfd2515121aec78b65d5ad35696fc293
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 12db0ab53280c383660ca6c5a4aa9be45b5e54d8
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = ee1c49c3bfd2515121aec78b65d5ad35696fc293
-          test "$(git rev-parse HEAD^{tree})" = b61a51db59156b6bae8115c5eadaacd97ef66685
+          test "$(git rev-parse HEAD)" = 12db0ab53280c383660ca6c5a4aa9be45b5e54d8
+          test "$(git rev-parse HEAD^{tree})" = bae870d356048645921d0dc85357aa22335f7643
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute material qualification
         working-directory: source
         env:
-          EXPECTED: ee1c49c3bfd2515121aec78b65d5ad35696fc293
+          EXPECTED: 12db0ab53280c383660ca6c5a4aa9be45b5e54d8
         shell: bash
         run: |
           set -euo pipefail
@@ -137,19 +137,19 @@ jobs:
           set -euo pipefail
           git init source
           cd source
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git ee1c49c3bfd2515121aec78b65d5ad35696fc293
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 12db0ab53280c383660ca6c5a4aa9be45b5e54d8
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = ee1c49c3bfd2515121aec78b65d5ad35696fc293
-          test "$(git rev-parse HEAD^{tree})" = b61a51db59156b6bae8115c5eadaacd97ef66685
+          test "$(git rev-parse HEAD)" = 12db0ab53280c383660ca6c5a4aa9be45b5e54d8
+          test "$(git rev-parse HEAD^{tree})" = bae870d356048645921d0dc85357aa22335f7643
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute material qualification
         working-directory: source
         env:
-          EXPECTED: ee1c49c3bfd2515121aec78b65d5ad35696fc293
+          EXPECTED: 12db0ab53280c383660ca6c5a4aa9be45b5e54d8
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git hash-object contracts/queue-delivery-v1/lease-guards.atto)" = 2d2790c735c493afd2b03121d4dc706101fad500
+          test "$(git hash-object contracts/queue-delivery-v1/lease-guards.atto)" = 3618b3090f30a25c727d47538b811ed82bd87175
           cargo build --locked --bin orescranelift
           python3 contracts/queue-delivery-v1/run.py "$PWD/target/debug/orescranelift"
       - name: Verify tracked source unchanged
@@ -165,10 +165,10 @@ jobs:
           set -euo pipefail
           git init source
           cd source
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.java.git 1c381020702bad7479c07791f1bae52cc2b6c5eb
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.java.git fde5040007cc19dec3595c2f3efced73c7aa4b60
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 1c381020702bad7479c07791f1bae52cc2b6c5eb
-          test "$(git rev-parse HEAD^{tree})" = 6e2fafca6a9b9601439520cb9fb23c9f09d26b19
+          test "$(git rev-parse HEAD)" = fde5040007cc19dec3595c2f3efced73c7aa4b60
+          test "$(git rev-parse HEAD^{tree})" = cd8d39d51eeeb05d8b18cefd1e78839087ceb441
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
         with:
@@ -177,11 +177,11 @@ jobs:
       - name: Execute material qualification
         working-directory: source
         env:
-          EXPECTED: 1c381020702bad7479c07791f1bae52cc2b6c5eb
+          EXPECTED: fde5040007cc19dec3595c2f3efced73c7aa4b60
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git hash-object contracts/queue-delivery-v1/lease-guards.atto)" = 2d2790c735c493afd2b03121d4dc706101fad500
+          test "$(git hash-object contracts/queue-delivery-v1/lease-guards.atto)" = 3618b3090f30a25c727d47538b811ed82bd87175
           mvn -B -ntp -Dores.runtime.carriers=native -Dtest=QueueDeliveryLeaseGuestTest -DfailIfNoTests=true test
           report=target/surefire-reports/TEST-dev.oreslang.QueueDeliveryLeaseGuestTest.xml
           test -s "$report"
@@ -203,19 +203,19 @@ jobs:
           set -euo pipefail
           git init source
           cd source
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git 5470a7e7a2e40a63248e5ffbc04e8517b4bcf78a
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git 1ab28e70c6c873e89ca64804fb8c977312456009
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 5470a7e7a2e40a63248e5ffbc04e8517b4bcf78a
-          test "$(git rev-parse HEAD^{tree})" = a6258cbc4c0c71b1a2004048ed78ac6051ca7c54
+          test "$(git rev-parse HEAD)" = 1ab28e70c6c873e89ca64804fb8c977312456009
+          test "$(git rev-parse HEAD^{tree})" = 73f7c465c8808b6e1980ba9b83b456c9ee990626
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute material qualification
         working-directory: source
         env:
-          EXPECTED: 5470a7e7a2e40a63248e5ffbc04e8517b4bcf78a
+          EXPECTED: 1ab28e70c6c873e89ca64804fb8c977312456009
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git hash-object contracts/queue-delivery-v1/lease-guards.atto)" = 2d2790c735c493afd2b03121d4dc706101fad500
+          test "$(git hash-object contracts/queue-delivery-v1/lease-guards.atto)" = 3618b3090f30a25c727d47538b811ed82bd87175
           cargo build --locked --release --bin attoc
           node tests/queue-delivery-v1.mjs "$PWD/target/release/attoc"
       - name: Verify tracked source unchanged
