@@ -1,0 +1,86 @@
+name: Current-head incremental and identity qualification
+on:
+  push:
+    branches: ['ci/public-current-head-incremental-20261207']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            head: 4dcd7eb3c771f944b4b2fc300fc81c226180a4aa
+            tree: 189c4c368fab96a877b42078310b2b567013a61a
+            kind: rust
+          - repo: atto-source.llvm
+            head: 7af4ba60296764896a504b301583e5e53bbbe617
+            tree: 5c7c6db8cab777bb6e68ebdc7581bac082e46a35
+            kind: llvm
+          - repo: atto-source.java
+            head: 92aff7420e9b1e478dfeeb5f936b7f3b81a0ed1d
+            tree: 5dd3ab7c9890e11c9196b9d65f12ed7dc373e610
+            kind: java
+          - repo: atto-source.js
+            head: ecf5c1646d253df68b7a55c961484c115b316577
+            tree: c56f41a4bade7af306b4267bbe8931f36a1261f4
+            kind: js
+    steps:
+      - name: Anonymous exact public source checkout
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+      - name: Actual Rust incremental compilation and rollback
+        if: matrix.kind == 'rust'
+        working-directory: ${{ runner.temp }}/source
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.88.0 --profile minimal
+          cargo +1.88.0 test --locked --test incremental_build -- --nocapture
+          cargo +1.88.0 test --locked --test static_import_graph
+          bash tests/run_identity_negative_census.sh
+      - name: LLVM metadata encoder and negative controls
+        if: matrix.kind == 'llvm'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          bash tests/identity_census.sh
+          bash tests/run_identity_negative_census.sh
+      - name: Java metadata encoder and boundary tests
+        if: matrix.kind == 'java'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          if [ -n "${JAVA_HOME_21_X64:-}" ]; then export JAVA_HOME="$JAVA_HOME_21_X64"; export PATH="$JAVA_HOME/bin:$PATH"; fi
+          javac -version
+          mkdir "$RUNNER_TEMP/classes"
+          javac -encoding UTF-8 -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/compiler/IncrementalDeclarationId.java src/test/java/dev/oreslang/compiler/IdentityCensus.java src/test/java/dev/oreslang/compiler/IdentityNegativeCensus.java
+          java -cp "$RUNNER_TEMP/classes" dev.oreslang.compiler.IdentityCensus
+          java -cp "$RUNNER_TEMP/classes" dev.oreslang.compiler.IdentityNegativeCensus
+      - name: JavaScript metadata encoder and boundary tests
+        if: matrix.kind == 'js'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          node --version
+          node tests/identity-census.mjs
+          node --test tests/incremental-declaration-parity.test.mjs tests/identity-negative-census.test.mjs
+      - name: Record exact source identity
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          test -z "$(git status --porcelain)"
+          git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
