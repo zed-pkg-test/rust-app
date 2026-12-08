@@ -1,0 +1,29 @@
+name: Exact public Cranelift shared lease guest
+on:
+  pull_request:
+    paths: ['.github/workflows/cranelift-lease.yml']
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 4299274b5b5c18c091a20185725c771872ecedff
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 4299274b5b5c18c091a20185725c771872ecedff
+          test "$(git -C source rev-parse HEAD^{tree})" = 3a86d4d99802de1ac9b6c20f36875c14c80e906e
+          test "$(git -C source hash-object contracts/queue-delivery-v1/lease-guards.atto)" = 3618b3090f30a25c727d47538b811ed82bd87175
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sha256sum source/contracts/queue-delivery-v1/lease-guards.atto
+      - name: Actual compiler build and lease guest
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin orescranelift
+          python3 contracts/queue-delivery-v1/run.py "$PWD/target/debug/orescranelift"
+          git diff --exit-code HEAD --
