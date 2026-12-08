@@ -1,7 +1,7 @@
 name: LLVM browser struct exact current-head qualification
 on:
   push:
-    branches: ['ci/llvm-1020-reconciled-e518b836']
+    branches: ['ci/llvm-1020-equal-join-8844747e']
 permissions: {}
 jobs:
   qualify:
@@ -14,10 +14,10 @@ jobs:
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
           mkdir -p "$RUNNER_TEMP/git-home"
           git init "$RUNNER_TEMP/source"
-          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git e518b836ddbe1e97e83e7a3620a5c0523660d5c3
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 8844747e546e59d9613ee01abca1d4ef5622d45f
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = e518b836ddbe1e97e83e7a3620a5c0523660d5c3
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = e65922a1189dd4c4cf4320ca37597f21bb5584e6
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 8844747e546e59d9613ee01abca1d4ef5622d45f
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = ad4d6fb1e6af92252eb9010180490019516763ea
       - name: Execute actual frontend and struct guest tests
         working-directory: ${{ runner.temp }}/source/frontend
         run: |
@@ -39,3 +39,12 @@ jobs:
           test "$(git hash-object verification/formal/struct-branch-init.smt2)" = cfb6dbc35520bcbc72158610a4f66eb1c94f003e
           z3 verification/formal/struct-branch-init.smt2 | tee "$RUNNER_TEMP/struct-proof.txt"
           printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nunsat\n' | diff - "$RUNNER_TEMP/struct-proof.txt"
+          test "$(git hash-object verification/formal/struct-equal-branch.smt2)" = 20961fbd3763e9db4031e2d262823b8ab55f5ba5
+          z3 verification/formal/struct-equal-branch.smt2 | tee "$RUNNER_TEMP/equal-proof.txt"
+          printf 'unsat\nunsat\nunsat\nsat\nsat\n' | diff - "$RUNNER_TEMP/equal-proof.txt"
+      - name: Execute actual native scalar copy guests
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          clang --version
+          bash ci/test_native_copy_modes.sh
