@@ -1,0 +1,34 @@
+name: Java exact-source copy policy parity
+on:
+  push:
+    branches: ['ci/java-copy-policy-50018f08']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.java.git 50018f08a03efffb39e21c2fd692b8c7c2efc3de
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 50018f08a03efffb39e21c2fd692b8c7c2efc3de
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = e4bbc6b65d5c134bb5e73a153a017251fa918c6f
+      - name: Set up source workflow's pinned GraalVM
+        uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - name: Execute actual Java copy policy and ownership compiler tests
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          java -version
+          mvn -B -ntp -Dtest=CopyPolicyCompilerTest,OwnershipAndClosureTest,ProjectedBorrowOwnershipTest,PointerlessFncOwnershipTest,ParserAnnotationRetentionGateTest test
+          git diff --exit-code
+          git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
