@@ -1,0 +1,13 @@
+[package]
+name = "supervisor-observation-native-reference"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+cranelift-codegen = "=0.137.0"
+cranelift-frontend = "=0.137.0"
+cranelift-jit = "=0.137.0"
+cranelift-module = "=0.137.0"
+
+[workspace]
