@@ -1,0 +1,52 @@
+name: Exact Cranelift SQLite Cargo feature qualification
+on:
+  push:
+    branches: ['ci/sqlite-cargo-feature-20261208']
+    paths: ['.github/workflows/sqlite-cargo-feature.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cargo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public source and provider
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 23b91990d9a4ba360af60093fee3390a084a0c0e
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 23b91990d9a4ba360af60093fee3390a084a0c0e
+          test "$(git -C source rev-parse HEAD^{tree})" = a6346e5270df5b7e688f50a5e45dda617443f142
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git init provider
+          GIT_TERMINAL_PROMPT=0 git -C provider -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-db.git 72a78b82f57f25788572b9ed740622c277ff281b
+          git -C provider checkout --detach FETCH_HEAD
+          test "$(git -C provider rev-parse HEAD)" = 72a78b82f57f25788572b9ed740622c277ff281b
+          test "$(git -C provider rev-parse HEAD^{tree})" = 6ddca80e673b4de39e3544e406fe6603cc071e4b
+          git -C provider log -1 --format='PROVIDER_HEAD_TREE %H %T'
+      - name: Default feature isolation and locked dependency policy
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo check --locked --all-targets --no-default-features
+          cargo test --locked --test lock_policy -- --nocapture
+      - name: Link actual SQLite provider and execute Cargo library tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev libssl-dev
+          p="$PWD/../provider/native"
+          d="$RUNNER_TEMP/sqlite-native"
+          mkdir "$d"
+          for item in sqlite_local_store sqlite_owned_gate sqlite_receipt_auth; do
+            cc -std=c11 -Wall -Wextra -Werror -O2 -I"$p" -c "$p/$item.c" -o "$d/$item.o"
+          done
+          ar rcs "$d/libatto_sqlite_host.a" "$d/"*.o
+          RUSTFLAGS="-L native=$d" cargo test --locked --lib --features sqlite-native-host-v1 sqlite_fenced_host_v1::tests:: -- --nocapture | tee "$RUNNER_TEMP/sqlite.log"
+          grep -E '^test result: ok\. 3 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/sqlite.log"
+          RUSTFLAGS="-L native=$d" cargo build --locked --features sqlite-native-host-v1 --bins
+          git diff --exit-code HEAD --
+          git -C ../provider diff --exit-code HEAD --
