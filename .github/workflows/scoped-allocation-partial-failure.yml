@@ -1,0 +1,67 @@
+name: Exact partial allocation rollback proof and host tests
+on:
+  push:
+    branches: ['ci/scoped-allocation-partial-failure-20261208']
+    paths: ['.github/workflows/scoped-allocation-partial-failure.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  partial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 2263905c0fe7d021f3236a85f0d70d71e1eaa43b
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 2263905c0fe7d021f3236a85f0d70d71e1eaa43b
+          test "$(git -C source rev-parse HEAD^{tree})" = 3b0de13ff1b27193d009a49eb4d5b4adadab173b
+      - name: Execute source-owned proof and actual host tests
+        working-directory: source
+        env:
+          EXPECTED: 2263905c0fe7d021f3236a85f0d70d71e1eaa43b
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/ScopedAllocationPartialFailure.smt2)" = 68df15a66c6d908ec8bf4f830a4184dc0eb6ffb9
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s=Path('formal/ScopedAllocationPartialFailure.smt2').read_text()
+          def solve(src):
+              p=subprocess.run(['z3','-in','-smt2'],input=src,text=True,capture_output=True,timeout=60,check=True)
+              r=p.stdout.splitlines()
+              assert not p.stderr and len(r)==12 and all(x in ('sat','unsat') for x in r),(r,p.stderr)
+              return r
+          assert solve(s)==['unsat']*8+['sat']*4
+          mutants=[('omit-second-cap','(<= b (- cb pb))','true',1),('early-refund','(and (= op 7) (= p 6))','(and (= op 7) (or (= p 6) (= p 2)))',2),('lose-first-backing','(ite second-fail 4','(ite second-fail 6',3),('lose-second-backing','(ite (= p 3) 5 6)','6',4),('early-first-failure-refund','(ite first-fail 6','(ite first-fail 0',8)]
+          for name,old,new,q in mutants:
+              assert s.count(old)==1 and solve(s.replace(old,new))[q-1]=='sat',name
+              print('PARTIAL_ALLOCATION_MUTANT',name,q)
+          print('PARTIAL_ALLOCATION_PASS unsat=8 sat=4 mutants=5')
+          PY
+          git init -q "$RUNNER_TEMP/provider"
+          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/provider" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git d6294214ce76051de70b9c5381b389df0b72a152
+          git -C "$RUNNER_TEMP/provider" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/provider" rev-parse HEAD)" = d6294214ce76051de70b9c5381b389df0b72a152
+          test "$(git -C "$RUNNER_TEMP/provider" rev-parse HEAD^{tree})" = 82014c84456d3ddd69e0ff210b7767614e4b0abf
+          h="$RUNNER_TEMP/provider/src/main/cpp/oreslang/runtime"
+          test "$(git hash-object "$h/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object "$h/MultiPoolScopedAllocationV1.hpp")" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          for opt in 0 2; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror -pthread -I"$h" verification/scoped-allocation-partial-failure.cpp -o "$RUNNER_TEMP/partial-$opt"
+            "$RUNNER_TEMP/partial-$opt" | tee "$RUNNER_TEMP/partial-$opt.log"
+            grep -Fx 'PARTIAL_ALLOCATION_ACTUAL_PASS cases=192 attempts=320 releases=192 denied=128' "$RUNNER_TEMP/partial-$opt.log"
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I"$h" verification/scoped-allocation-partial-failure.cpp -o "$RUNNER_TEMP/partial-san"
+          "$RUNNER_TEMP/partial-san" | tee "$RUNNER_TEMP/partial-san.log"
+          grep -Fx 'PARTIAL_ALLOCATION_ACTUAL_PASS cases=192 attempts=320 releases=192 denied=128' "$RUNNER_TEMP/partial-san.log"
+          git diff --exit-code HEAD --
+          git -C "$RUNNER_TEMP/provider" diff --exit-code HEAD --
