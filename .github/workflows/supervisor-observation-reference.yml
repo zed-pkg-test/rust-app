@@ -1,0 +1,17 @@
+name: Supervisor observation Cranelift native reference
+on:
+  pull_request:
+    paths:
+      - 'verification/supervisor-observation/**'
+      - '.github/workflows/supervisor-observation-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo run --manifest-path verification/supervisor-observation/Cargo.toml --release
