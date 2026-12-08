@@ -1,0 +1,28 @@
+name: Exact public Forge declaration identity
+on:
+  push:
+    branches: ['ci/forge-957-7309e84b']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.forge.git 7309e84b0ed5efbaea70f332969ef51372f886bc
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 7309e84b0ed5efbaea70f332969ef51372f886bc
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 24d96fd45fa768247b5622341367c24b5c4751bf
+      - name: Execute optimized and sanitizer host census
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          g++ --version
+          bash tests/declaration_identity_census.sh
+          git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
+          test -z "$(git status --porcelain)"
