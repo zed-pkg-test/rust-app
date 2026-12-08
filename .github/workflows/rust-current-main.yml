@@ -1,0 +1,32 @@
+name: Current main Rust incremental regression
+on:
+  push:
+    branches: ['ci/rust-1631-current-main-9236a032']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git 9236a032cc456936c8ce5a9bb089a7c38555c9e5
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 9236a032cc456936c8ce5a9bb089a7c38555c9e5
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = baf27086987c5a9e149ab8d4f352012ad6f54d7d
+      - name: Execute actual compiler regressions
+        working-directory: ${{ runner.temp }}/source
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.88.0 --profile minimal
+          cargo +1.88.0 test --locked --test incremental_build -- --nocapture
+          cargo +1.88.0 test --locked --test static_import_graph
+          bash tests/run_identity_negative_census.sh
+          git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
+          test -z "$(git status --porcelain)"
