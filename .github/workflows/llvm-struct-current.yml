@@ -1,7 +1,7 @@
 name: LLVM browser struct exact current-head qualification
 on:
   push:
-    branches: ['ci/llvm-1018-struct-current-83e9ad78']
+    branches: ['ci/llvm-1020-reconciled-e518b836']
 permissions: {}
 jobs:
   qualify:
@@ -14,10 +14,10 @@ jobs:
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
           mkdir -p "$RUNNER_TEMP/git-home"
           git init "$RUNNER_TEMP/source"
-          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 83e9ad78c1f93cfcf7b192b5cdee53ad6d8d1060
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git e518b836ddbe1e97e83e7a3620a5c0523660d5c3
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 83e9ad78c1f93cfcf7b192b5cdee53ad6d8d1060
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 7897218a5a9e8b9f013c7a9163f8bfb4c9727b75
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = e518b836ddbe1e97e83e7a3620a5c0523660d5c3
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = e65922a1189dd4c4cf4320ca37597f21bb5584e6
       - name: Execute actual frontend and struct guest tests
         working-directory: ${{ runner.temp }}/source/frontend
         run: |
@@ -30,3 +30,12 @@ jobs:
           ATTOC=./target/debug/attoc node tests/struct_with_value_guest.mjs
           git diff --exit-code
           git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
+      - name: Execute branch initialization SMT model
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          if ! command -v z3 >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y z3; fi
+          z3 --version
+          test "$(git hash-object verification/formal/struct-branch-init.smt2)" = cfb6dbc35520bcbc72158610a4f66eb1c94f003e
+          z3 verification/formal/struct-branch-init.smt2 | tee "$RUNNER_TEMP/struct-proof.txt"
+          printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nunsat\n' | diff - "$RUNNER_TEMP/struct-proof.txt"
