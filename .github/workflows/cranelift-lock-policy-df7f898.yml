@@ -1,0 +1,41 @@
+name: Cranelift exact lock policy forward-port
+on:
+  push:
+    branches: ['ci/cranelift-lock-policy-df7f898-20261208']
+    paths: ['.github/workflows/cranelift-lock-policy-df7f898.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [debug, optimized]
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git df7f8983a48a7b502db13a788e45984173a16965
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = df7f8983a48a7b502db13a788e45984173a16965
+          test "$(git rev-parse HEAD^{tree})" = e8bc555b500806195e648881ab5c25f2f249b725
+          test "$(git hash-object tests/lock_policy.rs)" = 1ab538568b5226a99fdc8c6da9c427cefb37142b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute actual lock admission policy
+        working-directory: source
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          flags=()
+          if test "$MODE" = optimized; then flags=(-O); else test "$MODE" = debug; fi
+          rustc --edition=2024 --test -D warnings -C overflow-checks=yes "${flags[@]}" tests/lock_policy.rs -o "$RUNNER_TEMP/lock-policy"
+          "$RUNNER_TEMP/lock-policy" --nocapture | tee "$RUNNER_TEMP/lock.log"
+          grep -Fx 'test exact_binary_aliases_preserve_lock_policy ... ok' "$RUNNER_TEMP/lock.log"
+          grep -E '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;' "$RUNNER_TEMP/lock.log"
+          git diff --exit-code HEAD --
