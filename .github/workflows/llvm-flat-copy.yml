@@ -1,7 +1,7 @@
 name: Exact public LLVM flat class copy qualification
 on:
   push:
-    branches: ['ci/llvm-1901-browser-gate-ff39457f']
+    branches: ['ci/llvm-1901-deep-consent-bff01dd7']
 permissions: {}
 jobs:
   qualify:
@@ -14,10 +14,10 @@ jobs:
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
           mkdir -p "$RUNNER_TEMP/git-home"
           git init "$RUNNER_TEMP/source"
-          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git ff39457fcbf3428fcae84cf2d9fab4cd91c400f2
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git bff01dd7cabb32fd13f315cc9e5b190ba7d72462
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = ff39457fcbf3428fcae84cf2d9fab4cd91c400f2
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = c7a77b5882939e53f44c66f8720df4b86d4d5ca2
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = bff01dd7cabb32fd13f315cc9e5b190ba7d72462
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = d94464ba28b238166809f5d9322b813e7169507a
       - name: Execute actual copy and frontend regression guests
         working-directory: ${{ runner.temp }}/source/frontend
         run: |
