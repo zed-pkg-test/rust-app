@@ -1,0 +1,43 @@
+name: Exact public LLVM flat class copy qualification
+on:
+  push:
+    branches: ['ci/llvm-1901-flat-copy-73ce57f6']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 73ce57f6638df014b376bb67517b64eae178610f
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 73ce57f6638df014b376bb67517b64eae178610f
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 9bfcc2d24676470455a43da6046db2e9eb01cc9e
+      - name: Execute actual copy and frontend regression guests
+        working-directory: ${{ runner.temp }}/source/frontend
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib
+          cargo build --locked --bin attoc
+          node --test tests/copy_guest_receipt.test.mjs
+          node tests/flat_copy_guest.mjs
+          node tests/struct_with_value_guest.mjs
+      - name: Execute abstract fresh-copy slot proof
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          if ! command -v z3 >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y z3; fi
+          z3 verification/formal/flat-copy-slot-isolation.smt2 | tee "$RUNNER_TEMP/proof.txt"
+          printf 'unsat\nunsat\nsat\n' | diff - "$RUNNER_TEMP/proof.txt"
+      - name: Verify native scalar copy remains intact
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          bash ci/test_native_copy_modes.sh
+          git diff --exit-code
+          git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
