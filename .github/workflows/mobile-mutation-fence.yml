@@ -1,0 +1,63 @@
+name: Exact public mobile mutation fence qualification
+on:
+  push:
+    branches: [ci/public-mobile-mutation-fence-21fc357-20261208]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact public source and verify tree
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          fetch_exact() {
+            git init "$4"
+            git -C "$4" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$1.git" "$2"
+            git -C "$4" checkout --detach FETCH_HEAD
+            test "$(git -C "$4" rev-parse HEAD)" = "$2"
+            test "$(git -C "$4" rev-parse 'HEAD^{tree}')" = "$3"
+            git -C "$4" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-platform.mobile 21fc357030c463af4ee478580ecddd8adff75fed 6db582c6c2053b203cca8edd63180bf8e122040d "$RUNNER_TEMP/mobile"
+          fetch_exact atto-source.js d425fe4a20c9c7212b9b88d115f4bc43a0f97f32 38f3f1329088eeac5610e58c6d4cf6c9b13657b5 "$RUNNER_TEMP/js"
+      - name: Verify source and execute native Wasm and independent JS
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libsqlite3-dev lld z3
+          cd "$RUNNER_TEMP/mobile/verification/mobile-mutation-fence-v1"
+          test "$(git hash-object mutation-fence.c)" = 3bb6787a137ce6f7a039efd4ef8c0cadbb86c171
+          test "$(git hash-object mutation-fence-test.py)" = 2d5f670c87638da337047979f6ec2de5501c5756
+          test "$(git hash-object mutation-fence-wasm.mjs)" = bf152a2f0c913234a6bd4c359f0e1e62d2b70ff2
+          test "$(git hash-object mutation-fence-race.c)" = 2d32bed66016d10011d41cd93f682368d412be95
+          test "$(git hash-object mutation-fence-restart.py)" = 5a2141597d97e79b5c4a0ac65edac7f7320876cf
+          test "$(git hash-object mutation-fence.smt2)" = 33e478b1ff0f87de7e8771e334dddf121091ffa6
+          test "$(git -C "$RUNNER_TEMP/js" hash-object verification/mobile-mutation-fence-v1/mutation-fence-js.mjs)" = c96efb179a122acbd057b707052d1ea2c5a69c3f
+          test "$(git -C "$RUNNER_TEMP/js" hash-object verification/mobile-mutation-fence-v1/mutation-fence-js.test.mjs)" = f893a35b2eaaa940e627038b2ea300fd1724fd82
+          includes=(-I ../mobile-joint-v1 -I ../mobile-incarnation-v1)
+          clang -std=c11 -Wall -Wextra -Werror -O2 -fvisibility=hidden -shared -fPIC "${includes[@]}" mutation-fence.c -o "$RUNNER_TEMP/mf.so"
+          test "$(nm -D --defined-only "$RUNNER_TEMP/mf.so" | awk '{print $3}' | sort)" = "$(printf 'mf_bind\nmf_call')"
+          clang --target=wasm32 -std=c11 -O2 -fno-builtin -nostdlib -fvisibility=hidden -Wl,--no-entry -Wl,--export=mf_bind -Wl,--export=mf_call -Wl,--export=__heap_base "${includes[@]}" mutation-fence.c -o "$RUNNER_TEMP/mf.wasm"
+          python3 mutation-fence-test.py "$RUNNER_TEMP/mf.so" "$RUNNER_TEMP/corpus" | tee "$RUNNER_TEMP/native"
+          node mutation-fence-wasm.mjs "$RUNNER_TEMP/mf.wasm" "$RUNNER_TEMP/corpus" | tee "$RUNNER_TEMP/wasm"
+          node "$RUNNER_TEMP/js/verification/mobile-mutation-fence-v1/mutation-fence-js.test.mjs" "$RUNNER_TEMP/corpus" | tee "$RUNNER_TEMP/js-log"
+          grep -F 'MUTATION_FENCE_NATIVE_PASS 1024 59137 98cc0918ff12e50710d44ce939342d4fae53c4d87c2ee752f122170ca37d0b9c' "$RUNNER_TEMP/native"
+          for lane in wasm js-log; do grep -F 'PASS 59137 98cc0918ff12e50710d44ce939342d4fae53c4d87c2ee752f122170ca37d0b9c' "$RUNNER_TEMP/$lane"; done
+      - name: Actual POSIX concurrency, restart and SMT
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/mobile/verification/mobile-mutation-fence-v1"
+          includes=(-I ../mobile-joint-v1 -I ../mobile-incarnation-v1)
+          clang -std=c11 -Wall -Wextra -Werror -O2 -pthread "${includes[@]}" mutation-fence-race.c -o "$RUNNER_TEMP/race"
+          timeout 90 "$RUNNER_TEMP/race"
+          gcc -std=c11 -O1 -g -Wall -Wextra -Werror -Wno-misleading-indentation -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -pthread "${includes[@]}" mutation-fence-race.c -o "$RUNNER_TEMP/san"
+          timeout 90 "$RUNNER_TEMP/san"
+          clang -std=c11 -Wall -Wextra -Werror -O2 -DINC_TEST ../mobile-incarnation-v1/incarnation.c ../mobile-incarnation-v1/incarnation-cli.c -lsqlite3 -o "$RUNNER_TEMP/alloc"
+          python3 mutation-fence-restart.py "$RUNNER_TEMP/alloc" "$RUNNER_TEMP/mf.so"
+          result=$(z3 mutation-fence.smt2); printf '%s\n' "$result"
+          test "$result" = "$(printf 'unsat\n%.0s' {1..8}; printf 'sat\nsat')"
+          git diff --exit-code HEAD
+          git -C "$RUNNER_TEMP/js" diff --exit-code HEAD
