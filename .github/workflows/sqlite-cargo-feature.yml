@@ -15,10 +15,10 @@ jobs:
         run: |
           set -euo pipefail
           git init source
-          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 7b65c456a1aecdb8aa2464862cb500f1ecce9e11
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 00362709b1c27c461f82e02e9f8979870245390b
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 7b65c456a1aecdb8aa2464862cb500f1ecce9e11
-          test "$(git -C source rev-parse HEAD^{tree})" = 01ed152e45d5b9628fe31fa90980d75de05038d9
+          test "$(git -C source rev-parse HEAD)" = 00362709b1c27c461f82e02e9f8979870245390b
+          test "$(git -C source rev-parse HEAD^{tree})" = d804135104a8e9086933e89fa28c71a8aea2661c
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
           git init provider
           GIT_TERMINAL_PROMPT=0 git -C provider -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-db.git 72a78b82f57f25788572b9ed740622c277ff281b
@@ -48,5 +48,37 @@ jobs:
           RUSTFLAGS="-L native=$d" cargo test --locked --lib --features sqlite-native-host-v1 sqlite_fenced_host_v1::tests:: -- --nocapture | tee "$RUNNER_TEMP/sqlite.log"
           grep -E '^test result: ok\. 3 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/sqlite.log"
           RUSTFLAGS="-L native=$d" cargo build --locked --features sqlite-native-host-v1 --bins
+          git diff --exit-code HEAD --
+          git -C ../provider diff --exit-code HEAD --
+  isolated-capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact public source and provider
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 00362709b1c27c461f82e02e9f8979870245390b
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 00362709b1c27c461f82e02e9f8979870245390b
+          test "$(git -C source rev-parse HEAD^{tree})" = d804135104a8e9086933e89fa28c71a8aea2661c
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git init provider
+          GIT_TERMINAL_PROMPT=0 git -C provider -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-db.git aa46a763308aa7612175de88b0d648f076733251
+          git -C provider checkout --detach FETCH_HEAD
+          test "$(git -C provider rev-parse HEAD)" = aa46a763308aa7612175de88b0d648f076733251
+          test "$(git -C provider rev-parse HEAD^{tree})" = 376892b66a29f0a62dfb21c407d36582c49e0146
+          git -C provider log -1 --format='PROVIDER_HEAD_TREE %H %T'
+      - name: Execute isolated capture witness
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev
+          h="$PWD/../provider/native"
+          cc -std=c11 -Wall -Wextra -Werror -O2 -I"$h" -c "$h/sqlite_local_store.c" -o "$RUNNER_TEMP/store.o"
+          cc -std=c11 -Wall -Wextra -Werror -O2 -I"$h" -c "$h/sqlite_scheduled_snapshot.c" -o "$RUNNER_TEMP/driver.o"
+          rustc --edition=2024 -D warnings --test verification/sqlite_isolated_capture_v1.rs -C link-arg="$RUNNER_TEMP/store.o" -C link-arg="$RUNNER_TEMP/driver.o" -l sqlite3 -o "$RUNNER_TEMP/witness"
+          "$RUNNER_TEMP/witness" --nocapture
           git diff --exit-code HEAD --
           git -C ../provider diff --exit-code HEAD --
