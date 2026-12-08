@@ -1,0 +1,19 @@
+name: Signed quorum reference
+on:
+  pull_request:
+    paths:
+      - 'verification/signed-quorum/**'
+      - '.github/workflows/signed-quorum-reference.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path verification/signed-quorum/Cargo.toml -- --nocapture
+      - run: cargo test --manifest-path verification/signed-quorum/Cargo.toml --release -- --nocapture
