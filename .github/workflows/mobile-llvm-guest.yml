@@ -21,7 +21,7 @@ jobs:
             test "$(git -C "$4" rev-parse 'HEAD^{tree}')" = "$3"
             git -C "$4" log -1 --format='SOURCE_HEAD_TREE %H %T'
           }
-          fetch_exact atto-platform.mobile 21fc357030c463af4ee478580ecddd8adff75fed 6db582c6c2053b203cca8edd63180bf8e122040d "$RUNNER_TEMP/mobile"
+          fetch_exact atto-platform.mobile c300d9382b39b4452278fcfc83b03d47d154cdac e4ed2343316f153e74a499f7c9f4acd9608255d9 "$RUNNER_TEMP/mobile"
           fetch_exact atto-source.llvm b43f9cedc5ce86a211e91c44ee5ef1d99c84b97c f0012c9798c0ea72355d3b028990bf931e36a800 "$RUNNER_TEMP/llvm"
           test -x "$RUNNER_TEMP/mobile/webview/llvm-actor-parity-v1/check-native.sh"
       - name: Build real LLVM compiler
