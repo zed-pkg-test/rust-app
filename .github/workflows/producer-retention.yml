@@ -1,0 +1,17 @@
+name: Producer retention BigInt reference
+on:
+  pull_request:
+    paths:
+      - 'verification/producer-retention/**'
+      - '.github/workflows/producer-retention.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: node verification/producer-retention/reference.mjs
