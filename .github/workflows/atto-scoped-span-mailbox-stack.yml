@@ -1,0 +1,65 @@
+name: Atto Rust scoped span and mailbox stack exact public qualification
+on:
+  push:
+    branches: ['qualification/atto-scoped-span-mailbox-stack-20261208']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - head: 7e52363a62e99f9ec52ec20f706275c5864473d7
+            tree: f6b4114acd47f5904bdaeb1684572ff3b4f4e5ad
+          - head: bde7fc95a68dfa6548e5675b41b3d211c1a67ba0
+            tree: 2bde5ae9e95c97f3c2541f10815a351a4349a04f
+    steps:
+      - name: Verify anonymous exact public checkout
+        env:
+          SOURCE_HEAD: ${{ matrix.head }}
+          SOURCE_TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/src" "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home"
+          export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+          git -C "$RUNNER_TEMP/src" init -q
+          git -C "$RUNNER_TEMP/src" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git "$SOURCE_HEAD"
+          git -C "$RUNNER_TEMP/src" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/src" rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C "$RUNNER_TEMP/src" rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          echo "SOURCE_HEAD_TREE $SOURCE_HEAD $SOURCE_TREE"
+      - name: Execute exact scoped span tests and compiler guest differential
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          cargo +1.85.1 test --locked --test scoped_telemetry_guest -- --nocapture
+          node --test tests/actor-trace-refinement.test.mjs
+          cargo +1.85.1 build --locked --release --bin attoc
+          cargo +1.85.1 rustc --locked --release --lib --target wasm32-unknown-unknown --crate-type cdylib -- -C link-arg=--max-memory=67108864
+          ATTOC=target/release/attoc node tests/conformance.mjs | tee "$RUNNER_TEMP/conformance.log"
+          grep -E '^COMPILED_WASM_GUEST_TRACE actor_instances=[1-9][0-9]* admitted_and_settled=[1-9][0-9]* backend=browser-wasm guest=EXECUTED scheduling=serial-host-only$' "$RUNNER_TEMP/conformance.log"
+          grep -E '^conformance: [0-9]+ passed, 0 failed,' "$RUNNER_TEMP/conformance.log"
+      - name: Execute scalar mailbox SMT accounting
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          test "$(git hash-object verification/formal/scalar-actor-mailbox-conservation-v1.smt2)" = 9ec08afc69eb883f389bf2a372c4f36f3694896f
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 verification/formal/scalar-actor-mailbox-conservation-v1.smt2 | tee "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat | diff - "$RUNNER_TEMP/proof"
+      - name: Record qualified identity
+        env:
+          SOURCE_HEAD: ${{ matrix.head }}
+          SOURCE_TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code HEAD --
+          echo "QUALIFIED_SOURCE_HEAD $SOURCE_HEAD TREE $SOURCE_TREE"
