@@ -1,0 +1,98 @@
+name: Atto proof stack, unwind and Rust baseline qualification
+on:
+  push:
+    branches: ['qualification/atto-proof-stack-unwind-rust-baseline-20261208']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-platform-conformance
+            head: a6772ca5c7ba80c8accf3c4adcf39770040311f4
+            tree: 99d0f551ac4faa09a638ed97bf7284acf8948d20
+            mode: proofs
+          - repo: atto-spec
+            head: bcbd4d29c4106bf7d67c6b17286202a648de3f1d
+            tree: d266292c4311ed6d695e067522390d4f4393cc6b
+            mode: unwind
+          - repo: atto-source.rs
+            head: 520acbd9d17067456a1cba768f4de6531f94b63b
+            tree: dbd835fb89dc7a3b91f183511f254cd0e45c6007
+            mode: baseline
+    steps:
+      - name: Verify anonymous public exact checkout
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          case "$REPO" in atto-platform-conformance|atto-spec|atto-source.rs) ;; *) exit 1;; esac
+          mkdir -p "$RUNNER_TEMP/src" "$RUNNER_TEMP/git-home"
+          export HOME="$RUNNER_TEMP/git-home"
+          export GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+          git -C "$RUNNER_TEMP/src" init -q
+          git -C "$RUNNER_TEMP/src" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C "$RUNNER_TEMP/src" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/src" rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git -C "$RUNNER_TEMP/src" rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          echo "SOURCE_HEAD_TREE $HEAD_SHA $TREE_SHA"
+      - name: Replay seven integrated SMT proof transcripts
+        if: matrix.mode == 'proofs'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          check() {
+            local f="$1" sha="$2" u="$3" s="$4"
+            test "$(git hash-object "$f")" = "$sha"
+            timeout 60s z3 -smt2 "$f" > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+            test ! -s "$RUNNER_TEMP/proof.err"
+            { for ((i=0;i<u;i++)); do echo unsat; done; for ((i=0;i<s;i++)); do echo sat; done; } | diff - "$RUNNER_TEMP/proof.out"
+            echo "PROOF_PASS $f $sha unsat=$u sat=$s"
+          }
+          check verification/task-multi-resource-settlement-v1.smt2 4929b968ee75f09c67b46da0e73adc3cb614ec8b 8 4
+          check verification/task-fifo-resource-grant-v1.smt2 070c0ad8a8ba2eb908bbb13401992adb1f233d2c 9 5
+          check verification/task-grant-notification-v1.smt2 846c13a33aa4328db7e44f97abaf89e89ccfc36e 6 4
+          check verification/task-bounded-ready-admission-v1.smt2 64992efcbb4c04d1d6cdfe767898ccfbd0b8f393 10 5
+          check verification/task-resource-dispatch-policy-v1.smt2 202602618f8ad30f015f3dcc282f821bfce07861 8 5
+          check verification/task-physical-carrier-budget-v1.smt2 3952039fd0b68526ec932d9d5e57b7e72bd86d2e 10 5
+          check verification/task-shared-carrier-budget-v1.smt2 8a6148acb60a6529964d824d30cbd541f5c51c13 10 5
+      - name: Execute canonical unwind source and host reference tests
+        if: matrix.mode == 'unwind'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          node --test tests/canonical-exception-example.test.mjs tests/defer-recover-unwind-target.test.mjs
+      - name: Reproduce native versus browser compiler baseline
+        if: matrix.mode == 'baseline'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          cargo +1.85.1 build --locked --release --bin attoc
+          cargo +1.85.1 rustc --locked --release --lib --target wasm32-unknown-unknown --crate-type cdylib -- -C link-arg=--max-memory=67108864
+          for f in tests/fixtures/pass/205-play-scoped-span.atto tests/fixtures/pass/206-play-nested-scoped-spans.atto; do
+            rc=0
+            target/release/attoc "$f" > "$RUNNER_TEMP/native.wasm" 2> "$RUNNER_TEMP/native.err" || rc=$?
+            echo "BASELINE_NATIVE_FIXTURE $f status=$rc bytes=$(wc -c < "$RUNNER_TEMP/native.wasm")"
+            cat "$RUNNER_TEMP/native.err"
+          done
+          ATTOC=target/release/attoc node tests/conformance.mjs | tee "$RUNNER_TEMP/baseline.log"
+      - name: Record final qualified source identity
+        env:
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          git diff --exit-code HEAD --
+          echo "QUALIFIED_SOURCE_HEAD $HEAD_SHA TREE $TREE_SHA"
