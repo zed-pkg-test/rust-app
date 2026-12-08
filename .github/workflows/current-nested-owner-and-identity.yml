@@ -15,15 +15,15 @@ jobs:
         run: |
           set -euo pipefail
           git init source
-          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git c0b211d972e2b82509d10244d782e5a5f4a158d4
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git 6e8b8812427c16fca8c153b295a829c5110ff46f
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = c0b211d972e2b82509d10244d782e5a5f4a158d4
-          test "$(git -C source rev-parse HEAD^{tree})" = 1b2c7be291d3a487d1b340d27f7d0b4869ecc15b
+          test "$(git -C source rev-parse HEAD)" = 6e8b8812427c16fca8c153b295a829c5110ff46f
+          test "$(git -C source rev-parse HEAD^{tree})" = bcc48de5505ab8828e0b2dc25baf7881b9143d0f
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute material qualification 1
         working-directory: source
         env:
-          EXPECTED: c0b211d972e2b82509d10244d782e5a5f4a158d4
+          EXPECTED: 6e8b8812427c16fca8c153b295a829c5110ff46f
         shell: bash
         run: |
           set -euo pipefail
@@ -34,7 +34,7 @@ jobs:
       - name: Execute material qualification 2
         working-directory: source
         env:
-          EXPECTED: c0b211d972e2b82509d10244d782e5a5f4a158d4
+          EXPECTED: 6e8b8812427c16fca8c153b295a829c5110ff46f
         shell: bash
         run: |
           set -euo pipefail
@@ -43,7 +43,7 @@ jobs:
       - name: Execute material qualification 3
         working-directory: source
         env:
-          EXPECTED: c0b211d972e2b82509d10244d782e5a5f4a158d4
+          EXPECTED: 6e8b8812427c16fca8c153b295a829c5110ff46f
         shell: bash
         run: |
           set -euo pipefail
