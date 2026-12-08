@@ -1,0 +1,19 @@
+name: Logical runtime receipt journal reference
+on:
+  pull_request:
+    paths:
+      - 'verification/runtime-receipt-journal/**'
+      - '.github/workflows/runtime-receipt-journal.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path verification/runtime-receipt-journal/Cargo.toml -- --nocapture
+      - run: cargo test --manifest-path verification/runtime-receipt-journal/Cargo.toml --release -- --nocapture
