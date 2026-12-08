@@ -1,7 +1,7 @@
 name: Exact public Wasm incremental guest qualification
 on:
   push:
-    branches: ['ci/wasm-823-pinned-incremental-36f70a34']
+    branches: ['ci/wasm-823-pinned-incremental-4f1dfb3d']
 permissions: {}
 jobs:
   qualify:
@@ -21,7 +21,7 @@ jobs:
             test "$(git -C "$dest" rev-parse HEAD)" = "$sha"
             test "$(git -C "$dest" rev-parse 'HEAD^{tree}')" = "$tree"
           }
-          checkout_public atto-source.wasm 36f70a3461c7454279ad1ff8c3390d0adc19aa24 f4188bc9f3616802be6c259f3e072652d2f135e0 "$RUNNER_TEMP/wasm"
+          checkout_public atto-source.wasm 4f1dfb3d801e31b8d46661e845a679d08d755938 f53c9a8352b0a2c151e0d2100ceb1c1dcb92519d "$RUNNER_TEMP/wasm"
           checkout_public atto-source.rs 9236a032cc456936c8ce5a9bb089a7c38555c9e5 baf27086987c5a9e149ab8d4f352012ad6f54d7d "$RUNNER_TEMP/rust"
       - name: Execute host pin mutation and snapshot tests
         working-directory: ${{ runner.temp }}/wasm
