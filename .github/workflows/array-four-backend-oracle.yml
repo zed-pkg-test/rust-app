@@ -1,0 +1,116 @@
+name: Four-backend bounded Array oracle replay
+on:
+  push:
+    branches: ['ci/array-four-backend-oracle-20261208']
+    paths: ['.github/workflows/array-four-backend-oracle.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  js-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public candidate and verify root
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.js.git 71e7223844163bb630a075aea33b48ce2b55a6b7
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 71e7223844163bb630a075aea33b48ce2b55a6b7
+          test "$(git rev-parse HEAD^{tree})" = f1cac1d532788c9aa4135a018ea1142447bc0b41
+          test "$(git hash-object tests/growing-array-corpus-v1.mjs)" = f37457b6e6f25c73e6927a9cd8ae471aa7f8d329
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute existing backend-specific oracle harness
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node tests/growing-array-v1.test.mjs
+      - name: Verify tracked files unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  llvm-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public candidate and verify root
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git d6294214ce76051de70b9c5381b389df0b72a152
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d6294214ce76051de70b9c5381b389df0b72a152
+          test "$(git rev-parse HEAD^{tree})" = 82014c84456d3ddd69e0ff210b7767614e4b0abf
+          test "$(git hash-object tests/growing-array-corpus-v1.mjs)" = f37457b6e6f25c73e6927a9cd8ae471aa7f8d329
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute existing backend-specific oracle harness
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 build --locked --offline --release --bin atto-llvm
+          node tests/growing-array-native-corpus-v1.mjs target/release/atto-llvm | tee "$RUNNER_TEMP/result"
+          grep -Fx 'LLVM_ARRAY_CORPUS_PASS direct=32 repeated_calls=4224 rejects=5' "$RUNNER_TEMP/result"
+          node tests/growing-array-ir-state.mjs target/release/atto-llvm
+      - name: Verify tracked files unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  forge-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public candidate and verify root
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.forge.git 5f9020629f7c3e6b96b58c6b64be7f7c89df8bf2
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 5f9020629f7c3e6b96b58c6b64be7f7c89df8bf2
+          test "$(git rev-parse HEAD^{tree})" = c0c74496dab32a78a249f45e91129be252c2658a
+          test "$(git hash-object verification/growing-array-corpus-v1.mjs)" = f37457b6e6f25c73e6927a9cd8ae471aa7f8d329
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute existing backend-specific oracle harness
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build "$RUNNER_TEMP/build" --target oresforge -j2
+          for cc in gcc clang; do
+            node verification/growing-array-native-corpus-v1.mjs "$RUNNER_TEMP/build/oresforge" "$cc" | tee "$RUNNER_TEMP/result-$cc"
+            grep -Fx 'FORGE_ARRAY_CORPUS_PASS direct=32 repeated_calls=4224 rejects=5' "$RUNNER_TEMP/result-$cc"
+          done
+      - name: Verify tracked files unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
+  cranelift-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public candidate and verify root
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git ee8452f4dc4c110c545d52a19da26b4e57e1ae02
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = ee8452f4dc4c110c545d52a19da26b4e57e1ae02
+          test "$(git rev-parse HEAD^{tree})" = cac28c0ff76746bcf485e11d0ae7162c91c6929a
+          test "$(git hash-object tests/growing-array-corpus-v1.mjs)" = f37457b6e6f25c73e6927a9cd8ae471aa7f8d329
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute existing backend-specific oracle harness
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin orescranelift
+          node tests/growing-array-host-oracle-v1.mjs "$PWD/target/debug/orescranelift" | tee "$RUNNER_TEMP/result"
+          grep -Fx 'HOST_ARRAY_SHARED_ORACLE_PASS fixtures=16 cases=1056 calls=2112 rejects=5 default_reject=1' "$RUNNER_TEMP/result"
+      - name: Verify tracked files unchanged
+        if: always()
+        working-directory: source
+        run: git diff --exit-code HEAD --
