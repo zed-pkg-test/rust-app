@@ -14,9 +14,9 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 2740cc946798b8397b6d7a43faa1daaa6eb68669
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 67a6c7a8d0c7e55d2bde560cbc908afa1b03ffc7
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "2740cc946798b8397b6d7a43faa1daaa6eb68669"
+          test "$(git rev-parse HEAD)" = "67a6c7a8d0c7e55d2bde560cbc908afa1b03ffc7"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute full copy corpus with exact diagnostic checking
         shell: bash
@@ -24,6 +24,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/source"
           node --test frontend/tests/copy_guest_receipt.test.mjs
+          cargo test --locked --manifest-path frontend/Cargo.toml --test formal_parameter_metadata
           cargo build --locked --manifest-path frontend/Cargo.toml --bin attoc
           ATTOC="$PWD/frontend/target/debug/attoc" node frontend/tests/copy_modes_guest.mjs | tee "$RUNNER_TEMP/copy.log"
           test "$(grep -c '^PASS ' "$RUNNER_TEMP/copy.log")" -eq 74
