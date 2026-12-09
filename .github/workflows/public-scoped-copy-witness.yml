@@ -14,9 +14,9 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git b6bc694571fb674ad6fefe3a457a099bd42afe9b
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 20eac4af3ff7435299e47206e4a6bd4828408f50
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "b6bc694571fb674ad6fefe3a457a099bd42afe9b"
+          test "$(git rev-parse HEAD)" = "20eac4af3ff7435299e47206e4a6bd4828408f50"
           test "$(git hash-object formal/scoped-shallow-copy-transition-v1.mjs)" = "72ff3bad720eca0636a0b1ce97cdeb2eb3a50b7a"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Replay exact checked-in finite witness model
@@ -36,7 +36,19 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/source"
-          test "$(git hash-object formal/scoped-shallow-copy-candidate-v1.rs)" = "c308d157820a2a194aad72475b9f2231551bb060"
+          test "$(git hash-object formal/scoped-shallow-copy-candidate-v1.rs)" = "9db3001582792999316c3953f72d94ed3cc80de5"
           rustc --version
           rustc --edition=2021 -D warnings --test formal/scoped-shallow-copy-candidate-v1.rs -o "$RUNNER_TEMP/witness-tests"
           "$RUNNER_TEMP/witness-tests"
+      - name: Replay snapshot identity proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object src/copy_graph_v1.rs)" = c167fe483abed0d38d5c8a25777e529d705ba48c
+          test "$(git hash-object formal/scoped-shallow-copy-snapshot-identity-v1.smt2)" = f6905c3d08640aa0295165a6e61f071e0c977351
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 formal/scoped-shallow-copy-snapshot-identity-v1.smt2 | tee "$RUNNER_TEMP/smt.log"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/smt.log"
