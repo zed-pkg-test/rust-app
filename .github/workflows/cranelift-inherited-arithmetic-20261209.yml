@@ -1,0 +1,96 @@
+name: Public Cranelift inherited arithmetic exact-head qualification
+on:
+  push:
+    branches: [ci/cranelift-inherited-arithmetic-20261209]
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify public source and tools
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          EXPECTED: '801ff9946b5eb9c1a656544f96c0816ff9853bf7'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/cranelift"
+          cd "$RUNNER_TEMP/cranelift"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = 7fee9cd9acb6cb0bed4aa0503d2fee1093aaf2fe
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/fixtures/checked_dynamic_mul_host.c)" = d007456a7034c36b307ce0e0450c2ac567bbd0bd
+          test "$(git hash-object tests/fixtures/checked_sequence_host.c)" = 9492dcb5838b342cfa4e48fb5f4dbbc6911250ce
+          test "$(git hash-object tests/fixtures/checked_sequence_control.c)" = f16752c101d12d00ccbb0925360b1c9de80bbbb6
+          test "$(git hash-object formal/checked_sequence.smt2)" = 5fffe963ad7f1dcc59cd03bedd2359d869052dd3
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang libclang-rt-dev binutils z3
+      - name: Build actual compiler
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/cranelift"
+          rustc --version
+          cargo build --locked --release --bin orescranelift --target-dir "$RUNNER_TEMP/target"
+          sha256sum "$RUNNER_TEMP/target/release/orescranelift"
+      - name: Execute inherited arithmetic guests
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          compiler="$RUNNER_TEMP/target/release/orescranelift"
+          source="$RUNNER_TEMP/cranelift"
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          cd "$work"
+          printf '%s\n' 'pub fnc main(a:int,b:int):int{return a*b;}' > mul-direct.atto
+          printf '%s\n' 'fnc multiply(int a,int b):int{return a*b;}' 'pub fnc main(a:int,b:int):int{return multiply(a,b);}' > mul-named.atto
+          printf '%s\n' 'pub fnc main(a:int,b:int,c:int):int{return (a*b)/c;}' > seq-direct.atto
+          printf '%s\n' 'fnc multiply(int a,int b):int{return a*b;}' 'fnc divide(int a,int b):int{return a/b;}' 'pub fnc main(a:int,b:int,c:int):int{return divide(multiply(a,b),c);}' > seq-named.atto
+          for variant in mul-direct mul-named seq-direct seq-named; do
+            case "$variant" in
+              mul-*) oracle="$source/tests/fixtures/checked_dynamic_mul_host.c"; expected='DYNAMIC_MUL_NATIVE_ORACLE_OK values=99 overflows=70'; count=169 ;;
+              seq-*) oracle="$source/tests/fixtures/checked_sequence_host.c"; expected='CHECKED_SEQUENCE_OK normal=3558 mul_overflow=2730 divide_zero=297 div_overflow=6'; count=6591 ;;
+            esac
+            timeout 30 "$compiler" emit-object "$variant.atto" > "$variant.o" 2> compiler.stderr
+            test ! -s compiler.stderr
+            test -s "$variant.o"
+            readelf -h "$variant.o" > elf.txt
+            grep -q 'Type:.*REL' elf.txt
+            test -z "$(nm -u "$variant.o")"
+            sha256sum "$variant.atto" "$variant.o"
+            for opt in 0 2; do
+              clang -O"$opt" -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all "$oracle" "$variant.o" -o guest
+              timeout 20 ./guest > guest.stdout 2> guest.stderr
+              test ! -s guest.stderr
+              grep -Fx "$expected" guest.stdout
+              echo "EXECUTED variant=$variant host_opt=O$opt cases=$count"
+            done
+          done
+          echo INHERITED_CRANELIFT_NATIVE_PASS calls=27040
+      - name: Execute inherited formal and negative controls
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/cranelift"
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          oracle=tests/fixtures/checked_sequence_host.c
+          control=tests/fixtures/checked_sequence_control.c
+          for opt in 0 2; do
+            clang -std=c11 -Wall -Wextra -Werror -O"$opt" -fsanitize=undefined -fno-sanitize-recover=all "$oracle" "$control" -o "$work/control"
+            test "$("$work/control")" = 'CHECKED_SEQUENCE_OK normal=3558 mul_overflow=2730 divide_zero=297 div_overflow=6'
+          done
+          for mutant in EAGER WRITE_FAIL BAD_STATUS; do
+            clang -std=c11 -Wall -Wextra -Werror -O2 -fsanitize=undefined -D"$mutant" "$oracle" "$control" -o "$work/control"
+            status=0
+            "$work/control" > "$work/out" 2> "$work/err" || status=$?
+            test "$status" -eq 1
+            grep -F 'mismatch' "$work/err"
+            echo "NEGATIVE_CONTROL_REJECTED $mutant"
+          done
+          z3 -smt2 formal/checked_sequence.smt2 > "$work/solver"
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n' > "$work/expected"
+          cmp "$work/expected" "$work/solver"
+          test "$(git rev-parse HEAD)" = '801ff9946b5eb9c1a656544f96c0816ff9853bf7'
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo INHERITED_CRANELIFT_FORMAL_PASS
