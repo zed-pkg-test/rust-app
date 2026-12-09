@@ -1,0 +1,76 @@
+name: Public sharded owner completion qualification
+on:
+  push:
+    branches: [ci/public-rust1750-cranelift839-sharded-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 27bd5ef7b0703fce1cc523d87574beabb4347f64
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 27bd5ef7b0703fce1cc523d87574beabb4347f64
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 986d9c2d1fa393618c812c8295142cb71346e9a5
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute sharded reference and benchmark
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustc --version
+          lscpu
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" src/sharded_owner_completion.rs -o "$RUNNER_TEMP/tests-$opt"
+            timeout 90 "$RUNNER_TEMP/tests-$opt" --nocapture | tee "$RUNNER_TEMP/result"
+            grep -F '9 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/result"
+            grep -Fx 'SHARDED_OWNER_PASS completions=8000 producers=8 shards=4' "$RUNNER_TEMP/result"
+            grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/result"
+          done
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/sharded-owner-completion-benchmark.rs -o "$RUNNER_TEMP/bench"
+          for run in 1 2 3; do
+            timeout 180 "$RUNNER_TEMP/bench" | tee "$RUNNER_TEMP/result"
+            grep -Fx 'SHARDED_BENCH_PASS cases=10 completions=1000000 allocator_control=1' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git eb87485fdfa6885ab63f1cbc225e27bd15636ced
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = eb87485fdfa6885ab63f1cbc225e27bd15636ced
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 905b7fd712ac5ad0619e4d91831bb80572f20080
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute sharded reference and benchmark
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustc --version
+          lscpu
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" src/sharded_owner_completion.rs -o "$RUNNER_TEMP/tests-$opt"
+            timeout 90 "$RUNNER_TEMP/tests-$opt" --nocapture | tee "$RUNNER_TEMP/result"
+            grep -F '9 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/result"
+            grep -Fx 'SHARDED_OWNER_PASS completions=8000 producers=8 shards=4' "$RUNNER_TEMP/result"
+            grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/result"
+          done
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/sharded-owner-completion-benchmark.rs -o "$RUNNER_TEMP/bench"
+          for run in 1 2 3; do
+            timeout 180 "$RUNNER_TEMP/bench" | tee "$RUNNER_TEMP/result"
+            grep -Fx 'SHARDED_BENCH_PASS cases=10 completions=1000000 allocator_control=1' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
