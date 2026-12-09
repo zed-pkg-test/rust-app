@@ -1,0 +1,30 @@
+name: Public bounded sharded completion model
+on:
+  push:
+    branches: [ci/public-conformance1706-sharded-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 7d0211f3a75bcf5c90b5b15c752532e8638ace25
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 7d0211f3a75bcf5c90b5b15c752532e8638ace25
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 76161a33c0bda73ef19dc7c472bfbca360f2b9b4
+      - name: Execute bounded model
+        working-directory: source
+        run: |
+          set -euo pipefail
+          timeout 60 node formal/verify-sharded-completion.mjs | tee "$RUNNER_TEMP/model"
+          grep -Fx 'ATTO_SHARDED_COMPLETION_PASS profiles=3 mutants=5' "$RUNNER_TEMP/model"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
