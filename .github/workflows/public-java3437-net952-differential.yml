@@ -1,0 +1,70 @@
+name: Public Java and NET differential guard
+on:
+  push:
+    branches: [ci/public-java3437-net952-differential-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 369a237347463e971fb7ff4211ad58cb0106b93a
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 369a237347463e971fb7ff4211ad58cb0106b93a
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 416da9e6094bbc3f97bc66c6141c677d564d50c8
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute managed differential and inherited suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/OwnerCompletionPump.java)" = 8ab7f3160248532482287c4eeb06646794385a72
+          test "$(git hash-object verification/java/dev/oreslang/runtime/OwnerCompletionDifferentialTest.java)" = b5b55ba5b6f5caf330cb1ceea3aa88799575af13
+          java -version
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/pump" src/main/java/dev/oreslang/runtime/OwnerCompletionPump.java verification/java/dev/oreslang/runtime/OwnerCompletion{PumpHost,FreeIndex,Differential}Test.java
+          for mode in default interpreted; do
+            flags=()
+            if test "$mode" = interpreted; then flags=(-Xint); fi
+            for suite in PumpHost FreeIndex Differential; do
+              timeout 90 java "${flags[@]}" -cp "$RUNNER_TEMP/pump" "dev.oreslang.runtime.OwnerCompletion${suite}Test" | tee "$RUNNER_TEMP/result"
+              if test "$suite" = Differential; then grep -Fx 'JAVA_OWNER_DIFFERENTIAL_PASS decisions=65536 scenarios=128' "$RUNNER_TEMP/result"; fi
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git fe805cf8242f5903b16f30c1ce5aee04502e0825
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = fe805cf8242f5903b16f30c1ce5aee04502e0825
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = b536dd1da1662d89910d841358bd312e6c4d7a5b
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute managed differential and inherited suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          dir=experiments/OwnerCompletionPumpReference
+          test "$(git hash-object "$dir/Program.cs")" = ddb713e4b9ba76420c498b97b581b1fe1faeeb5e
+          test "$(git hash-object "$dir/OwnerCompletionDifferential.cs")" = 7f8aa8ab6a441ce24531d32f28c8b357adbdd360
+          dotnet --version
+          for cfg in Debug Release; do
+            dotnet build "$dir/OwnerCompletionPumpReference.csproj" -c "$cfg" --artifacts-path "$RUNNER_TEMP/artifacts-$cfg"
+            timeout 120 dotnet "$RUNNER_TEMP/artifacts-$cfg/bin/OwnerCompletionPumpReference/${cfg,,}/OwnerCompletionPumpReference.dll" | tee "$RUNNER_TEMP/result"
+            grep -Fx 'DOTNET_OWNER_DIFFERENTIAL_PASS decisions=65536 scenarios=128' "$RUNNER_TEMP/result"
+            grep -Fx 'DOTNET_OWNER_PUMP_PASS completions=20000 races=256 reservations=65536 boundary_cases=3' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
