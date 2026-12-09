@@ -1,0 +1,83 @@
+name: Public Atto Forge actor owner lifecycle exact revision
+on:
+  push:
+    branches: ['ci/atto-public-forge-owner-bdb1d38e-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+        mode: [optimized, sanitized]
+    env:
+      EXPECTED: bdb1d38e3be29e455b99866335d1795d8bf6d8ab
+      SOURCE_TREE: f9f42be21a954e4c01bff65eae5f7f3872c1141d
+      CXX: ${{ matrix.compiler }}
+      MODE: ${{ matrix.mode }}
+    steps:
+      - name: Source-free native compiler capacity
+        run: |
+          set -euo pipefail
+          "$CXX" --version
+          printf 'int main(){return 0;}\n' > "$RUNNER_TEMP/probe.cpp"
+          "$CXX" "$RUNNER_TEMP/probe.cpp" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+      - name: Anonymous exact public source
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home"
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.forge.git "$EXPECTED"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object verification/actor_incarnation_owner_v1_test.cpp)" = 935885f7b48290ead4b2196471ce9e46855335d2
+          test "$(git hash-object compiler/call_native.cpp)" = cf4ca91b3ab9ae0d4ba515a90c2ee3803fa2577f
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned lifecycle host verification
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          python3 verification/actor_ci_contract.py
+          python3 verification/actor_ci_contract_selftest.py
+          python3 verification/actor_ctest_receipt_selftest.py
+          flags="-O2 -Wall -Wextra -Wpedantic -Werror"
+          if [[ "$MODE" == sanitized ]]; then
+            flags="-O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer"
+          fi
+          "$CXX" -std=c++20 -pthread $flags -UNDEBUG -Iruntime verification/owner_scope_signal_v1_test.cpp -o "$RUNNER_TEMP/scope-signal"
+          timeout 90s "$RUNNER_TEMP/scope-signal"
+          "$CXX" -std=c++20 -pthread $flags -UNDEBUG -Iruntime verification/owner_nested_scope_signal_v1_test.cpp -o "$RUNNER_TEMP/nested-scope-signal"
+          timeout 90s "$RUNNER_TEMP/nested-scope-signal"
+          build="$RUNNER_TEMP/actor-owner-$MODE"
+          cmake -S . -B "$build" -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_CXX_FLAGS="$flags"
+          cmake --build "$build" --target oresforge_actor_incarnation_owner_v1 oresforge_actor_incarnation_memory_v1 oresforge_supervisor_data_fence_parity_v1 oresforge_mailbox_incarnation_reuse_v1 oresforge_monotonic_domain_v1 oresforge_actor_arena_domain_reuse_v1 oresforge_actor_owner_lifetime_v1 --parallel 2
+          export ASAN_OPTIONS=detect_leaks=1
+          ctest --test-dir "$build" --no-tests=error --output-on-failure -R '^(oresforge_actor_incarnation_(owner|memory)_v1_host|oresforge_supervisor_data_fence_parity_v1_host|oresforge_mailbox_incarnation_reuse_v1_host|oresforge_monotonic_domain_v1_host|oresforge_actor_arena_domain_reuse_v1_host|oresforge_actor_owner_lifetime_v1_host)$' --output-junit "$RUNNER_TEMP/actor-ctest.xml"
+          python3 verification/actor_ctest_receipt.py "$RUNNER_TEMP/actor-ctest.xml"
+          "$build/oresforge_actor_incarnation_owner_v1" | tee "$RUNNER_TEMP/actor-owner-host.txt"
+          grep -Fx 'FORGE_ACTOR_OWNER_HOST_PASS|turn=1|stop_restart=1|sibling=42|guest_atto=0|physical_stack=0' "$RUNNER_TEMP/actor-owner-host.txt"
+          grep -Fx 'FORGE_COOPERATIVE_TURN_CANCELLATION_PASS cycles=64' "$RUNNER_TEMP/actor-owner-host.txt"
+          grep -Fx 'FORGE_LEXICAL_CANCELLATION_PASS cycles=64' "$RUNNER_TEMP/actor-owner-host.txt"
+          grep -Fx 'FORGE_CHILD_SIGNAL_RACE_PASS cycles=64 competing_signals=256' "$RUNNER_TEMP/actor-owner-host.txt"
+          "$build/oresforge_actor_incarnation_memory_v1" | tee "$RUNNER_TEMP/actor-memory-host.txt"
+          grep -Fx 'FORGE_ACTOR_INCAR_MEMORY_HOST_PASS|private_heap=1|logical_stack=1|guest_atto=0|physical_stack=0' "$RUNNER_TEMP/actor-memory-host.txt"
+          "$build/oresforge_supervisor_data_fence_parity_v1" | tee "$RUNNER_TEMP/actor-fence-host.txt"
+          grep -E '^FORGE_SUPERVISOR_DATA_FENCE_HOST_PASS\|attempts=6144\|admitted=[0-9]+\|sibling=1\|native_guest=0\|supervision_tree=0$' "$RUNNER_TEMP/actor-fence-host.txt"
+          "$build/oresforge_mailbox_incarnation_reuse_v1" | tee "$RUNNER_TEMP/oresforge_mailbox_incarnation_reuse_v1.txt"
+          grep -Fx 'PASS FORGE_MAILBOX_REUSE_CYCLES=100000 STALE_AUTHORITY=0 SIBLING=42' "$RUNNER_TEMP/oresforge_mailbox_incarnation_reuse_v1.txt"
+          "$build/oresforge_monotonic_domain_v1" | tee "$RUNNER_TEMP/oresforge_monotonic_domain_v1.txt"
+          grep -Fx 'PASS DOMAIN_ISSUED=100000 BOUNDARY_ISSUED=64 BOUNDARY_DENIED=960 PERMANENT_DENIALS=100000' "$RUNNER_TEMP/oresforge_monotonic_domain_v1.txt"
+          "$build/oresforge_actor_arena_domain_reuse_v1" | tee "$RUNNER_TEMP/oresforge_actor_arena_domain_reuse_v1.txt"
+          grep -Fx 'PASS ARENA_REUSE_CYCLES=16384 STALE_DOMAIN_DENIED=1 ACTIVE_RETIRE_DENIED=1 ZEROED=1 SIBLING=42' "$RUNNER_TEMP/oresforge_actor_arena_domain_reuse_v1.txt"
+          "$build/oresforge_actor_owner_lifetime_v1" | tee "$RUNNER_TEMP/oresforge_actor_owner_lifetime_v1.txt"
+          grep -Fx 'PASS OWNER_RESTART_CYCLES=1000000 SIBLING_STATE=42 BUDGET_LEAK=0' "$RUNNER_TEMP/oresforge_actor_owner_lifetime_v1.txt"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+
