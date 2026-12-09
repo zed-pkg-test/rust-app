@@ -1,0 +1,46 @@
+name: Public Atto counted select exact-head resource proof
+on:
+  push:
+    branches: ['ci/atto-public-spec-counted-92b871dc-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      EXPECTED: 92b871dcf820e9f7becfbf4017bf8cf292a695fe
+      SOURCE_TREE: 399e66fecbaf316edb985581a8f8fb4f6ca77b3c
+    steps:
+      - name: Source-free runner capacity
+        run: |
+          set -euo pipefail
+          node --version
+          node -e 'if(2+2!==4)process.exit(1)'
+      - name: Anonymous exact public source
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home"
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-spec.git "$EXPECTED"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object tests/guarantee-resource-accounting-v1-model.mjs)" = 27d5e99191636f1852c883fc598a98359be0ab59
+          test "$(git hash-object tests/guarantee-resource-accounting-v1.smt2)" = 265e86e59d2ddfdf0aebb3955dfb8aeb5614279a
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute exact resource model and solver transcript
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node tests/guarantee-resource-accounting-v1-model.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          z3 -smt2 tests/guarantee-resource-accounting-v1.smt2 | tee "$RUNNER_TEMP/actual.txt"
+          printf '%s\n' unsat unsat unsat sat unsat unsat > "$RUNNER_TEMP/expected.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
+          git diff --exit-code
