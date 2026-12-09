@@ -1,0 +1,81 @@
+name: Exact public vendored Rust receipt verification
+on:
+  push:
+    branches: [ci/public-vendored-receipt-seven-20261208]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: rs
+            head: f6deafc0dfdc7f8c495c8d6636cd46dccc877678
+            tree: f6921d7f776a3546d92dc56ed74a161e9ba2e0ed
+          - backend: cranelift
+            head: 9ee72aa25837e20a44f82123c5e61b488f65eed3
+            tree: 4df0676217aa292db976df48b1f06d3923d8bd2d
+          - backend: java
+            head: 236846af393c3df7bfe25c2f32b48af87ce4371f
+            tree: e57fd2ab89a63a22331aab9bd51633291fa26679
+          - backend: llvm
+            head: 8bc1c3d12892e556a7398f08fdbe3e67dceeb326
+            tree: 9144c4a1f0f615eabf6b4ccf55f7000a6c10913d
+          - backend: forge
+            head: 2de5748a8faf7b806644ab36a64006f337e058f2
+            tree: 3fc57baaadeb729af9e511d48d779ba8653e0223
+          - backend: wasm
+            head: 57bc7d134c82b8bedbae154726bb2cba1795f28a
+            tree: 635f2556bd9d80397d4a07ef508f47e935a8efc7
+          - backend: net
+            head: 5b99b12a5cc9a2d82559bd7840f41c4795763008
+            tree: 28169e69d6ab30c0876723a505764992a1c4119f
+    steps:
+      - name: Verify exact public source and deleted tooling
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD: ${{ matrix.head }}
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/backend"
+          git -C "$RUNNER_TEMP/backend" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD"
+          cd "$RUNNER_TEMP/backend"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git hash-object verification/receipt-host-product/replay.rs)" = d7b0c33451e79d1ee4b58c796d9b47148d489944
+          test ! -e verification/receipt-host-product/oracle.py
+          test ! -e verification/receipt-host-mutations/check.py
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Install pinned Rust
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.88.0 --profile minimal
+          rustup default 1.88.0
+          rustc --version
+      - name: Execute migrated source workflow bodies and audit stale references
+        env:
+          EXPECTED_HEAD: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/backend"
+          rc=0
+          git grep -n -E 'receipt-host-product/oracle\.py|receipt-host-mutations/check\.py' -- .github scripts verification || rc=$?
+          test "$rc" = 1
+          for lane in receipt-host-product receipt-accounting-mutations; do
+            path=".github/workflows/$lane.yml"
+            test "$(git hash-object "$path")" = "$(git rev-parse "HEAD:$path")"
+            # The source workflows have one terminal run block; retain every command,
+            # substituting only the GitHub event expression with the pinned source head.
+            awk '/^        run: \|$/{if (++n != 1) exit 2; body=1; next} body {if (substr($0,1,10)!="          " && length($0)) exit 3; print substr($0,11)} END{if(n!=1) exit 4}' "$path" > "$RUNNER_TEMP/$lane.raw"
+            sed 's/\$\x7b\x7b github.event.pull_request.head.sha || github.sha \x7d\x7d/'"$EXPECTED_HEAD"'/g' "$RUNNER_TEMP/$lane.raw" > "$RUNNER_TEMP/$lane.sh"
+            bash "$RUNNER_TEMP/$lane.sh" | tee "$RUNNER_TEMP/$lane.log"
+          done
+          grep -Fx 'RECEIPT_HOST_PRODUCT_PASS traces=4096 transitions=147456 two_live_ledgers two_slots HOST_ONLY' "$RUNNER_TEMP/receipt-host-product.log"
+          grep -Fx 'RECEIPT_ACCOUNTING_MUTATIONS_PASS baselines=2 traces=8192 transitions=294912 witnesses=3 mutants=3 HOST_ONLY' "$RUNNER_TEMP/receipt-accounting-mutations.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
