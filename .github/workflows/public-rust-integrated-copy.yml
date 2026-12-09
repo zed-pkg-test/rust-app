@@ -128,8 +128,8 @@ jobs:
               p=Path(path)
               s=p.read_text()
               # Exact generated literal sites reported by rustc; no mutable authority.
-              assert s.count("Param {")==expected,(path,s.count("Param {"))
-              s=s.replace("Param {","Param { exclusive: false,")
+              assert s.count("Param { name:")==expected,(path,s.count("Param { name:"))
+              s=s.replace("Param { name:","Param { exclusive: false, name:")
               if path=="src/bounded_set_guest.rs":
                   assert s.count("Method {")==5
                   s=s.replace("Method {","Method { mutable_receiver: false,")
