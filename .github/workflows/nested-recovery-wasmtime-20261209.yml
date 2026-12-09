@@ -1,0 +1,77 @@
+name: Public exact-head nested recovery Wasmtime parity
+on:
+  push:
+    branches: [ci/nested-recovery-wasmtime-20261209]
+permissions: {}
+jobs:
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify exact public source and fixture blobs
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/llvm"
+          cd "$RUNNER_TEMP/llvm"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 'e005b6a65657b00c00ec7028089adc4fde3ac7d4'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 'e005b6a65657b00c00ec7028089adc4fde3ac7d4'
+          test "$(git rev-parse HEAD^{tree})" = 7c8a279e30cc346ab658abad63fb0cc6173ad2b6
+          git log -1 --format='COMPILER_HEAD_TREE %H %T'
+          git init "$RUNNER_TEMP/fixture"
+          cd "$RUNNER_TEMP/fixture"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git '181de36c9e1dac6f1f7c8b4901659f78e408d7e4'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '181de36c9e1dac6f1f7c8b4901659f78e408d7e4'
+          git log -1 --format='FIXTURE_HEAD_TREE %H %T'
+          test "$(git hash-object fixtures/nested-typed-recovery/v1/nested.atto)" = 361d75d77ddd303a9e950ab0e18170e7a0c0b2c9
+          test "$(git hash-object fixtures/nested-typed-recovery/v2/check_wasmtime.c)" = 8168542eb1f192cc3b5b86a2648b758a9076f34d
+      - name: Build actual LLVM compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y llvm-18-dev clang-18 lld-18 libclang-rt-18-dev-wasm32 cmake ninja-build jq xz-utils
+          cd "$RUNNER_TEMP/llvm"
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config-18 --cmakedir)"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          sha256sum "$RUNNER_TEMP/build/oreslang-llvmc"
+      - name: Verify upstream Wasmtime release asset
+        run: |
+          set -euo pipefail
+          tag=v36.0.24
+          asset="wasmtime-$tag-x86_64-linux.tar.xz"
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location "https://api.github.com/repos/bytecodealliance/wasmtime/releases/tags/$tag" -o release.json
+          digest=$(jq -er --arg name "$asset" --arg tag "$tag" 'select(.tag_name==$tag) | .assets[] | select(.name==$name) | .digest | select(test("^sha256:[a-f0-9]{64}$"))' release.json)
+          curl --fail --silent --show-error --location "https://github.com/bytecodealliance/wasmtime/releases/download/$tag/$asset" -o "$asset"
+          printf '%s  %s\n' "${digest#sha256:}" "$asset" | sha256sum -c -
+          tar -xJf "$asset"
+          "$RUNNER_TEMP/wasmtime-$tag-x86_64-linux/wasmtime" --version
+      - name: Execute nested compiled guest in Node and Wasmtime
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/fixture/fixtures/nested-typed-recovery"
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          cd "$work"
+          mapfile -t archives < <(find /usr/lib/llvm-18/lib/clang -type f -name '*builtins*wasm32*.a' | sort)
+          test "${#archives[@]}" -eq 1
+          builtins="${archives[0]}"
+          timeout 30 "$RUNNER_TEMP/build/oreslang-llvmc" --typed-overflow-recovery-v1 "$fixture/v1/nested.atto" > guest.ll 2> compiler.stderr
+          test ! -s compiler.stderr
+          test -s guest.ll
+          clang-18 --target=wasm32 -ffreestanding -std=c11 -Wall -Wextra -Werror -O2 -c "$fixture/v2/check_wasmtime.c" -o oracle.o
+          for opt in 0 2; do
+            clang-18 --target=wasm32 -Wno-override-module -O"$opt" -c guest.ll -o guest.o
+            clang-18 --target=wasm32 -nostdlib -Wl,--no-entry -Wl,--export=verify guest.o oracle.o "$builtins" -o checked.wasm
+            timeout 30 node --input-type=module -e 'import fs from "node:fs";import assert from "node:assert/strict";const m=new WebAssembly.Module(fs.readFileSync("checked.wasm"));assert.deepEqual(WebAssembly.Module.imports(m),[]);assert.equal(new WebAssembly.Instance(m).exports.verify(),85683);'
+            timeout 30 "$RUNNER_TEMP/wasmtime-v36.0.24-x86_64-linux/wasmtime" run --invoke verify checked.wasm > stdout 2> stderr
+            grep -Fx '85683' stdout
+            sha256sum "$fixture/v1/nested.atto" guest.ll checked.wasm
+            echo "NESTED_WASMTIME_CASE O$opt node=85683 wasmtime=85683"
+          done
+          test "$(git -C "$RUNNER_TEMP/llvm" rev-parse HEAD)" = 'e005b6a65657b00c00ec7028089adc4fde3ac7d4'
+          test "$(git -C "$RUNNER_TEMP/fixture" rev-parse HEAD)" = '181de36c9e1dac6f1f7c8b4901659f78e408d7e4'
+          echo 'NESTED_WASMTIME_PASS node=171366 wasmtime=171366 total=342732'
