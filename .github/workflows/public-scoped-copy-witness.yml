@@ -1,0 +1,33 @@
+name: Public scoped copy witness replay
+on:
+  push:
+    branches: [ci/public-scoped-copy-witness-30956a59]
+permissions: {}
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public formal candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 30956a59f1176b79c710ebc52f5f13b6d09aa207
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "30956a59f1176b79c710ebc52f5f13b6d09aa207"
+          test "$(git hash-object formal/scoped-shallow-copy-transition-v1.mjs)" = "72ff3bad720eca0636a0b1ce97cdeb2eb3a50b7a"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Replay exact checked-in finite witness model
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --version
+          node formal/scoped-shallow-copy-transition-v1.mjs | tee "$RUNNER_TEMP/result.json"
+          python3 - <<'PY'
+          import json, os
+          with open(os.path.join(os.environ["RUNNER_TEMP"],"result.json")) as f: r=json.load(f)
+          assert r=={"cases":786432,"admitted":432,"denied":786000,"decisionMismatches":0,"invariantViolations":0,"mutants":{"missingCoverage":432,"stale":1296,"partialInstall":864,"unrelatedWrite":864}},r
+          PY
