@@ -1,0 +1,64 @@
+name: Exact public Forge strict compiler and nested guests
+on:
+  push:
+    branches: [ci/public-forge-strict-current-20261208]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - head: 12316b8f70782fb8ce8aef63cbecfbd6e8999617
+            tree: 7d3060877a01974f83d3ee12ffc308c5bdee2f21
+            lane: optimized
+          - head: 12316b8f70782fb8ce8aef63cbecfbd6e8999617
+            tree: 7d3060877a01974f83d3ee12ffc308c5bdee2f21
+            lane: sanitized
+          - head: 7ae45b370994e320d185386a1c3226263c9004c6
+            tree: 074eda1141e214bcfe3af9d58fea266b78f97988
+            lane: optimized
+          - head: 7ae45b370994e320d185386a1c3226263c9004c6
+            tree: 074eda1141e214bcfe3af9d58fea266b78f97988
+            lane: sanitized
+    steps:
+      - name: Verify exact public source
+        env:
+          HEAD: ${{ matrix.head }}
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/forge"
+          git -C "$RUNNER_TEMP/forge" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git "$HEAD"
+          cd "$RUNNER_TEMP/forge"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git hash-object compiler/call_native.cpp)" = 171981ee3735392269b3d22bff90f93611f30c42
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Strict Clang native owner and frame tests
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          flags="-O2 -Wall -Wextra -Wconversion -Wsign-conversion -Werror"
+          if [[ "$LANE" == sanitized ]]; then flags="-O1 -g -Wall -Wextra -Wconversion -Wsign-conversion -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"; fi
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS="$flags"
+          cmake --build "$RUNNER_TEMP/build" --target oresforge_actor_incarnation_owner_v1 oresforge_actor_incarnation_memory_v1 oresforge_supervisor_data_fence_parity_v1 oresforge_mailbox_incarnation_reuse_v1 oresforge_monotonic_domain_v1 oresforge_actor_arena_domain_reuse_v1 oresforge_actor_owner_lifetime_v1 --parallel 2
+          ASAN_OPTIONS=detect_leaks=1 ctest --test-dir "$RUNNER_TEMP/build" --no-tests=error --output-on-failure -R '^(oresforge_actor_incarnation_(owner|memory)_v1_host|oresforge_supervisor_data_fence_parity_v1_host|oresforge_mailbox_incarnation_reuse_v1_host|oresforge_monotonic_domain_v1_host|oresforge_actor_arena_domain_reuse_v1_host|oresforge_actor_owner_lifetime_v1_host)$'
+      - name: Build actual nested scalar guest compiler
+        if: matrix.lane == 'optimized'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          cmake -S . -B "$RUNNER_TEMP/scalar" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build "$RUNNER_TEMP/scalar" --target forge_scalar scalar_parser_test scalar_emit_test --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/scalar" --output-on-failure -R '^(scalar_parser_test|scalar_emit_test)$' --no-tests=error
+          bash tests/native_nested_leading_scalar.sh "$RUNNER_TEMP/scalar/forge_scalar" | tee "$RUNNER_TEMP/receipt"
+          grep -Fx 'FORGE_NESTED_SCALAR_PASS values=40 traps=20 rejects=4' "$RUNNER_TEMP/receipt"
+          git diff --exit-code HEAD
