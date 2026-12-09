@@ -1,0 +1,53 @@
+name: Public exact-head bounded exceptional cleanup reference
+on:
+  push:
+    branches: [ci/bounded-exception-cleanup-20261209]
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public conformance source without credentials
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/fixture"
+          cd "$RUNNER_TEMP/fixture"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git '27613d16ceb26d6ab045ed0e6c0958b2a04d9d1a'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '27613d16ceb26d6ab045ed0e6c0958b2a04d9d1a'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Run independent sanitizer and formal reference checks
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libclang-rt-dev z3
+          cd "$RUNNER_TEMP/fixture/fixtures/exception-cleanup/v1"
+          test "$(git hash-object contract.h)" = 070921a5c5cf05ac684d84573e5658bbbb48ef5c
+          test "$(git hash-object reference.c)" = a1344ff685dbcd6991eeafe25323441189d515aa
+          test "$(git hash-object oracle.c)" = b87990c1c64f1b7011bf6b9aadbf2b1e40c1d26a
+          test "$(git hash-object cleanup.smt2)" = 615c9558538a50f159752afbe0854656bce31420
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          for opt in 0 2; do
+            clang -std=c11 -Wall -Wextra -Werror -O"$opt" -fsanitize=address,undefined -fno-sanitize-recover=all reference.c oracle.c -o "$work/reference"
+            timeout 20 "$work/reference" > "$work/out" 2> "$work/err"
+            test ! -s "$work/err"
+            grep -Fx 'CLEANUP_REFERENCE_PASS calls=600 success=50 propagated=25 denied=525' "$work/out"
+          done
+          for mutant in ACQUIRE_AFTER_DENIAL CATCH_ALL EARLY_PUBLISH WRONG_ORDER LEAK DOUBLE_RELEASE WRITE_FAILURE; do
+            clang -std=c11 -Wall -Wextra -Werror -O2 -fsanitize=undefined -D"$mutant" reference.c oracle.c -o "$work/mutant"
+            status=0
+            timeout 20 "$work/mutant" > "$work/out" 2> "$work/err" || status=$?
+            test "$status" -eq 1
+            grep -F mismatch "$work/err"
+            echo "CLEANUP_MUTANT_REJECTED $mutant"
+          done
+          z3 -smt2 cleanup.smt2 > "$work/solver"
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\n' > "$work/expected"
+          cmp "$work/expected" "$work/solver"
+          test "$(git rev-parse HEAD)" = '27613d16ceb26d6ab045ed0e6c0958b2a04d9d1a'
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'CLEANUP_FORMAL_REFERENCE_PASS calls=1200 mutants=7 unsat=8 sat=4'
