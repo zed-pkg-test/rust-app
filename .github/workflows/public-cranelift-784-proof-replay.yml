@@ -1,0 +1,35 @@
+name: Public Cranelift exact model replay
+on:
+  push:
+    branches: [ci/public-cranelift-784-proof-replay]
+permissions: {}
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch and verify exact public proof source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 4fcb3db0eb52cf9d7dded7624c6d78fb1d75592a
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "4fcb3db0eb52cf9d7dded7624c6d78fb1d75592a"
+          test "$(git rev-parse HEAD^{tree})" = "8e008aa853b67224900dab0e749b3acdd26b5bcd"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Replay exact checked-in formal gate
+        shell: bash
+        env:
+          EXPECTED: 4fcb3db0eb52cf9d7dded7624c6d78fb1d75592a
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          # The source step body is pinned by the exact commit/tree above.
+          # Extract the previously reviewed literal block, not PR text or external inputs.
+          awk '/^        run: \|$/ {active=1; next} active && /^          / {print substr($0,11); next} active {exit}' .github/workflows/abstract-array-cleanup-proof-replay.yml > "$RUNNER_TEMP/replay.sh"
+          test -s "$RUNNER_TEMP/replay.sh"
+          grep -F 'ABSTRACT_ARRAY_CLEANUP_PASS baseline=36 unsat=21 sat=15 mutations=8' "$RUNNER_TEMP/replay.sh"
+          bash "$RUNNER_TEMP/replay.sh" | tee "$RUNNER_TEMP/replay.log"
+          grep -Fx 'ABSTRACT_ARRAY_CLEANUP_PASS baseline=36 unsat=21 sat=15 mutations=8' "$RUNNER_TEMP/replay.log"
