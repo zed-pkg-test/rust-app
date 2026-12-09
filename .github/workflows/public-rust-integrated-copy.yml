@@ -19,14 +19,112 @@ jobs:
           test "$(git rev-parse HEAD)" = "0bf07f1db8335eef683fd88517d8f9580c85e5d5"
           git log -1 --format='DONOR %H %T'
           git log -1 --format='BASE %H %T' 520acbd9d17067456a1cba768f4de6531f94b63b
-      - name: Capture actual conflict hunks
+      - name: Construct reviewed semantic candidate without changing pinned verifier
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/source"
           git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff 520acbd9d17067456a1cba768f4de6531f94b63b || test -n "$(git ls-files -u)"
-          git ls-files -u
-          git diff --cc
-          git diff --cached --stat 520acbd9d17067456a1cba768f4de6531f94b63b
-          git merge --abort
-          test -z "$(git status --porcelain)"
+          test "$(git diff --name-only --diff-filter=U | wc -l)" -eq 8
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, subprocess
+          def edit(s,a,b):
+              assert s.count(a)==1, ("anchor",a)
+              return s.replace(a,b)
+          def ours(a,b): return a
+          def theirs(a,b): return b
+          def both(a,b): return a+"\n"+b
+          def resolve(path,rules):
+              p=Path(path)
+              s=p.read_text()
+              count=0
+              def sub(m):
+                  nonlocal count
+                  i=count; count+=1
+                  assert i<len(rules),(path,i)
+                  return rules[i](m.group(1),m.group(2))
+              s=re.sub(r"^<<<<<<< HEAD\n(.*?)^=======\n(.*?)^>>>>>>> [^\n]+\n",sub,s,flags=re.M|re.S)
+              assert count==len(rules),(path,count,len(rules))
+              p.write_text(s)
+              return s
+          def save(path,s): Path(path).write_text(s)
+          def close_union(a,b): return a+"    }\n\n"+b
+          def param(a,b): return edit(b,"mutable: false, pos:","mutable: false, exclusive: false, pos:")
+          def map_route(a,b):
+              # Preserve the existing sequence routing first, then donor Map routing.
+              a=edit(a,"        if javascript {","        if coverage { return Err(coverage_unsupported()); }\n        if capture.is_some() { return Err(Diagnostic::new(source_tokens[0].pos, \"E_UNSUPPORTED\", \"bounded Map compiler facts are not enabled\")); }\n        if javascript {")
+              return b+"        }\n        return Ok(bytes);\n    }\n"+a
+          resolve("src/check/direct_lambda.rs",[param])
+          resolve("src/struct_value_guest.rs",[param,param,param])
+          resolve("src/lib.rs",[both,map_route])
+          def formal_start(a,b): return "        let exclusive = self.eat_word(\"mut\");\n"+b
+          def formal_body(a,b):
+              b=edit(b,"name, ty, mutable, omittable,","name, ty, mutable || exclusive, omittable,")
+              return b.replace("self.finish_param(", "self.finish_param(").replace("allow_omittable, pos)", "allow_omittable, pos).map(|mut p| { p.exclusive = exclusive; p })").replace("            return ","            if exclusive && mutable { return Err(Diagnostic::new(pos, \"E_SYNTAX\", \"duplicate mut formal\")); }\n            return ",1) if "return self.finish_param" in b else b.replace("        self.finish_param", "        if exclusive && mutable { return Err(Diagnostic::new(pos, \"E_SYNTAX\", \"duplicate mut formal\")); }\n        self.finish_param").replace("allow_omittable, pos)", "allow_omittable, pos).map(|mut p| { p.exclusive = exclusive; p })")
+          resolve("src/parser.rs",[lambda a,b:a+"            }\n"+b,formal_start,formal_body,formal_body,lambda a,b:edit(b,"mutable, omittable,","mutable, exclusive: false, omittable,"),lambda a,b:edit(b,'| "Future"','| "Future" | "Map"')])
+          # Preserve both complete test files as independent integration targets rather
+          # than splicing incomplete test bodies or dropping an assertion.
+          for path in ["tests/borrow_export_l3.rs","tests/copy_doublebang.rs"]:
+              main=subprocess.check_output(["git","show",":3:"+path]).decode()
+              donor=subprocess.check_output(["git","show",":2:"+path]).decode()
+              save(path,main)
+              p=Path(path)
+              save(str(p.with_name(p.stem+"_donor_integration.rs")),donor)
+          resolve("tests/copy_doublebang_guest.mjs",[ours,ours,ours])
+          # Checker resolution deliberately retains the stricter independently pinned
+          # mainline canonical verifier. The candidate may fail mutable shallow copy
+          # admission; do not hide that failure by changing the verifier.
+          def entry(a,b):
+              start=a.index("    // Exclusive-call")
+              guard=a[start:]
+              guard=edit(guard,"    // Exclusive-call proof keys must identify a single declaration.\n    // Preserve this guard when importing typed overload resolution.\n","    // Keep exclusive call families separate from presence and suspension lanes.\n")
+              guard=edit(guard,"    for f in &p.funcs {\n        if f.params.iter().any(|q| q.exclusive)","    let alternate_names: BTreeSet<_> = p.funcs.iter().filter(|f| f.is_suspending || f.params.iter().any(|q| q.omittable || q.none_default.is_some() || q.omission_default.is_some())).map(|f| f.name.as_str()).collect();\n    for f in &p.funcs {\n        if f.params.iter().any(|q| q.exclusive && !q.mutable) {\n            return Err(Diagnostic::new(f.pos, \"E_COPY_UNPROVEN\", \"exclusive formal must be mutable\"));\n        }\n        if f.params.iter().any(|q| q.exclusive)")
+              guard=edit(guard,"&& arity_counts[&(f.name.as_str(), f.params.len())] != 1","&& (arity_counts[&(f.name.as_str(), f.params.len())] != 1 || alternate_names.contains(f.name.as_str()))")
+              return b+guard
+          def layout(a,b):
+              a=a.replace("!c.state_container && c.ctor.is_none()", "!c.state_container && !c.name.starts_with(\"__atto_tuple_private_\") && c.ctor.is_none()")
+              a=a.replace("prior[ci] != 0 || c.state_container ||", "prior[ci] != 0 || c.state_container || c.name.starts_with(\"__atto_tuple_private_\") ||")
+              a=edit(a,"!f.referent_mutable && f.init.as_ref().is_some_and(const_init)\n                && res(f.ty).is_ok_and(|t| matches!(t,\n","!f.referent_mutable && f.mode == FieldMode::Final && f.init.as_ref().is_some_and(const_init)\n                && res(f.ty).is_ok_and(|t| matches!(t,\n") if a.count("!f.referent_mutable && f.init.as_ref().is_some_and(const_init)\n                && res(f.ty).is_ok_and(|t| matches!(t,\n")==1 else a
+              # Only the immutable leaf predicate, not mutable fresh-tree proof, requires Final.
+              start=a.index("let immutable_leaves:")
+              a=a[:start]+a[start:].replace("!f.referent_mutable && f.init.as_ref().is_some_and(const_init)","!f.referent_mutable && f.mode == FieldMode::Final && f.init.as_ref().is_some_and(const_init)")
+              return a
+          def root_gate(a,b):
+              return "        if fields.iter().any(|f| matches!(f.ty, Type::Class(_))) && (c.ctor.is_some() || !c.methods.is_empty() || c.name.starts_with(\"__atto_tuple_private_\")) {\n            return Err(Diagnostic::new(c.pos, \"E_COPY_UNPROVEN\", \"nested copy layout requires a constructor-free ordinary root without methods\"));\n        }\n"+a
+          def body_input(a,b): return re.sub(r"^(\s*)owner",r"\1declaration_id: None, owner",b,count=1) if "Some(i as u32)" not in a else b.replace("owner: Owner::TopLevel","declaration_id: Some(i as u32), owner: Owner::TopLevel",1)
+          def body_check(a,b): return edit(b,"{ owner, index, named,","{ declaration_id, owner, index, named,")
+          def fresh(a,b):
+              # Mainline exact lowered-call identity check; broaden only the closed
+              # copy layout predicate. Keep local registration in the mainline CFG.
+              return edit(b,"!f.referent_mutable && self.g.classes[child as usize].immutable_copy_leaf","(!f.referent_mutable && self.g.classes[child as usize].immutable_leaf) || (self.g.classes[child as usize].closed_copy_tree && (f.referent_mutable || f.binding == FieldBinding::Val))")
+          def shallow(a,b):
+              prefix=b[:b.index("                        if shallow {")]
+              return prefix+a
+          def projected(a,b):
+              return a.replace("        self.member_on", "        self.member_on") 
+          s=resolve("src/check.rs",[ours,ours,ours,entry,layout,ours,root_gate,ours,ours,body_input,body_input,body_input,body_input,body_input,ours,body_check,lambda a,b:b+a,fresh,ours,shallow,ours,close_union,projected])
+          s=s.replace("immutable_copy_leaf","immutable_leaf")
+          # Suspension and alternate family guard independent of registrar.
+          for anchor in ["            let (idx, formals, ret) = family[plan.candidate].clone();","            let (idx, params, ret) = family[plan.candidate].clone();"]:
+              s=edit(s,anchor,anchor+"\n            if self.g.exclusive_mutators.contains(&idx) { return Err(Diagnostic::new(pos, \"E_COPY_UNPROVEN\", \"exclusive authority requires direct call lowering\")); }")
+          s=edit(s,"&& !f.is_generator && !f.is_pure","&& !f.is_generator && !f.is_suspending && !f.is_pure")
+          # Preserve exact borrowed-owner evidence where main's diagnostic text changed.
+          s=s.replace("mode-specific shallow class copy witness not in L3 wire profile","mode-specific shallow class copy witness not in L3 wire profile")
+          save("src/check.rs",s)
+          print("RUST_EIGHT_PATHS_STAGED_FOR_QUALIFICATION")
+          PY
+          git add src/check.rs src/check/direct_lambda.rs src/lib.rs src/parser.rs src/struct_value_guest.rs tests/borrow_export_l3.rs tests/copy_doublebang.rs tests/copy_doublebang_guest.mjs tests/borrow_export_l3_donor_integration.rs tests/copy_doublebang_donor_integration.rs
+          test -z "$(git ls-files -u)"
+          test "$(git hash-object src/copy_graph_v1.rs)" = c167fe483abed0d38d5c8a25777e529d705ba48c
+          echo "CANDIDATE_TREE $(git write-tree)"
+      - name: Compile and qualify candidate without weakening mainline
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo check --locked --all-targets
+          cargo test --locked --test copy_doublebang --test copy_doublebang_donor_integration --test borrow_export_l3 --test borrow_export_l3_donor_integration
+          node --test tests/copy_guest_receipt.test.mjs
+          cargo build --locked --bin attoc
+          ATTOC="$PWD/target/debug/attoc" node tests/copy_doublebang_guest.mjs
