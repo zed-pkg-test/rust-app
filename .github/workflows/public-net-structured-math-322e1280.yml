@@ -1,0 +1,57 @@
+name: Public .NET structured Math guest qualification
+on:
+  push:
+    branches: [ci/public-net-structured-math-322e1280]
+    paths: ['.github/workflows/public-net-structured-math-322e1280.yml']
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Checkout exact public source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/atto-public"
+          cd "$RUNNER_TEMP/atto-public"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git 322e12805398460e4b1a79278a181dbe92413e3e
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 322e12805398460e4b1a79278a181dbe92413e3e
+          test "$(git rev-parse HEAD^{tree})" = 3925ce0f2d3908db40d1750272922e0c63447bac
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute compiler regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-public"
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -c Release -- --dotnet-host-import | tee "$RUNNER_TEMP/host.txt"
+          grep -Fx NET_DOTNET_HOST_IMPORT_PASS "$RUNNER_TEMP/host.txt"
+      - name: Compile and execute actual structured NativeAOT guest
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-public"
+          cat > "$RUNNER_TEMP/guest.atto" <<'ATTO'
+          import dotnet "System.Math" as Math;
+          fnc cap(int x):int { return Math.Min(x,42); }
+          pub fnc main():int {
+              let int i=0;
+              while i<42 { set i=Math.Min(i+1,42); }
+              if i==42 { return Math.Max(cap(70),9); } else { return 0; }
+          }
+          ATTO
+          bash scripts/publish-linux.sh "$RUNNER_TEMP/guest.atto" artifacts/structured-math-guest --structured-dotnet-math
+          app=artifacts/structured-math-guest/linux-x64/oreslang-app
+          bash verification/assert-linux-native-release.sh "$app"
+          "$app" > "$RUNNER_TEMP/actual.txt" 2> "$RUNNER_TEMP/stderr.txt"
+          printf '42\n' > "$RUNNER_TEMP/expected.txt"
+          cmp "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
+          test ! -s "$RUNNER_TEMP/stderr.txt"
+          sha256sum "$RUNNER_TEMP/guest.atto" "$app"
+          echo NET_STRUCTURED_MATH_NATIVE_PASS
