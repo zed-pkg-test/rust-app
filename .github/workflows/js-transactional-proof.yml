@@ -1,0 +1,202 @@
+name: Exact public JS transactional proof migrations
+on:
+  push:
+    branches: [ci/public-js-proof-migrations-0889ff0-20261208]
+permissions:
+  contents: read
+jobs:
+  deadline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/js"
+          git -C "$RUNNER_TEMP/js" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 0889ff070efda1f93f1b9a645f6d844e65c197ae
+          git -C "$RUNNER_TEMP/js" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/js" rev-parse HEAD)" = 0889ff070efda1f93f1b9a645f6d844e65c197ae
+          test "$(git -C "$RUNNER_TEMP/js" rev-parse 'HEAD^{tree}')" = 507f7134d3fff592570192cd248400fc7380ff48
+          test "$(git -C "$RUNNER_TEMP/js" hash-object .github/workflows/deadline-reservation-mutations.yml)" = a66fc8667e84a951df750541d2ef24c49f334e70
+          git -C "$RUNNER_TEMP/js" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+      - name: Execute original proof body
+        env:
+          EXPECTED_HEAD: 0889ff070efda1f93f1b9a645f6d844e65c197ae
+        run: |
+          cd "$RUNNER_TEMP/js"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object formal/DeadlineLosingReservationInduction.smt2)" = 3bf17b8ba18aff09ca518368d52bd490688a2fbb
+          z3 --version
+          source=$(cat formal/DeadlineLosingReservationInduction.smt2)
+          scratch=$(mktemp -d "$RUNNER_TEMP/proof.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          solve() {
+            timeout 60s z3 -in -smt2 < "$1" > "$scratch/out" 2> "$scratch/err"
+            test ! -s "$scratch/err"
+            mapfile -t out < "$scratch/out"
+            test "${#out[@]}" -eq 10
+            for result in "${out[@]}"; do
+              case "$result" in sat|unsat) ;; *) return 1 ;; esac
+            done
+          }
+          solve formal/DeadlineLosingReservationInduction.smt2
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$scratch/out"
+          baseline=("${out[@]}")
+          printf 'baseline %s\n' "${baseline[*]}"
+          mutant() {
+            local name=$1 old=$2 new=$3 query rest
+            shift 3
+            [[ "$source" == *"$old"* && "$old" != "$new" ]]
+            rest=${source#*"$old"}
+            [[ "$rest" != *"$old"* ]]
+            printf '%s\n' "${source/"$old"/"$new"}" > "$scratch/mutant.smt2"
+            solve "$scratch/mutant.smt2"
+            for query in "$@"; do
+              test "${baseline[query-1]}" = unsat
+              test "${out[query-1]}" = sat
+            done
+            printf 'MUTANT_DETECTED %s %s\n' "$name" "${out[*]}"
+          }
+          mutant ignore_timer_debt '(and terminal (not retired) (= debt 0)' '(and terminal (not retired) (= other 0)' 2 4
+          mutant allow_stale_reserve '(and (not terminal) (= timer 0)' '(and (= timer 0)' 2 5
+          mutant allow_double_settlement '(and terminal (= timer 1)' '(and terminal (or (= timer 1) (= timer 2))' 2 6
+          echo 'DEADLINE_RESERVATION_MUTATIONS_PASS baseline=10 mutants=3 transcripts=40'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  pools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/js"
+          git -C "$RUNNER_TEMP/js" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 0889ff070efda1f93f1b9a645f6d844e65c197ae
+          git -C "$RUNNER_TEMP/js" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/js" rev-parse HEAD)" = 0889ff070efda1f93f1b9a645f6d844e65c197ae
+          test "$(git -C "$RUNNER_TEMP/js" rev-parse 'HEAD^{tree}')" = 507f7134d3fff592570192cd248400fc7380ff48
+          test "$(git -C "$RUNNER_TEMP/js" hash-object .github/workflows/multi-pool-conservation.yml)" = deb34d17a9f3c5905f96dd5a7f5c673c68be6926
+          git -C "$RUNNER_TEMP/js" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+      - name: Execute original proof body
+        env:
+          EXPECTED_HEAD: 0889ff070efda1f93f1b9a645f6d844e65c197ae
+        run: |
+          cd "$RUNNER_TEMP/js"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/MultiPoolConservation.smt2)" = 2eec03f636f7a82736cc265b12da7601c0a1c9ff
+          z3 --version
+          source=$(cat formal/MultiPoolConservation.smt2)
+          scratch=$(mktemp -d "$RUNNER_TEMP/proof.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          solve() {
+            timeout 60s z3 -in -smt2 < "$1" > "$scratch/out" 2> "$scratch/err"
+            test ! -s "$scratch/err"
+            mapfile -t out < "$scratch/out"
+            test "${#out[@]}" -eq 14
+            for result in "${out[@]}"; do
+              case "$result" in sat|unsat) ;; *) return 1 ;; esac
+            done
+          }
+          solve formal/MultiPoolConservation.smt2
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$scratch/out"
+          baseline=("${out[@]}")
+          printf 'baseline %s\n' "${baseline[*]}"
+          mutant() {
+            local name=$1 old=$2 new=$3 query
+            shift 3
+            [[ "$source" == *"$old"* && "$old" != "$new" ]]
+            # Replace the first definition occurrence only; preserve query predicates.
+            printf '%s\n' "${source/"$old"/"$new"}" > "$scratch/mutant.smt2"
+            solve "$scratch/mutant.smt2"
+            for query in "$@"; do
+              test "${baseline[query-1]}" = unsat
+              test "${out[query-1]}" = sat
+            done
+            printf 'MUTANT_DETECTED %s %s\n' "$name" "${out[*]}"
+          }
+          mutant omit_second_capacity '(<= y (- (select cap j) (select used j)))' 'true' 7
+          mutant omit_second_release '(<= y (select used j))' 'true' 8
+          mutant allow_alias '(distinct i j)' 'true' 9
+          mutant drop_second_update '(store (store used i (+ (select used i) delta1)) j (+ (select used j) delta2))' '(store used i (+ (select used i) delta1))' 5
+          mutant ignore_denial 'delta2)) used))' 'delta2)) (store used i (+ (select used i) 1))))' 3
+          echo 'MULTI_POOL_PASS 10 UNSAT 4 SAT 5 MUTANTS'
+          test -z "$(git status --porcelain --untracked-files=all)"
+  child:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/js"
+          git -C "$RUNNER_TEMP/js" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 0889ff070efda1f93f1b9a645f6d844e65c197ae
+          git -C "$RUNNER_TEMP/js" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/js" rev-parse HEAD)" = 0889ff070efda1f93f1b9a645f6d844e65c197ae
+          test "$(git -C "$RUNNER_TEMP/js" rev-parse 'HEAD^{tree}')" = 507f7134d3fff592570192cd248400fc7380ff48
+          test "$(git -C "$RUNNER_TEMP/js" hash-object .github/workflows/transactional-child-ownership.yml)" = 85530b55960133acf612968d0ff4f1743eb73dd0
+          git -C "$RUNNER_TEMP/js" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+      - name: Execute original proof body
+        env:
+          EXPECTED_HEAD: 0889ff070efda1f93f1b9a645f6d844e65c197ae
+        run: |
+          cd "$RUNNER_TEMP/js"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          model=formal/TransactionalChildOwnership.smt2
+          test "$(git hash-object "$model")" = "$(git rev-parse "HEAD:$model")"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          source=$(cat formal/TransactionalChildOwnership.smt2)
+          scratch=$(mktemp -d "$RUNNER_TEMP/proof.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          solve() {
+            timeout 60s z3 -in -smt2 < "$1" > "$scratch/out" 2> "$scratch/err"
+            test ! -s "$scratch/err"
+            mapfile -t out < "$scratch/out"
+            test "${#out[@]}" -eq 17
+            for result in "${out[@]}"; do
+              case "$result" in sat|unsat) ;; *) return 1 ;; esac
+            done
+          }
+          solve formal/TransactionalChildOwnership.smt2
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat | diff - "$scratch/out"
+          baseline=("${out[@]}")
+          printf 'baseline %s\n' "${baseline[*]}"
+          mutant() {
+            local name=$1 old=$2 new=$3 query rest
+            shift 3
+            [[ "$source" == *"$old"* && "$old" != "$new" ]]
+            rest=${source#*"$old"}
+            [[ "$rest" != *"$old"* ]]
+            printf '%s\n' "${source/"$old"/"$new"}" > "$scratch/mutant.smt2"
+            solve "$scratch/mutant.smt2"
+            for query in "$@"; do
+              test "${baseline[query-1]}" = unsat
+              test "${out[query-1]}" = sat
+            done
+            printf 'MUTANT_DETECTED %s %s\n' "$name" "${out[*]}"
+          }
+          mutant missing_rollback '(ite committed stagedLife false)' 'stagedLife' 2 8
+          mutant detach_before_commit '(and adopt (not committed))' 'false' 2 8 9
+          mutant notify_before_commit '(define-fun notice () Bool (and adopt committed observer (= oldOther 0)))' '(define-fun notice () Bool (and adopt observer (= oldOther 0)))' 2 6
+          mutant publish_before_reason '(and reasonReady (distinct failure 1))' '(distinct failure 1)' 5 11
+          echo 'TRANSACTIONAL_CHILD_OWNERSHIP_PASS obligations=12 controls=5 mutations=4 transcripts=85'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
