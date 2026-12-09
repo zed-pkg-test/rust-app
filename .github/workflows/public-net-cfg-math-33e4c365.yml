@@ -1,0 +1,34 @@
+name: Public .NET verified CFG Math qualification
+on:
+  push:
+    branches: [ci/public-net-cfg-math-33e4c365]
+    paths: ['.github/workflows/public-net-cfg-math-33e4c365.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Checkout and verify exact public source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/atto-public"
+          cd "$RUNNER_TEMP/atto-public"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git 33e4c3651223053589ead102a8382501f0503209
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 33e4c3651223053589ead102a8382501f0503209
+          test "$(git rev-parse HEAD^{tree})" = 0fb10338edf4773f4bf42b436af9182a5934ee2c
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute focused verified CFG and scalar Math tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-public"
+          dotnet --info
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -c Release -- --dotnet-host-import | tee "$RUNNER_TEMP/host-import.txt"
+          grep -Fx NET_DOTNET_HOST_IMPORT_PASS "$RUNNER_TEMP/host-import.txt"
