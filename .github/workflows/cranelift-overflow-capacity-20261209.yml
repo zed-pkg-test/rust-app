@@ -1,0 +1,21 @@
+name: Source-free Cranelift capacity probe
+on:
+  push:
+    branches: [ci/cranelift-overflow-capacity-20261209]
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Execute synthetic Rust tests without checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --version
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          printf '%s\n' '#[test] fn checked() { assert_eq!(i64::MAX.checked_add(1), None); assert_eq!(42_i64.checked_mul(2), Some(84)); }' > "$work/probe.rs"
+          rustc --test "$work/probe.rs" -o "$work/probe"
+          "$work/probe"
+          echo CRANELIFT_SOURCE_FREE_CAPACITY_PASS
