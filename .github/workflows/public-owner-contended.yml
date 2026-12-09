@@ -1,0 +1,76 @@
+name: Public contended completion allocation and benchmark
+on:
+  push:
+    branches: [ci/public-rust1746-cranelift837-contended-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 8da5947c22cd031d0d495695952b5693939f8ed7
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 8da5947c22cd031d0d495695952b5693939f8ed7
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 31107b5efb68a48a452831f40f1c1a9e588ec30c
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute exact contended and inherited tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/owner-completion-contended.rs)" = b664e3b6dfbfd4628f3365e202bce3f6a0fa9b58
+          rustc --version
+          lscpu
+          scratch="$(mktemp -d "$RUNNER_TEMP/contended-XXXXXX")"
+          rustc --edition=2021 --test -D warnings -C opt-level=3 src/owner_completion_pump.rs -o "$scratch/tests"
+          timeout 90 "$scratch/tests" --nocapture | tee "$scratch/tests-log"
+          grep -F '6 passed; 0 failed; 0 ignored' "$scratch/tests-log"
+          grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$scratch/tests-log"
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/owner-completion-contended.rs -o "$scratch/contended"
+          for run in 1 2 3; do
+            echo "CONTENDED_RUN $run"
+            timeout 180 "$scratch/contended" | tee "$scratch/result"
+            grep -Fx 'OWNER_CONTENDED_PASS cases=10 completions=620000 allocator_control=1' "$scratch/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 65093ca0f80d88e7d9c2e6c730ced925a45f864e
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 65093ca0f80d88e7d9c2e6c730ced925a45f864e
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = b7963ed540520c322dc62f1c7487b055cff6cf6a
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute exact contended and inherited tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/owner-completion-contended.rs)" = b664e3b6dfbfd4628f3365e202bce3f6a0fa9b58
+          rustc --version
+          lscpu
+          scratch="$(mktemp -d "$RUNNER_TEMP/contended-XXXXXX")"
+          rustc --edition=2021 --test -D warnings -C opt-level=3 src/owner_completion_pump.rs -o "$scratch/tests"
+          timeout 90 "$scratch/tests" --nocapture | tee "$scratch/tests-log"
+          grep -F '6 passed; 0 failed; 0 ignored' "$scratch/tests-log"
+          grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$scratch/tests-log"
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/owner-completion-contended.rs -o "$scratch/contended"
+          for run in 1 2 3; do
+            echo "CONTENDED_RUN $run"
+            timeout 180 "$scratch/contended" | tee "$scratch/result"
+            grep -Fx 'OWNER_CONTENDED_PASS cases=10 completions=620000 allocator_control=1' "$scratch/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
