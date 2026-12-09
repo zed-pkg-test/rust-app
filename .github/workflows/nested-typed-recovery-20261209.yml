@@ -1,0 +1,120 @@
+name: Public nested call-boundary recovery native parity
+on:
+  push:
+    branches: [ci/nested-typed-recovery-20261209]
+permissions: {}
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: llvm
+            head: e005b6a65657b00c00ec7028089adc4fde3ac7d4
+            tree: 7c8a279e30cc346ab658abad63fb0cc6173ad2b6
+          - backend: cranelift
+            head: 801ff9946b5eb9c1a656544f96c0816ff9853bf7
+            tree: 7fee9cd9acb6cb0bed4aa0503d2fee1093aaf2fe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      BACKEND: ${{ matrix.backend }}
+      EXPECTED: ${{ matrix.head }}
+      EXPECTED_TREE: ${{ matrix.tree }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Verify public immutable source and exact nested corpus blobs
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/fixture"
+          git -C "$RUNNER_TEMP/fixture" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 'f43aba4fa62bfd73019d2b8438a8e0a3eec0992e'
+          git -C "$RUNNER_TEMP/fixture" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/fixture" rev-parse HEAD)" = 'f43aba4fa62bfd73019d2b8438a8e0a3eec0992e'
+          git -C "$RUNNER_TEMP/fixture" log -1 --format='FIXTURE_HEAD_TREE %H %T'
+          cd "$RUNNER_TEMP/fixture/fixtures/nested-typed-recovery/v1"
+          test "$(git hash-object nested.atto)" = 361d75d77ddd303a9e950ab0e18170e7a0c0b2c9
+          test "$(git hash-object host.c)" = 5feac8982e1450f61594803081649d0b270c6fc6
+          test "$(git hash-object control.c)" = 3cb2cd9571d7e70fad342c82f1672211f784589a
+          test "$(git hash-object nested.smt2)" = 0b9e33899db82cffd463a45dcd626ab23e35a507
+          git init "$RUNNER_TEMP/compiler"
+          cd "$RUNNER_TEMP/compiler"
+          git -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          git log -1 --format='COMPILER_HEAD_TREE %H %T'
+      - name: Build actual compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libclang-rt-dev binutils z3
+          cd "$RUNNER_TEMP/compiler"
+          if [ "$BACKEND" = llvm ]; then
+            sudo apt-get install -y llvm-18-dev clang-18 cmake ninja-build
+            cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config-18 --cmakedir)"
+            cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+            sha256sum "$RUNNER_TEMP/build/oreslang-llvmc"
+          else
+            cargo build --locked --release --bin orescranelift --target-dir "$RUNNER_TEMP/build"
+            sha256sum "$RUNNER_TEMP/build/release/orescranelift"
+          fi
+      - name: Execute independent oracle and formal controls
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/fixture/fixtures/nested-typed-recovery/v1"
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          cd "$work"
+          expected='NESTED_RECOVERY_PASS calls=85683 inner_ok=38811,8034,3243,105 inner_caught=27720,5460,2310,0'
+          for opt in 0 2; do
+            clang -std=c11 -Wall -Wextra -Werror -O"$opt" -fsanitize=undefined -fno-sanitize-recover=all "$fixture/host.c" "$fixture/control.c" -o control
+            test "$(./control)" = "$expected"
+          done
+          for mutant in WRONG_INNER EAGER_ZERO WRONG_OUTER CATCH_ZERO WRITE_FAIL; do
+            clang -std=c11 -Wall -Wextra -Werror -O2 -fsanitize=undefined -fno-sanitize-recover=all -D"$mutant" "$fixture/host.c" "$fixture/control.c" -o control
+            status=0
+            ./control > stdout 2> stderr || status=$?
+            test "$status" -eq 1
+            grep -F mismatch stderr
+            echo "NESTED_MUTANT_REJECTED $mutant"
+          done
+          z3 -smt2 "$fixture/nested.smt2" > solver
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n' > expected
+          cmp expected solver
+      - name: Execute actual compiled nested handler guests
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          fixture="$RUNNER_TEMP/fixture/fixtures/nested-typed-recovery/v1"
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          cd "$work"
+          expected='NESTED_RECOVERY_PASS calls=85683 inner_ok=38811,8034,3243,105 inner_caught=27720,5460,2310,0'
+          if [ "$BACKEND" = llvm ]; then
+            compiler="$RUNNER_TEMP/build/oreslang-llvmc"
+            timeout 30 "$compiler" --typed-overflow-recovery-v1 "$fixture/nested.atto" > guest.ll 2> compiler.stderr
+            test ! -s compiler.stderr
+            test -s guest.ll
+            timeout 30 "$compiler" --typed-overflow-recovery-v1 "$fixture/nested.atto" > repeat.ll
+            cmp guest.ll repeat.ll
+          else
+            compiler="$RUNNER_TEMP/build/release/orescranelift"
+            timeout 30 "$compiler" emit-object "$fixture/nested.atto" > guest.o 2> compiler.stderr
+            test ! -s compiler.stderr
+            test -s guest.o
+          fi
+          for opt in 0 2; do
+            if [ "$BACKEND" = llvm ]; then
+              clang -Wno-override-module -O"$opt" -c guest.ll -o guest.o
+            fi
+            test -z "$(nm -u guest.o)"
+            clang -std=c11 -Wall -Wextra -Werror -O"$opt" -fsanitize=undefined -fno-sanitize-recover=all "$fixture/host.c" guest.o -o guest
+            timeout 30 ./guest > stdout 2> stderr
+            test ! -s stderr
+            grep -Fx "$expected" stdout
+            sha256sum "$fixture/nested.atto" guest.o
+            echo "NESTED_NATIVE_CASE backend=$BACKEND opt=$opt calls=85683"
+          done
+          test "$(git -C "$RUNNER_TEMP/compiler" rev-parse HEAD)" = "$EXPECTED"
+          test "$(git -C "$RUNNER_TEMP/fixture" rev-parse HEAD)" = 'f43aba4fa62bfd73019d2b8438a8e0a3eec0992e'
+          echo "NESTED_NATIVE_PASS backend=$BACKEND calls=171366"
