@@ -1,0 +1,46 @@
+name: Public Atto Java mailbox exact revision
+on:
+  push:
+    branches: ['ci/atto-public-java-mailbox-08d4211a-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Source-free runner and JDK capacity
+        run: |
+          set -euo pipefail
+          jdk="${JAVA_HOME_21_X64:?JDK 21 required}"
+          "$jdk/bin/java" -version
+          printf 'class Probe { public static void main(String[] a){ if(2+2!=4) throw new AssertionError(); }}\n' > "$RUNNER_TEMP/Probe.java"
+          "$jdk/bin/javac" "$RUNNER_TEMP/Probe.java"
+          "$jdk/bin/java" -cp "$RUNNER_TEMP" Probe
+      - name: Verify exact anonymous public source
+        env:
+          SOURCE_HEAD: 08d4211a8605c8000813db94459d1f4cae0e16ec
+          SOURCE_TREE: 817449c503997e86ebca39787b192f1dd41e8409
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home"
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.java.git "$SOURCE_HEAD"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned mailbox tests at exact revision
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          jdk="${JAVA_HOME_21_X64:?JDK 21 required}"
+          export PATH="$jdk/bin:$PATH"
+          export EXPECTED_HEAD=08d4211a8605c8000813db94459d1f4cae0e16ec
+          ruby -ryaml -e 'w=YAML.load_file(ARGV[0]); s=w.fetch("jobs").fetch("reference").fetch("steps").select{|x|x.key?("run")}; abort "unexpected step count" unless s.size==2; s.each{|x|puts x.fetch("run")}' .github/workflows/mailbox-spsc-varhandle-v1.yml > "$RUNNER_TEMP/source-owned.sh"
+          bash "$RUNNER_TEMP/source-owned.sh"
+          git diff --exit-code
