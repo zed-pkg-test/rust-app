@@ -1,0 +1,38 @@
+name: Exact public JS Rust receipt differential
+on:
+  push:
+    branches: [ci/public-js-receipts-632d387-20261208]
+permissions:
+  contents: read
+jobs:
+  receipts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public tree and replay source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/js"
+          git -C "$RUNNER_TEMP/js" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 632d387d05750cb332bf704e561c2c8321ca82b9
+          cd "$RUNNER_TEMP/js"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 632d387d05750cb332bf704e561c2c8321ca82b9
+          test "$(git rev-parse 'HEAD^{tree}')" = dcab9304c995dac686926d681b23620f5b941793
+          test "$(git hash-object verification/receipt-host-product/replay.rs)" = d7b0c33451e79d1ee4b58c796d9b47148d489944
+          test ! -e verification/receipt-host-mutations/check.py
+          test ! -e verification/receipt-host-product/oracle.py
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.88.0 --profile minimal
+      - name: Execute Rust unit checks, actual JS product and actual mutations
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/js"
+          rustc +1.88.0 --edition=2021 -D warnings -O --test verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/receipt-tests"
+          timeout 60s "$RUNNER_TEMP/receipt-tests"
+          rustc +1.88.0 --edition=2021 -D warnings -O verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/replay"
+          timeout 150s "$RUNNER_TEMP/replay" product node verification/receipt-host-product/adapter.mjs
+          timeout 240s "$RUNNER_TEMP/replay" mutations js
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
