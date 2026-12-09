@@ -1,0 +1,56 @@
+name: Public Atto reconciled select stack
+on:
+  push:
+    branches: ['ci/atto-public-select-reconciled-a0f1cecc-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - head: a0f1ceccf96dc8ab37675be72c09d382856e4456
+            tree: f6d6281608d2e3904aa7f181e39b1dc54f1b960a
+            oracle: 140bd20ed137837e52e3a03525ece79c91b7d2ac
+          - head: 51263cf0790ee1840cc0eb40c07c75a56add1dc0
+            tree: 91b54d260ec70132521be054596e40f73dc29c1e
+            oracle: ffb0329850c182f8ccca5ca238e77e5be2dbb684
+    env:
+      EXPECTED: ${{ matrix.head }}
+      SOURCE_TREE: ${{ matrix.tree }}
+      ORACLE: ${{ matrix.oracle }}
+    steps:
+      - name: Source-free capacity
+        run: |
+          node --version
+          node -e 'if(2+2!==4)process.exit(1)'
+      - name: Anonymous exact public source
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home"
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-spec.git "$EXPECTED"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object tests/suspension-contract-reference.mjs)" = "$ORACLE"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute counted and suspension oracles and resource solver
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --test tests/counted-select-reference.test.mjs
+          node tests/suspension-contract-reference.mjs
+          node tests/guarantee-resource-accounting-v1-model.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 tests/guarantee-resource-accounting-v1.smt2 | tee "$RUNNER_TEMP/actual.txt"
+          printf '%s\n' unsat unsat unsat sat unsat unsat > "$RUNNER_TEMP/expected.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
+          git diff --exit-code
