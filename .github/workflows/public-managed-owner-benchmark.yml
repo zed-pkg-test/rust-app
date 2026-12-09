@@ -1,0 +1,96 @@
+name: Public managed and native owner benchmark
+on:
+  push:
+    branches: [ci/public-java3460-net964-bench-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 798a0787ee7f24b89feb4ef6aa587e603e045366
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 798a0787ee7f24b89feb4ef6aa587e603e045366
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = e443e5e388b5f6945b8c7fade8daa04ce1dbde99
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+      - name: Execute native qualification and benchmarks
+        working-directory: source
+        run: |
+          set -euo pipefail
+          lscpu
+          native-image --version
+          mkdir -p "$RUNNER_TEMP/classes"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/OwnerCompletionPump.java verification/java/dev/oreslang/runtime/OwnerCompletion{PumpHost,FreeIndex,Differential,NativeImage,Scalar,ScalarAllocation,Benchmark}Test.java
+          java -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.OwnerCompletionScalarAllocationTest | tee "$RUNNER_TEMP/allocation-result"
+          grep -Fx 'JAVA_OWNER_SCALAR_ALLOC_PASS reservations=131072 thread_allocated_bytes=0' "$RUNNER_TEMP/allocation-result"
+          native-image --no-fallback -cp "$RUNNER_TEMP/classes" -o "$RUNNER_TEMP/owner-native" dev.oreslang.runtime.OwnerCompletionNativeImageTest
+          file "$RUNNER_TEMP/owner-native"
+          readelf -h "$RUNNER_TEMP/owner-native"
+          timeout 180 "$RUNNER_TEMP/owner-native" | tee "$RUNNER_TEMP/native-result"
+          grep -Fx 'JAVA_OWNER_PUMP_PASS 20000 completions; 256 cancel/complete races; interruption and lifecycle checks' "$RUNNER_TEMP/native-result"
+          grep -Fx 'JAVA_OWNER_FREE_INDEX_PASS reservations=65536 boundary_cases=3' "$RUNNER_TEMP/native-result"
+          grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/native-result"
+          grep -Fx 'JAVA_OWNER_NATIVE_IMAGE_PASS suites=4' "$RUNNER_TEMP/native-result"
+          grep -Fx 'JAVA_OWNER_SCALAR_PASS reservations=131072 completions=65536 cancellations=65536' "$RUNNER_TEMP/native-result"
+          native-image --no-fallback -cp "$RUNNER_TEMP/classes" -o "$RUNNER_TEMP/bench-native" dev.oreslang.runtime.OwnerCompletionBenchmarkTest
+          for mode in jvm native; do
+            for run in 1 2 3; do
+              echo "BENCH_MODE $mode RUN $run"
+              if test "$mode" = jvm; then timeout 90 java -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.OwnerCompletionBenchmarkTest; else timeout 90 "$RUNNER_TEMP/bench-native"; fi | tee "$RUNNER_TEMP/bench"
+              grep -Fx 'JAVA_OWNER_BENCH_PASS capacities=3 rounds=600000 samples=60000' "$RUNNER_TEMP/bench"
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git e53941f84f15c0b237871b2d84a077f64942305a
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = e53941f84f15c0b237871b2d84a077f64942305a
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 9c5d3c5ed35bc665ba4d67145db73b8471144791
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute native qualification and benchmarks
+        working-directory: source
+        run: |
+          set -euo pipefail
+          lscpu
+          dotnet --version
+          dir=experiments/OwnerCompletionPumpReference
+          dotnet publish "$dir/OwnerCompletionPumpReference.csproj" -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true -p:TreatWarningsAsErrors=true --artifacts-path "$RUNNER_TEMP/artifacts" -o "$RUNNER_TEMP/publish"
+          bin="$RUNNER_TEMP/publish/OwnerCompletionPumpReference"
+          file "$bin"
+          readelf -h "$bin"
+          test ! -f "$RUNNER_TEMP/publish/OwnerCompletionPumpReference.dll"
+          timeout 180 "$bin" | tee "$RUNNER_TEMP/native-result"
+          grep -Fx 'DOTNET_OWNER_PUMP_PASS completions=20000 races=256 reservations=65536 boundary_cases=3' "$RUNNER_TEMP/native-result"
+          grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/native-result"
+          grep -Fx 'DOTNET_OWNER_VALUE_TICKET_PASS reservations=131072 completions=65536 cancellations=65536 thread_allocated_bytes=0' "$RUNNER_TEMP/native-result"
+          dotnet build "$dir/OwnerCompletionPumpReference.csproj" -c Release --artifacts-path "$RUNNER_TEMP/managed"
+          dll="$RUNNER_TEMP/managed/bin/OwnerCompletionPumpReference/release/OwnerCompletionPumpReference.dll"
+          for mode in managed native; do
+            for run in 1 2 3; do
+              echo "BENCH_MODE $mode RUN $run"
+              if test "$mode" = managed; then timeout 90 dotnet "$dll" --benchmark; else timeout 90 "$bin" --benchmark; fi | tee "$RUNNER_TEMP/bench"
+              grep -Fx 'DOTNET_OWNER_BENCH_PASS capacities=3 rounds=600000 samples=60000' "$RUNNER_TEMP/bench"
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
