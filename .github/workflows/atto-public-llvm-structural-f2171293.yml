@@ -1,0 +1,79 @@
+name: Public Atto LLVM structural boundary exact revision
+on:
+  push:
+    branches: ['ci/atto-public-llvm-structural-f2171293-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [reference, compiler]
+    env:
+      EXPECTED: f217129365131e566ab5015ab16dde12b622713b
+      SOURCE_TREE: cc8d439cd8a4012f93f24c4dea3139f9b7563485
+    steps:
+      - name: Source-free compiler capacity
+        run: |
+          set -euo pipefail
+          g++ --version
+          rustc --version
+          printf 'int main(){return 0;}\n' > "$RUNNER_TEMP/probe.cpp"
+          g++ "$RUNNER_TEMP/probe.cpp" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+      - name: Anonymous exact public source
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git "$EXPECTED"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object verification/readonly-structural-v1/verify.cpp)" = 431186ce8f80d0c6d3cbbfef2734f9afb4c3075f
+          test "$(git hash-object verification/readonly-structural-v1/readonly_projection.hpp)" = 0bc4f8050977d3b1f03f86710c2809cec048e949
+          test "$(git hash-object tests/native_structural_shape_failclosed.rs)" = f173c4bd2344d0aaf17c6e60a9aa1f93ba104148
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source reference and nested loan tests
+        if: matrix.mode == 'reference'
+        working-directory: ${{ runner.temp }}/source/verification/readonly-structural-v1
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 verify.cpp -o "$RUNNER_TEMP/projection-gcc"
+          "$RUNNER_TEMP/projection-gcc" | tee "$RUNNER_TEMP/gcc.txt"
+          grep -Fx 'PROJECTION_WIDE_ATOMIC_PASS cases=448 width=16 source_fields=64' "$RUNNER_TEMP/gcc.txt"
+          clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -g verify.cpp -o "$RUNNER_TEMP/projection-clang"
+          "$RUNNER_TEMP/projection-clang" | tee "$RUNNER_TEMP/clang.txt"
+          grep -Fx 'PROJECTION_WIDE_ATOMIC_PASS cases=448 width=16 source_fields=64' "$RUNNER_TEMP/clang.txt"
+          python3 loan_model.py
+          bash nested/run.sh
+          git diff --exit-code
+      - name: Install source-required LLVM compiler dependencies
+        if: matrix.mode == 'compiler'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-19 llvm-19-dev cmake ninja-build
+      - name: Build actual native compiler and execute fail-closed source gate
+        if: matrix.mode == 'compiler'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          rustc --edition=2021 -D warnings tests/native_structural_shape_failclosed.rs -o "$RUNNER_TEMP/structural-gate"
+          "$RUNNER_TEMP/structural-gate" "$RUNNER_TEMP/build/oreslang-llvmc"
+          printf 'pub fnc main(): int { return 42; }\n' > "$RUNNER_TEMP/positive.atto"
+          "$RUNNER_TEMP/build/oreslang-llvmc" "$RUNNER_TEMP/positive.atto" > "$RUNNER_TEMP/positive.ll"
+          for opt in 0 2; do
+            clang-19 -O"$opt" "$RUNNER_TEMP/positive.ll" -o "$RUNNER_TEMP/positive-$opt"
+            rc=0
+            "$RUNNER_TEMP/positive-$opt" || rc=$?
+            test "$rc" = 42
+            echo "NATIVE_SCALAR_CONTROL_PASS O$opt exit=42"
+          done
+          git diff --exit-code
