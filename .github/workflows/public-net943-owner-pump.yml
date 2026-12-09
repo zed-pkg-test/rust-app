@@ -1,0 +1,41 @@
+name: Public .NET 943 owner completion reference
+on:
+  push:
+    branches: [ci/public-net943-owner-pump-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 45c3a014172c09e2eed4f08034adc64a439e4ae9
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 45c3a014172c09e2eed4f08034adc64a439e4ae9
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 8424f96cd6acc16a8ea73c6b3b130e73d5679770
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute exact managed reference Debug and Release
+        working-directory: source
+        run: |
+          set -euo pipefail
+          dir=experiments/OwnerCompletionPumpReference
+          test "$(git hash-object "$dir/Program.cs")" = 7ba71b4f5967cb515e6171892ad8e6ce13101e28
+          test "$(git hash-object "$dir/OwnerCompletionPumpReference.csproj")" = dab6122f1e5f0201236fb25fb99aadc51c3f9606
+          dotnet --list-sdks
+          dotnet --version
+          for cfg in Debug Release; do
+            dotnet build "$dir/OwnerCompletionPumpReference.csproj" -c "$cfg" --artifacts-path "$RUNNER_TEMP/artifacts-$cfg"
+            timeout 120 dotnet "$RUNNER_TEMP/artifacts-$cfg/bin/OwnerCompletionPumpReference/${cfg,,}/OwnerCompletionPumpReference.dll" | tee "$RUNNER_TEMP/result"
+            grep -Fx 'DOTNET_OWNER_PUMP_PASS completions=20000 races=256 reservations=65536 boundary_cases=3' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
