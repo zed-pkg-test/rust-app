@@ -14,9 +14,9 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 30956a59f1176b79c710ebc52f5f13b6d09aa207
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 2f8c8b76b3525a13467cdb160bbef45ecee7baec
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "30956a59f1176b79c710ebc52f5f13b6d09aa207"
+          test "$(git rev-parse HEAD)" = "2f8c8b76b3525a13467cdb160bbef45ecee7baec"
           test "$(git hash-object formal/scoped-shallow-copy-transition-v1.mjs)" = "72ff3bad720eca0636a0b1ce97cdeb2eb3a50b7a"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Replay exact checked-in finite witness model
@@ -31,3 +31,12 @@ jobs:
           with open(os.path.join(os.environ["RUNNER_TEMP"],"result.json")) as f: r=json.load(f)
           assert r=={"cases":786432,"admitted":432,"denied":786000,"decisionMismatches":0,"invariantViolations":0,"mutants":{"missingCoverage":432,"stale":1296,"partialInstall":864,"unrelatedWrite":864}},r
           PY
+      - name: Compile and execute standalone typed-path candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object formal/scoped-shallow-copy-candidate-v1.rs)" = "74d28a1055becda1c151d69eac7460624ed161c6"
+          rustc --version
+          rustc --edition=2021 -D warnings --test formal/scoped-shallow-copy-candidate-v1.rs -o "$RUNNER_TEMP/witness-tests"
+          "$RUNNER_TEMP/witness-tests"
