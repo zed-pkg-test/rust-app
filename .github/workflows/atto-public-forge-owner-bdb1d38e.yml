@@ -13,8 +13,8 @@ jobs:
         compiler: [g++, clang++]
         mode: [optimized, sanitized]
     env:
-      EXPECTED: 90402306f92c6c7e2fd28934d7a5e46ac38263d4
-      SOURCE_TREE: 7e27f248815be03f5c444151d61c4ff3345c87a8
+      EXPECTED: c5edd8e027c95088e5c2cec47a5f0b13e9dd87a9
+      SOURCE_TREE: 35b7bb07ce28ad20a4bf152c6357c0813b90d346
       CXX: ${{ matrix.compiler }}
       MODE: ${{ matrix.mode }}
     steps:
@@ -79,5 +79,7 @@ jobs:
           grep -Fx 'PASS ARENA_REUSE_CYCLES=16384 STALE_DOMAIN_DENIED=1 ACTIVE_RETIRE_DENIED=1 ZEROED=1 SIBLING=42' "$RUNNER_TEMP/oresforge_actor_arena_domain_reuse_v1.txt"
           "$build/oresforge_actor_owner_lifetime_v1" | tee "$RUNNER_TEMP/oresforge_actor_owner_lifetime_v1.txt"
           grep -Fx 'PASS OWNER_RESTART_CYCLES=1000000 SIBLING_STATE=42 BUDGET_LEAK=0' "$RUNNER_TEMP/oresforge_actor_owner_lifetime_v1.txt"
+          "$CXX" -std=c++17 -pthread $flags -DNDEBUG -Iruntime verification/owner_wake_latch_test.cpp -o "$RUNNER_TEMP/wake-latch"
+          timeout 40 "$RUNNER_TEMP/wake-latch"
           test "$(git rev-parse HEAD)" = "$EXPECTED"
-
+          git diff --exit-code
