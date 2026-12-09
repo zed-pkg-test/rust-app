@@ -1,0 +1,130 @@
+name: Public native owner benchmark
+on:
+  push:
+    branches: [ci/public-native-owner-benchmark-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 175161bb936f967c180d710e6bf7e3fe0d01d0f4
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 175161bb936f967c180d710e6bf7e3fe0d01d0f4
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = eb8425a0d33619d81c083a5820718529a10c3be6
+      - name: Benchmark and requalify allocation gate
+        working-directory: source
+        run: |
+          set -euo pipefail
+          lscpu
+          scratch="$(mktemp -d "$RUNNER_TEMP/bench-XXXXXX")"
+          g++ --version
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime tests/owner_completion_benchmark.cpp -o "$scratch/bench"
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -Wno-mismatched-new-delete -pthread -Isrc/main/cpp/oreslang/runtime tests/owner_completion_allocation_test.cpp -o "$scratch/alloc"
+          timeout 90 "$scratch/alloc" | tee "$scratch/alloc-result"
+          grep -Fx 'NATIVE_OWNER_ALLOC_PASS reservations=131072 completions=65536 cancellations=65536 new_calls=0 controls=2' "$scratch/alloc-result"
+          for run in 1 2 3; do
+            echo "BENCH_RUN $run"
+            timeout 90 "$scratch/bench" | tee "$scratch/result"
+            grep -Fx 'NATIVE_OWNER_BENCH_PASS capacities=3 rounds=600000 samples=60000' "$scratch/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 8bbd294d5c86098af4c0b72d193f093bcf60d7fe
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 8bbd294d5c86098af4c0b72d193f093bcf60d7fe
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = cc005026b6a01d3b48bc64296b1f272a182081ee
+      - name: Benchmark and requalify allocation gate
+        working-directory: source
+        run: |
+          set -euo pipefail
+          lscpu
+          scratch="$(mktemp -d "$RUNNER_TEMP/bench-XXXXXX")"
+          g++ --version
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime verification/owner_completion_benchmark.cpp -o "$scratch/bench"
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -Wno-mismatched-new-delete -pthread -Iruntime verification/owner_completion_allocation_test.cpp -o "$scratch/alloc"
+          timeout 90 "$scratch/alloc" | tee "$scratch/alloc-result"
+          grep -Fx 'NATIVE_OWNER_ALLOC_PASS reservations=131072 completions=65536 cancellations=65536 new_calls=0 controls=2' "$scratch/alloc-result"
+          for run in 1 2 3; do
+            echo "BENCH_RUN $run"
+            timeout 90 "$scratch/bench" | tee "$scratch/result"
+            grep -Fx 'NATIVE_OWNER_BENCH_PASS capacities=3 rounds=600000 samples=60000' "$scratch/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git fcc9d671856a85d4baafaaf9efd92ce5f6d5647d
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = fcc9d671856a85d4baafaaf9efd92ce5f6d5647d
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 0cd887c753155ccecc0f891561afb2a24bac4a04
+      - name: Benchmark and requalify allocation gate
+        working-directory: source
+        run: |
+          set -euo pipefail
+          lscpu
+          scratch="$(mktemp -d "$RUNNER_TEMP/bench-XXXXXX")"
+          rustc --version
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/owner-completion-benchmark.rs -o "$scratch/bench"
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/owner-completion-allocation.rs -o "$scratch/alloc"
+          timeout 90 "$scratch/alloc" | tee "$scratch/alloc-result"
+          grep -Fx 'RUST_OWNER_ALLOC_PASS reservations=131072 completions=65536 cancellations=65536 allocator_calls=0 control=1' "$scratch/alloc-result"
+          for run in 1 2 3; do
+            echo "BENCH_RUN $run"
+            timeout 90 "$scratch/bench" | tee "$scratch/result"
+            grep -Fx 'RUST_OWNER_BENCH_PASS capacities=3 rounds=600000 samples=60000' "$scratch/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git eca96679e1bea1892ffe5c28506d94deea0babea
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = eca96679e1bea1892ffe5c28506d94deea0babea
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 2d519ec1702ef7eb6aa61a9a357bf040430d1861
+      - name: Benchmark and requalify allocation gate
+        working-directory: source
+        run: |
+          set -euo pipefail
+          lscpu
+          scratch="$(mktemp -d "$RUNNER_TEMP/bench-XXXXXX")"
+          rustc --version
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/owner-completion-benchmark.rs -o "$scratch/bench"
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/owner-completion-allocation.rs -o "$scratch/alloc"
+          timeout 90 "$scratch/alloc" | tee "$scratch/alloc-result"
+          grep -Fx 'RUST_OWNER_ALLOC_PASS reservations=131072 completions=65536 cancellations=65536 allocator_calls=0 control=1' "$scratch/alloc-result"
+          for run in 1 2 3; do
+            echo "BENCH_RUN $run"
+            timeout 90 "$scratch/bench" | tee "$scratch/result"
+            grep -Fx 'RUST_OWNER_BENCH_PASS capacities=3 rounds=600000 samples=60000' "$scratch/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
