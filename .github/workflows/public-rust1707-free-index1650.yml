@@ -1,0 +1,58 @@
+name: Public Rust owner completion and free index model
+on:
+  push:
+    branches: [ci/public-rust1707-free-index1650-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 2720a53b0453bd9205c4f169d13dfb955721cb7c
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 2720a53b0453bd9205c4f169d13dfb955721cb7c
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 6e6a7f70cb1c86f7682d570c0dad5c9881c173bd
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute exact Rust host tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/owner_completion_pump.rs)" = d3bf4d6e005c0721132a3fb6c957aade46abee47
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" src/owner_completion_pump.rs -o "$RUNNER_TEMP/pump"
+            timeout 90 "$RUNNER_TEMP/pump" --nocapture | tee "$RUNNER_TEMP/result"
+            grep -F '3 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 3f8af7529ea73cea522a6269246f0eb6bebd20e8
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 3f8af7529ea73cea522a6269246f0eb6bebd20e8
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = a6473ce034a3218ea8857543aeb4b89237ca2abf
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute committed model
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/verify-owner-completion-free-index.mjs)" = 16b8a2cd02f81583fd9329a5aec2234c421c622a
+          timeout 60 node formal/verify-owner-completion-free-index.mjs | tee "$RUNNER_TEMP/model"
+          grep -Fx 'ATTO_OWNER_FREE_INDEX_MODEL_PASS mutants=4' "$RUNNER_TEMP/model"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
