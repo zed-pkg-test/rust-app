@@ -1,0 +1,61 @@
+name: Public Rust browser and export symbol parity
+on:
+  push:
+    branches: [ci/public-native-export-726-de15f7a4]
+permissions: {}
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch and pin public source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 1fb3c2a09043ef3a08c50c74a89bb29f534e390f
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "1fb3c2a09043ef3a08c50c74a89bb29f534e390f"
+          test "$(git rev-parse HEAD^{tree})" = "7ef8fd348cc9273532ba79832a6adfb9f8e2200c"
+      - name: Browser compiler state and ownership regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --test state_ir_contract --test aosoa_checked_addressing --test owner_arena --test compiler_stack_chain_regression
+      - name: Native object visibility and guest execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source/native"
+          cargo build --locked --bin oresc
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          for scope in public package private; do
+            printf '%s\n' 'fnc helper(): int { return 41; }' 'fnc main(): int { return helper() + 1; }' > "$work/$scope.atto"
+            case "$scope" in
+              public) printf '%s\n' 'export pub fnc helper;' >> "$work/$scope.atto" ;;
+              package) printf '%s\n' 'export pub[pkg] fnc helper;' >> "$work/$scope.atto" ;;
+            esac
+            target/debug/oresc "$work/$scope.atto" "$work/$scope.o"
+            nm --extern-only --defined-only "$work/$scope.o" | awk '{print $NF}' > "$work/$scope.symbols"
+            grep -Fx main "$work/$scope.symbols"
+            if [ "$scope" = public ]; then
+              grep -Fx helper "$work/$scope.symbols"
+            else
+              if grep -Fx helper "$work/$scope.symbols"; then exit 1; fi
+            fi
+            cc "$work/$scope.o" -o "$work/$scope"
+            rc=0
+            "$work/$scope" || rc=$?
+            test "$rc" -eq 42
+            echo "PASS $scope linkage and actual native guest"
+          done
+          for directive in 'export pub fnc absent;' 'export pub[pkg] fnc main;' $'export pub[pkg] fnc helper;\nexport pub fnc helper;' $'export pub fnc helper;\nexport pub[pkg] fnc helper;'; do
+            printf '%s\n' 'fnc helper(): int { return 41; }' 'fnc main(): int { return helper() + 1; }' "$directive" > "$work/negative.atto"
+            rm -f "$work/negative.o"
+            if target/debug/oresc "$work/negative.atto" "$work/negative.o"; then exit 1; fi
+            test ! -e "$work/negative.o"
+          done
+          echo 'PASS 3 linkage/guest cases and 4 negative admissions'
