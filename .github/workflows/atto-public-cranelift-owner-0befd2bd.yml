@@ -1,0 +1,46 @@
+name: Public Atto Cranelift owner cancellation exact revision
+on:
+  push:
+    branches: ['ci/atto-public-cranelift-owner-0befd2bd-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Source-free runner capacity
+        run: |
+          set -euo pipefail
+          rustc --version
+          printf 'fn main(){assert_eq!(2+2,4);}\n' > "$RUNNER_TEMP/probe.rs"
+          rustc "$RUNNER_TEMP/probe.rs" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+      - name: Anonymous public exact source
+        env:
+          SOURCE_HEAD: 0befd2bd1ded7ff28bb9bd393eca55b4d189c4d2
+          SOURCE_TREE: 4a960f637fcb702546e95767b4f17a9df3eb3931
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home"
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git "$SOURCE_HEAD"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object src/owner_storage_v1.rs)" = d0601955530b8a1d1ab3d043d9f8b17925f58991
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute actual Cranelift host owner storage tests and borrow controls
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          for opt in 0 3; do
+            rustc --edition=2024 --test -D warnings -C opt-level="$opt" -C overflow-checks=yes tests/owner_storage_v1_standalone.rs -o "$RUNNER_TEMP/owner-$opt"
+            timeout 60 "$RUNNER_TEMP/owner-$opt"
+          done
+          bash tests/owner_storage_v1_compile_fail.sh
+          git diff --exit-code
