@@ -1,0 +1,74 @@
+name: Public native contended completion qualification
+on:
+  push:
+    branches: [ci/public-llvm1998-forge1001-contended-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git fd821e094d05cb40ed9a55b851c8ea8d07475728
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = fd821e094d05cb40ed9a55b851c8ea8d07475728
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = d92001f8155aa2ac26ac48559086f9f0fa764e45
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute native contended and canonical tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/owner_completion_contended.cpp)" = 96be01dd247d62fad7bc9a3d4b5a1c9c10e94882
+          g++ --version
+          lscpu
+          scratch="$(mktemp -d "$RUNNER_TEMP/contended-XXXXXX")"
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -Wno-mismatched-new-delete -pthread -Isrc/main/cpp/oreslang/runtime tests/owner_completion_contended.cpp -o "$scratch/contended"
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime tests/owner_completion_differential_test.cpp -o "$scratch/diff"
+          timeout 90 "$scratch/diff" | tee "$scratch/diff-result"
+          grep -Fx 'NATIVE_OWNER_DIFFERENTIAL_PASS decisions=65536 scenarios=128 digest=58e4eb32c7fc0937' "$scratch/diff-result"
+          for run in 1 2 3; do
+            echo "CONTENDED_RUN $run"
+            timeout 180 "$scratch/contended" | tee "$scratch/result"
+            grep -Fx 'NATIVE_OWNER_CONTENDED_PASS cases=10 completions=620000 controls=2' "$scratch/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 57ebcc51eedd9ee95da2a6cba7660d7f2ca88d8a
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 57ebcc51eedd9ee95da2a6cba7660d7f2ca88d8a
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 611b06974931e9d7346e506573f908ff132379f0
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute native contended and canonical tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/owner_completion_contended.cpp)" = 96be01dd247d62fad7bc9a3d4b5a1c9c10e94882
+          g++ --version
+          lscpu
+          scratch="$(mktemp -d "$RUNNER_TEMP/contended-XXXXXX")"
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -Wno-mismatched-new-delete -pthread -Iruntime verification/owner_completion_contended.cpp -o "$scratch/contended"
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime verification/owner_completion_differential_test.cpp -o "$scratch/diff"
+          timeout 90 "$scratch/diff" | tee "$scratch/diff-result"
+          grep -Fx 'NATIVE_OWNER_DIFFERENTIAL_PASS decisions=65536 scenarios=128 digest=58e4eb32c7fc0937' "$scratch/diff-result"
+          for run in 1 2 3; do
+            echo "CONTENDED_RUN $run"
+            timeout 180 "$scratch/contended" | tee "$scratch/result"
+            grep -Fx 'NATIVE_OWNER_CONTENDED_PASS cases=10 completions=620000 controls=2' "$scratch/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
