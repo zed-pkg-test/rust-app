@@ -1,0 +1,42 @@
+name: Public Atto typed memory IR current main
+on:
+  push:
+    branches: ['ci/atto-public-memory-ir-b26b271e-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Source-free runner capacity
+        run: |
+          set -euo pipefail
+          node --version
+          node -e 'if (2+2!==4) process.exit(1)'
+      - name: Verify anonymous public exact main revision
+        env:
+          SOURCE_HEAD: b26b271e9fca4948fdc2a6558f04320fda3b5361
+          SOURCE_TREE: 6d1a1888de66e149ed4d45e415653c3c259ec59f
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home"
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-platform-conformance.git "$SOURCE_HEAD"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object models/typed_memory_ir_scalar_product_v1.mjs)" = 8853e3cc1d30496b2cef3923b6a067dc98da9f35
+          test "$(git hash-object models/typed_memory_ir_scalar_product_v1.test.mjs)" = bd3ed6f9f2169e6cd14aecaf320fe12376779a24
+          test "$(git hash-object models/typed_pointer_cfg_v1.mjs)" = 9417a17cd964b0d285f30ec3a15fbf270c06e64f
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute integrated typed memory IR and pointer lifecycle reference
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --test models/typed_memory_ir_scalar_product_v1.test.mjs models/typed_pointer_cfg_v1.test.mjs
+          git diff --exit-code
