@@ -1,0 +1,85 @@
+name: Public exact-head .NET structured overflow qualification
+on:
+  push:
+    branches: [ci/net-structured-overflow-public-20261209]
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Fetch public immutable source without credentials
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          EXPECTED: '4b73b3a498e6e176a16ba8d62fd3938d540aafef'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/net"
+          cd "$RUNNER_TEMP/net"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/Ores.Net.Tests/DotnetHostImportTests.cs)" = 05731fdd0bb10fb86af2887f5d9e5b7543c861ec
+          test "$(git hash-object formal/structured_overflow_region_v1.smt2)" = 2a9475e7cd701fcffaab9db83e16609c55e0e3ec
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install native toolchain
+        run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file z3
+      - name: Execute actual managed compiler and CIL regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/net"
+          dotnet --version
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -c Release -- --dotnet-host-import | tee "$RUNNER_TEMP/host-overflow.txt"
+          grep -Fx NET_DOTNET_HOST_IMPORT_PASS "$RUNNER_TEMP/host-overflow.txt"
+      - name: Execute structured NativeAOT recovery guests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/net"
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          prefix='import dotnet "System.Math" as Math; '
+          handler=' } catch(err){if err is type ArithmeticOverflowError{return 73;}else{return 99;}fi} finally{} }'
+          for mode in success direct helper uncaught; do
+            case "$mode" in
+              success) body="pub fnc main():int{try{return Math.Abs(-42);$handler"; expected=42 ;;
+              direct) body="pub fnc main():int{try{return Math.Abs(-9223372036854775808);$handler"; expected=73 ;;
+              helper) body="fnc inner(int x):int{return Math.Abs(x);} fnc outer(int x):int{return inner(x);} pub fnc main():int{try{return outer(-9223372036854775808);$handler"; expected=73 ;;
+              uncaught) body='pub fnc main():int{return Math.Abs(-9223372036854775808);}' ;;
+            esac
+            printf '%s%s\n' "$prefix" "$body" > "$work/$mode.atto"
+            out="artifacts/structured-overflow-$mode"
+            test ! -e "$out"
+            bash scripts/publish-linux.sh "$work/$mode.atto" "$out" --structured-dotnet-math
+            app="$out/linux-x64/oreslang-app"
+            bash verification/assert-linux-native-release.sh "$app"
+            status=0
+            "$app" > "$work/stdout" 2> "$work/stderr" || status=$?
+            if [ "$mode" = uncaught ]; then
+              test "$status" -eq 70
+              test ! -s "$work/stdout"
+              printf 'Oreslang arithmetic overflow\n' > "$work/expected"
+              cmp "$work/expected" "$work/stderr"
+            else
+              test "$status" -eq 0
+              test ! -s "$work/stderr"
+              printf '%s\n' "$expected" > "$work/expected"
+              cmp "$work/expected" "$work/stdout"
+            fi
+            sha256sum "$work/$mode.atto" "$app"
+            echo "NET_STRUCTURED_OVERFLOW_NATIVE_PASS $mode status=$status"
+          done
+          test "$(git rev-parse HEAD)" = '4b73b3a498e6e176a16ba8d62fd3938d540aafef'
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: Execute committed formal proof
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/net"
+          z3 -smt2 formal/structured_overflow_region_v1.smt2 > "$RUNNER_TEMP/solver.txt"
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\n' > "$RUNNER_TEMP/expected.txt"
+          cmp "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/solver.txt"
+          echo NET_STRUCTURED_OVERFLOW_FORMAL_PASS
