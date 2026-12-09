@@ -12,17 +12,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - head: 12316b8f70782fb8ce8aef63cbecfbd6e8999617
-            tree: 7d3060877a01974f83d3ee12ffc308c5bdee2f21
+          - head: a14082d43f1687d08d12aa0a88664950f21f371a
+            tree: 2bfca90df3018767399e41d441386ee052717b11
             lane: optimized
-          - head: 12316b8f70782fb8ce8aef63cbecfbd6e8999617
-            tree: 7d3060877a01974f83d3ee12ffc308c5bdee2f21
+          - head: a14082d43f1687d08d12aa0a88664950f21f371a
+            tree: 2bfca90df3018767399e41d441386ee052717b11
             lane: sanitized
-          - head: 7ae45b370994e320d185386a1c3226263c9004c6
-            tree: 074eda1141e214bcfe3af9d58fea266b78f97988
+          - head: e5781b7971146c5310d1f1856b754f5d0e393ad2
+            tree: 32c5b768f48ab047c33268c9fdd5616cb2c6c6f9
             lane: optimized
-          - head: 7ae45b370994e320d185386a1c3226263c9004c6
-            tree: 074eda1141e214bcfe3af9d58fea266b78f97988
+          - head: e5781b7971146c5310d1f1856b754f5d0e393ad2
+            tree: 32c5b768f48ab047c33268c9fdd5616cb2c6c6f9
             lane: sanitized
     steps:
       - name: Verify exact public source
@@ -46,8 +46,8 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/forge"
-          flags="-O2 -Wall -Wextra -Wconversion -Wsign-conversion -Werror"
-          if [[ "$LANE" == sanitized ]]; then flags="-O1 -g -Wall -Wextra -Wconversion -Wsign-conversion -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"; fi
+          flags="-O2 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror"
+          if [[ "$LANE" == sanitized ]]; then flags="-O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"; fi
           cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS="$flags"
           cmake --build "$RUNNER_TEMP/build" --target oresforge_actor_incarnation_owner_v1 oresforge_actor_incarnation_memory_v1 oresforge_supervisor_data_fence_parity_v1 oresforge_mailbox_incarnation_reuse_v1 oresforge_monotonic_domain_v1 oresforge_actor_arena_domain_reuse_v1 oresforge_actor_owner_lifetime_v1 --parallel 2
           ASAN_OPTIONS=detect_leaks=1 ctest --test-dir "$RUNNER_TEMP/build" --no-tests=error --output-on-failure -R '^(oresforge_actor_incarnation_(owner|memory)_v1_host|oresforge_supervisor_data_fence_parity_v1_host|oresforge_mailbox_incarnation_reuse_v1_host|oresforge_monotonic_domain_v1_host|oresforge_actor_arena_domain_reuse_v1_host|oresforge_actor_owner_lifetime_v1_host)$'
