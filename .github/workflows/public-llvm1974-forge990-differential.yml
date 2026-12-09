@@ -1,0 +1,105 @@
+name: Public native differential and scheduler regression
+on:
+  push:
+    branches: [ci/public-llvm1974-forge990-differential-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git f731aa5c37d7cd132f2c5911dd6c8d1ccda9dded
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = f731aa5c37d7cd132f2c5911dd6c8d1ccda9dded
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 56d4289eebfc4418d0e0a775b41b7b5b469b96e3
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute three suites in three configurations
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/main/cpp/oreslang/runtime/OwnerCompletionPump.hpp)" = 1ab09a21c1b6d5de4b225bee6575fc31687714e4
+          test "$(git hash-object tests/owner_completion_pump_test.cpp)" = 1f79bcd793da83148444bc3c7edbd3a35cb81338
+          test "$(git hash-object tests/owner_completion_free_index_test.cpp)" = c08ca298ed16128e24f146caab797ef4d4d07fee
+          test "$(git hash-object tests/owner_completion_differential_test.cpp)" = 36b931db71584e04b1e6355afcee87ef8eb35b2c
+          for suite in pump free_index differential; do
+            for opt in -O0 -O2; do
+              g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime "tests/owner_completion_${suite}_test.cpp" -o "$RUNNER_TEMP/pump"
+              timeout 90 "$RUNNER_TEMP/pump" | tee "$RUNNER_TEMP/$suite-$opt"
+            done
+            clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime "tests/owner_completion_${suite}_test.cpp" -o "$RUNNER_TEMP/pump-san"
+            ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/pump-san" | tee "$RUNNER_TEMP/$suite-san"
+            for mode in -O0 -O2 san; do
+              case "$suite" in
+                pump) grep -Fx 'OWNER_PUMP_PASS 20000 completions; 256 cancel/complete races; stale/foreign/exception/drain and 16 exhausted reservations checked' "$RUNNER_TEMP/$suite-$mode";;
+                free_index) grep -Fx 'OWNER_FREE_INDEX_PASS reservations=65536 boundary_cases=3' "$RUNNER_TEMP/$suite-$mode";;
+                differential) grep -E '^NATIVE_OWNER_DIFFERENTIAL_PASS decisions=65536 scenarios=128 digest=[0-9a-f]+$' "$RUNNER_TEMP/$suite-$mode";;
+              esac
+            done
+          done
+          diff -u "$RUNNER_TEMP/differential--O0" "$RUNNER_TEMP/differential--O2"
+          diff -u "$RUNNER_TEMP/differential--O0" "$RUNNER_TEMP/differential-san"
+      - name: Emit execution receipt
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 24819c456cfb42c67d0c1a9fe76f85407810bf10
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 24819c456cfb42c67d0c1a9fe76f85407810bf10
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 117178d0c7e601774f6d30f5bdcc3f6d6e0a1782
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute three suites in three configurations
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object runtime/OwnerCompletionPump.hpp)" = 1ab09a21c1b6d5de4b225bee6575fc31687714e4
+          test "$(git hash-object verification/owner_completion_pump_test.cpp)" = 7059cdb309ff45e4b2eab464c7027090579399e6
+          test "$(git hash-object verification/owner_completion_free_index_test.cpp)" = c08ca298ed16128e24f146caab797ef4d4d07fee
+          test "$(git hash-object verification/owner_completion_differential_test.cpp)" = 36b931db71584e04b1e6355afcee87ef8eb35b2c
+          for suite in pump free_index differential; do
+            for opt in -O0 -O2; do
+              g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "verification/owner_completion_${suite}_test.cpp" -o "$RUNNER_TEMP/pump"
+              timeout 90 "$RUNNER_TEMP/pump" | tee "$RUNNER_TEMP/$suite-$opt"
+            done
+            clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "verification/owner_completion_${suite}_test.cpp" -o "$RUNNER_TEMP/pump-san"
+            ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/pump-san" | tee "$RUNNER_TEMP/$suite-san"
+            for mode in -O0 -O2 san; do
+              case "$suite" in
+                pump) grep -Fx 'OWNER_PUMP_PASS 20000 completions; 256 cancel/complete races; stale/foreign/exception/drain and 16 exhausted reservations checked' "$RUNNER_TEMP/$suite-$mode";;
+                free_index) grep -Fx 'OWNER_FREE_INDEX_PASS reservations=65536 boundary_cases=3' "$RUNNER_TEMP/$suite-$mode";;
+                differential) grep -E '^NATIVE_OWNER_DIFFERENTIAL_PASS decisions=65536 scenarios=128 digest=[0-9a-f]+$' "$RUNNER_TEMP/$suite-$mode";;
+              esac
+            done
+          done
+          diff -u "$RUNNER_TEMP/differential--O0" "$RUNNER_TEMP/differential--O2"
+          diff -u "$RUNNER_TEMP/differential--O0" "$RUNNER_TEMP/differential-san"
+      - name: Requalify integrated scheduler
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Debug
+          cmake --build "$RUNNER_TEMP/build" --target oresforge_cooperative_actor_scheduler --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" -R '^forge_cooperative_actor_scheduler_host_v1$' --no-tests=error --output-on-failure
+      - name: Emit execution receipt
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
