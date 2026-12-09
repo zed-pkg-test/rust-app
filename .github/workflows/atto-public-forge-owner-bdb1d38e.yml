@@ -13,8 +13,8 @@ jobs:
         compiler: [g++, clang++]
         mode: [optimized, sanitized]
     env:
-      EXPECTED: c5edd8e027c95088e5c2cec47a5f0b13e9dd87a9
-      SOURCE_TREE: 35b7bb07ce28ad20a4bf152c6357c0813b90d346
+      EXPECTED: dd003e32d2d945c0c74514935f6267c2b126be33
+      SOURCE_TREE: 330c548e3f22f254171770bd37b5d289cb21473d
       CXX: ${{ matrix.compiler }}
       MODE: ${{ matrix.mode }}
     steps:
@@ -81,5 +81,7 @@ jobs:
           grep -Fx 'PASS OWNER_RESTART_CYCLES=1000000 SIBLING_STATE=42 BUDGET_LEAK=0' "$RUNNER_TEMP/oresforge_actor_owner_lifetime_v1.txt"
           "$CXX" -std=c++17 -pthread $flags -DNDEBUG -Iruntime verification/owner_wake_latch_test.cpp -o "$RUNNER_TEMP/wake-latch"
           timeout 40 "$RUNNER_TEMP/wake-latch"
+          "$CXX" -std=c++17 -pthread $flags -UNDEBUG -Iruntime verification/owner_completion_pump_test.cpp -o "$RUNNER_TEMP/completion-pump"
+          timeout 40 "$RUNNER_TEMP/completion-pump"
           test "$(git rev-parse HEAD)" = "$EXPECTED"
           git diff --exit-code
