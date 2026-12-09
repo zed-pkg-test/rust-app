@@ -20,8 +20,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
-      EXPECTED_HEAD: '3878989c9abaca35401d9f705caaf6e311028703'
-      SOURCE_TREE: '8189bacea0fe3014b75a65cf28dafdd5074f1f77'
+      EXPECTED_HEAD: 'a9a6bf7c36c1d3e2d5433b0fc0bc8d1e536b7200'
+      SOURCE_TREE: '1d96a6a5a06cc195c7e06694801d4e29891dc71c'
       RID: ${{ matrix.rid }}
       BINARY: ${{ matrix.binary }}
       EXE_SUFFIX: ${{ matrix.suffix }}
@@ -63,7 +63,7 @@ jobs:
           if ((git hash-object runtime/Ores.Net.Runtime/ActorMailbox.cs) -ne '2eb4bae3fe7d6ff6c5593ffa2e436b0c133f8251') { throw 'mailbox source mismatch' }
           if ((git hash-object verification/Ores.Net.Tests/ActorMailboxBoundsSelfTest.cs) -ne 'ce38f2bbec388c49cf4b2495bc2d2a4915330f57') { throw 'allocation regression mismatch' }
           if ((git hash-object runtime/Ores.Net.Runtime/NativeFixedBufferPoolV1.cs) -ne 'b51257d67253ded5528887769713bafa2963f6ac') { throw 'native pool mismatch' }
-          if ((git hash-object verification/Ores.Net.Tests/ActorMailboxAtomicBatchSelfTest.cs) -ne '5779981e2654017e657350ad6217427457c5b5a4') { throw 'packed batch regression mismatch' }
+          if ((git hash-object verification/Ores.Net.Tests/ActorMailboxAtomicBatchSelfTest.cs) -ne '8e8338cb34a51f210b4aa827227469c6f5b55081') { throw 'packed batch regression mismatch' }
           Write-Host "SOURCE_HEAD_TREE $(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}')"
       - name: Install Linux NativeAOT prerequisites
         if: runner.os == 'Linux'
@@ -75,6 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/test-actor-io-host.sh | tee "$RUNNER_TEMP/actor-host-evidence.log"
+          grep -Fx 'MAILBOX_NATIVE_PACKED_ROLLBACK_PASS staged=1 published=0' "$RUNNER_TEMP/actor-host-evidence.log"
           grep -Fx 'MAILBOX_NATIVE_PACKED_BATCH_PASS batches=4096 frames=12288 managed_bytes=0' "$RUNNER_TEMP/actor-host-evidence.log"
           grep -Fx 'MAILBOX_NATIVE_VALUE_CYCLE_PASS cycles=4096 managed_bytes=0' "$RUNNER_TEMP/actor-host-evidence.log"
           grep -Fx 'MAILBOX_VALUE_RECEIPT_BOUNDARY_PASS' "$RUNNER_TEMP/actor-host-evidence.log"
