@@ -1,0 +1,32 @@
+name: Public Rust integrated copy conflict inspection
+on:
+  push:
+    branches: [ci/public-rust-integrated-copy-20261209]
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public donor and base
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-source.rs.git 0bf07f1db8335eef683fd88517d8f9580c85e5d5 520acbd9d17067456a1cba768f4de6531f94b63b
+          git checkout --detach 0bf07f1db8335eef683fd88517d8f9580c85e5d5
+          test "$(git rev-parse HEAD)" = "0bf07f1db8335eef683fd88517d8f9580c85e5d5"
+          git log -1 --format='DONOR %H %T'
+          git log -1 --format='BASE %H %T' 520acbd9d17067456a1cba768f4de6531f94b63b
+      - name: Capture actual conflict hunks
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff 520acbd9d17067456a1cba768f4de6531f94b63b || test -n "$(git ls-files -u)"
+          git ls-files -u
+          git diff --cc
+          git diff --cached --stat 520acbd9d17067456a1cba768f4de6531f94b63b
+          git merge --abort
+          test -z "$(git status --porcelain)"
