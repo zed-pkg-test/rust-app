@@ -1,0 +1,41 @@
+name: Public Rust foreign sequence qualification 15ec5920
+on:
+  push:
+    branches: [ci/public-foreign-rust-15ec5920]
+    paths: ['.github/workflows/public-foreign-rust-15ec5920.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch public exact source and verify identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/atto-public"
+          cd "$RUNNER_TEMP/atto-public"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 15ec59202c7a43cdeb91c9eafdd99e1638707c00
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 15ec59202c7a43cdeb91c9eafdd99e1638707c00
+          test "$(git rev-parse HEAD^{tree})" = 08dfde8b0c428b1710ea908ecd995998c86288b3
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute Rust arithmetic and sequence references
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-public"
+          rustc --version --verbose
+          for opt in 0 2; do
+            rustc --edition=2021 -D warnings -C opt-level="$opt" -C overflow-checks=yes verification/foreign_sequence_reference.rs -o "$RUNNER_TEMP/seq$opt"
+            "$RUNNER_TEMP/seq$opt" > "$RUNNER_TEMP/seq$opt.csv"
+            test "$(wc -l < "$RUNNER_TEMP/seq$opt.csv")" -eq 363
+            printf '%s  %s\n' '616ae9840c1e1970f21f1937b75a5a31ebcb5798b9da2071ce56021e7ce13b46' "$RUNNER_TEMP/seq$opt.csv" | sha256sum -c -
+          done
+          cmp "$RUNNER_TEMP/seq0.csv" "$RUNNER_TEMP/seq2.csv"
+          rustc --edition=2021 -D warnings -C opt-level=2 -C overflow-checks=yes verification/foreign_checked_i64_reference.rs -o "$RUNNER_TEMP/arithmetic"
+          "$RUNNER_TEMP/arithmetic" > "$RUNNER_TEMP/arithmetic.txt"
+          printf '%s\n' 'SHARED_BOUNDARY_PASS valid=82 overflow=62' 'NATIVE_REFERENCE_PASS total=786576 valid=720979 overflow=65597 result=42' > "$RUNNER_TEMP/expected.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/arithmetic.txt"
+          cat "$RUNNER_TEMP/arithmetic.txt"
