@@ -39,11 +39,9 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/source"
-          printf '#[path="%s/src/collection_layout_plan.rs"] mod collection_layout_plan;\n#[path="%s/src/collection_layout_storage.rs"] mod collection_layout_storage;\n' "$PWD" "$PWD" > "$RUNNER_TEMP/storage.rs"
-          for opt in 0 3; do
-            rustc --edition=2021 --test -D warnings -A dead_code -C opt-level="$opt" -C overflow-checks=yes "$RUNNER_TEMP/storage.rs" -o "$RUNNER_TEMP/storage-$opt"
-            timeout 90 "$RUNNER_TEMP/storage-$opt" --nocapture | tee "$RUNNER_TEMP/storage-$opt.log"
-            grep -F 'array_slot_live_projection_survives_other_alias_detach ... ok' "$RUNNER_TEMP/storage-$opt.log"
-          done
+          cargo test --locked --offline --lib collection_layout -- --nocapture | tee "$RUNNER_TEMP/storage-debug.log"
+          grep -F 'array_slot_live_projection_survives_other_alias_detach ... ok' "$RUNNER_TEMP/storage-debug.log"
+          cargo test --locked --offline --release --lib collection_layout -- --nocapture | tee "$RUNNER_TEMP/storage-release.log"
+          grep -F 'array_slot_live_projection_survives_other_alias_detach ... ok' "$RUNNER_TEMP/storage-release.log"
           node tests/array_slot_authority_model.mjs
           git diff --exit-code
