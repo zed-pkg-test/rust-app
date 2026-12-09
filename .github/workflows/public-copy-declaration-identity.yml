@@ -1,0 +1,124 @@
+name: Public copy declaration identity qualification
+on:
+  push:
+    branches: [ci/public-copy-declaration-identity-20261209]
+permissions: {}
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 82163eaabc4201ccb7be9af7938ee3c52145c8e3
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "82163eaabc4201ccb7be9af7938ee3c52145c8e3"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute exact compiler regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --manifest-path frontend/Cargo.toml --test formal_parameter_metadata
+          node --test frontend/tests/copy_guest_receipt.test.mjs
+          cargo build --locked --manifest-path frontend/Cargo.toml --bin attoc
+          ATTOC="$PWD/frontend/target/debug/attoc" node frontend/tests/copy_modes_guest.mjs
+      - name: Execute identical declaration reorder guests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          for order in first last; do
+            cat > "$work/$order.atto" <<'ATTO'
+          define class Scores as pub let int n = 20; end
+          define class Person as pub let mut Scores scores = new Scores(); end
+          ATTO
+            if [ "$order" = first ]; then
+              printf '%s\n' 'fnc adjust(mut Scores s): void { s.n = 22; }' 'fnc adjust(int x, int y): int { return x+y; }' >> "$work/$order.atto"
+            else
+              printf '%s\n' 'fnc adjust(int x, int y): int { return x+y; }' 'fnc adjust(mut Scores s): void { s.n = 22; }' >> "$work/$order.atto"
+            fi
+            printf '%s\n' 'pub fnc main(): int { let mut Person a = new Person(); let mut Person b = copy! a; b.scores = new Scores(); adjust(mut b.scores); return adjust(a.scores.n,b.scores.n); }' >> "$work/$order.atto"
+            frontend/target/debug/attoc "$work/$order.atto" -o "$work/$order.wasm"
+            node --input-type=module - "$work/$order.wasm" <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const bytes=fs.readFileSync(process.argv[2]);
+          assert.ok(WebAssembly.validate(bytes));
+          const mod=new WebAssembly.Module(bytes);
+          const allowed=new Set(['print_i64','print_bool','print_f64','print_str','print_newline','actor_spawn','actor_send']);
+          const host={};
+          for(const i of WebAssembly.Module.imports(mod)){
+            assert.equal(i.module,'atto');assert.equal(i.kind,'function');assert.ok(allowed.has(i.name));
+            host[i.name]=()=>{throw Error('unexpected host effect')};
+          }
+          const inst=new WebAssembly.Instance(mod,{atto:host});
+          assert.equal(inst.exports.main(),42n);assert.equal(inst.exports.panic_code.value,0);
+          JS
+            echo "COMMON_REORDER_GUEST_PASS $order"
+          done
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 0bf07f1db8335eef683fd88517d8f9580c85e5d5
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "0bf07f1db8335eef683fd88517d8f9580c85e5d5"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute exact compiler regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --test copy_doublebang --test borrow_export_l3
+          node --test tests/copy_guest_receipt.test.mjs
+          cargo build --locked --bin attoc
+          ATTOC="$PWD/target/debug/attoc" node tests/copy_doublebang_guest.mjs
+      - name: Execute identical declaration reorder guests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          for order in first last; do
+            cat > "$work/$order.atto" <<'ATTO'
+          define class Scores as pub let int n = 20; end
+          define class Person as pub let mut Scores scores = new Scores(); end
+          ATTO
+            if [ "$order" = first ]; then
+              printf '%s\n' 'fnc adjust(mut Scores s): void { s.n = 22; }' 'fnc adjust(int x, int y): int { return x+y; }' >> "$work/$order.atto"
+            else
+              printf '%s\n' 'fnc adjust(int x, int y): int { return x+y; }' 'fnc adjust(mut Scores s): void { s.n = 22; }' >> "$work/$order.atto"
+            fi
+            printf '%s\n' 'pub fnc main(): int { let mut Person a = new Person(); let mut Person b = copy! a; b.scores = new Scores(); adjust(mut b.scores); return adjust(a.scores.n,b.scores.n); }' >> "$work/$order.atto"
+            target/debug/attoc "$work/$order.atto" -o "$work/$order.wasm"
+            node --input-type=module - "$work/$order.wasm" <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const bytes=fs.readFileSync(process.argv[2]);
+          assert.ok(WebAssembly.validate(bytes));
+          const mod=new WebAssembly.Module(bytes);
+          const allowed=new Set(['print_i64','print_bool','print_f64','print_str','print_newline','actor_spawn','actor_send']);
+          const host={};
+          for(const i of WebAssembly.Module.imports(mod)){
+            assert.equal(i.module,'atto');assert.equal(i.kind,'function');assert.ok(allowed.has(i.name));
+            host[i.name]=()=>{throw Error('unexpected host effect')};
+          }
+          const inst=new WebAssembly.Instance(mod,{atto:host});
+          assert.equal(inst.exports.main(),42n);assert.equal(inst.exports.panic_code.value,0);
+          JS
+            echo "COMMON_REORDER_GUEST_PASS $order"
+          done
