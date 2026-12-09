@@ -1,0 +1,127 @@
+name: Public nested typed recovery NativeAOT and generated Wasm
+on:
+  push:
+    branches: [ci/nested-recovery-closed-wasm-20261209]
+permissions: {}
+jobs:
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Verify immutable public source and fixture trees
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/fixture"
+          git -C "$RUNNER_TEMP/fixture" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git '397adb1457bcc24df855b91bc0f7965f1d8057c5'
+          git -C "$RUNNER_TEMP/fixture" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/fixture" rev-parse HEAD)" = '397adb1457bcc24df855b91bc0f7965f1d8057c5'
+          test "$(git -C "$RUNNER_TEMP/fixture" rev-parse HEAD^{tree})" = 'f6a981729388c414b149d42589d8da20be0ef5fb'
+          git -C "$RUNNER_TEMP/fixture" log -1 --format='FIXTURE_HEAD_TREE %H %T'
+          git init "$RUNNER_TEMP/compiler"
+          cd "$RUNNER_TEMP/compiler"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git '4b73b3a498e6e176a16ba8d62fd3938d540aafef'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '4b73b3a498e6e176a16ba8d62fd3938d540aafef'
+          test "$(git rev-parse HEAD^{tree})" = '431cc366237dfc49cadb98feb396bd23c8c1f1c8'
+          git log -1 --format='COMPILER_HEAD_TREE %H %T'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install native toolchain
+        run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Compile ten unchanged nested handler sources to NativeAOT and execute
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/compiler"
+          fixtures="$RUNNER_TEMP/fixture/fixtures/nested-typed-recovery/v2"
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          count=0
+          while IFS=$'\t' read -r name category expected; do
+            if [ "$name" = case ]; then continue; fi
+            source="$fixtures/$name.atto"
+            out="artifacts/nested-$name"
+            test ! -e "$out"
+            bash scripts/publish-linux.sh "$source" "$out" --structured
+            app="$out/linux-x64/oreslang-app"
+            bash verification/assert-linux-native-release.sh "$app"
+            status=0
+            timeout 20 "$app" > "$work/stdout" 2> "$work/stderr" || status=$?
+            if [ "$category" = ok ]; then
+              test "$status" -eq 0
+              test ! -s "$work/stderr"
+              printf '%s\n' "$expected" > "$work/expected"
+              cmp "$work/expected" "$work/stdout"
+            else
+              test "$category" = divide-zero
+              test "$status" -eq 70
+              test ! -s "$work/stdout"
+              printf 'Oreslang division by zero\n' > "$work/expected"
+              cmp "$work/expected" "$work/stderr"
+            fi
+            sha256sum "$source" "$app"
+            echo "NESTED_NATIVEAOT_CASE $name category=$category status=$status"
+            count=$((count+1))
+          done < "$fixtures/expected.tsv"
+          test "$count" -eq 10
+          test "$(git rev-parse HEAD)" = '4b73b3a498e6e176a16ba8d62fd3938d540aafef'
+          test "$(git -C "$RUNNER_TEMP/fixture" rev-parse HEAD)" = '397adb1457bcc24df855b91bc0f7965f1d8057c5'
+          echo NESTED_NATIVEAOT_PASS cases=10
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify immutable public source and fixture trees
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/fixture"
+          git -C "$RUNNER_TEMP/fixture" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git '397adb1457bcc24df855b91bc0f7965f1d8057c5'
+          git -C "$RUNNER_TEMP/fixture" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/fixture" rev-parse HEAD)" = '397adb1457bcc24df855b91bc0f7965f1d8057c5'
+          test "$(git -C "$RUNNER_TEMP/fixture" rev-parse HEAD^{tree})" = 'f6a981729388c414b149d42589d8da20be0ef5fb'
+          git -C "$RUNNER_TEMP/fixture" log -1 --format='FIXTURE_HEAD_TREE %H %T'
+          git init "$RUNNER_TEMP/compiler"
+          cd "$RUNNER_TEMP/compiler"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 'e005b6a65657b00c00ec7028089adc4fde3ac7d4'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 'e005b6a65657b00c00ec7028089adc4fde3ac7d4'
+          test "$(git rev-parse HEAD^{tree})" = '7c8a279e30cc346ab658abad63fb0cc6173ad2b6'
+          git log -1 --format='COMPILER_HEAD_TREE %H %T'
+      - name: Build actual LLVM compiler and wasm32 toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y llvm-18-dev clang-18 lld-18 libclang-rt-18-dev-wasm32 cmake ninja-build
+          cd "$RUNNER_TEMP/compiler"
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config-18 --cmakedir)"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          sha256sum "$RUNNER_TEMP/build/oreslang-llvmc"
+      - name: Execute unchanged dynamic nested source as generated Wasm
+        run: |
+          set -euo pipefail
+          mapfile -t archives < <(find /usr/lib/llvm-18/lib/clang -type f -name '*builtins*wasm32*.a' | sort)
+          test "${#archives[@]}" -eq 1
+          builtins="${archives[0]}"
+          sha256sum "$builtins"
+          fixture="$RUNNER_TEMP/fixture/fixtures/nested-typed-recovery"
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          cd "$work"
+          test "$(git hash-object "$fixture/v1/nested.atto")" = 361d75d77ddd303a9e950ab0e18170e7a0c0b2c9
+          timeout 30 "$RUNNER_TEMP/build/oreslang-llvmc" --typed-overflow-recovery-v1 "$fixture/v1/nested.atto" > guest.ll 2> compiler.stderr
+          test ! -s compiler.stderr
+          test -s guest.ll
+          for opt in 0 2; do
+            clang-18 --target=wasm32 -Wno-override-module -O"$opt" -c guest.ll -o guest.o
+            clang-18 --target=wasm32 -nostdlib -Wl,--no-entry -Wl,--export=oreslang_scalar_entry -Wl,--export=__heap_base -Wl,--export-memory guest.o "$builtins" -o guest.wasm
+            timeout 30 node "$fixture/v2/check_wasm.mjs" guest.wasm > stdout 2> stderr
+            test ! -s stderr
+            grep -Fx 'NESTED_WASM_PASS calls=85683 inner_ok=38811,8034,3243,105 inner_caught=27720,5460,2310,0' stdout
+            sha256sum "$fixture/v1/nested.atto" guest.ll guest.wasm
+            echo "NESTED_WASM_CASE O$opt calls=85683"
+          done
+          test "$(git -C "$RUNNER_TEMP/compiler" rev-parse HEAD)" = 'e005b6a65657b00c00ec7028089adc4fde3ac7d4'
+          test "$(git -C "$RUNNER_TEMP/fixture" rev-parse HEAD)" = '397adb1457bcc24df855b91bc0f7965f1d8057c5'
+          echo NESTED_WASM_MATRIX_PASS calls=171366
