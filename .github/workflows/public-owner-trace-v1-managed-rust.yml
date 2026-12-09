@@ -1,0 +1,149 @@
+name: Public canonical owner trace v1
+on:
+  push:
+    branches: [ci/public-owner-trace-v1-managed-rust-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 26601401b7a6ff9104bd93dca07be968f108196d
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 26601401b7a6ff9104bd93dca07be968f108196d
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 27c5f8300b39ab5bbc201a0c83c5e92944e8b53a
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute canonical trace and regression suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/owner_completion_pump.rs)" = d6c96ce6aaf98220c2551987ac59dea55f3f0b70
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" src/owner_completion_pump.rs -o "$RUNNER_TEMP/pump-$opt"
+            timeout 90 "$RUNNER_TEMP/pump-$opt" --nocapture | tee "$RUNNER_TEMP/result"
+            grep -F '5 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/result"
+            grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/result"
+            grep -Fx 'RUST_OWNER_FREE_INDEX_PASS reservations=65536 boundary_cases=3' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 86e3229348fade868b03b6cf985e257613381804
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 86e3229348fade868b03b6cf985e257613381804
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = c2e859ee1d2516d3586697eadc9e0ce68e35b0a6
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute canonical trace and regression suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/owner_completion_pump.rs)" = d6c96ce6aaf98220c2551987ac59dea55f3f0b70
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" src/owner_completion_pump.rs -o "$RUNNER_TEMP/pump-$opt"
+            timeout 90 "$RUNNER_TEMP/pump-$opt" --nocapture | tee "$RUNNER_TEMP/result"
+            grep -F '5 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/result"
+            grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/result"
+            grep -Fx 'RUST_OWNER_FREE_INDEX_PASS reservations=65536 boundary_cases=3' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 6ccc50b1baa119c73dedfff30082b08027b1845e
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 6ccc50b1baa119c73dedfff30082b08027b1845e
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 3fe733c3846b2bd0458b7f120288d76265c25aa1
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute canonical trace and regression suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/java/dev/oreslang/runtime/OwnerCompletionDifferentialTest.java)" = 83e73765aadedc936d5433c640499f42f5d07630
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/pump" src/main/java/dev/oreslang/runtime/OwnerCompletionPump.java verification/java/dev/oreslang/runtime/OwnerCompletion{PumpHost,FreeIndex,Differential}Test.java
+          for mode in default interpreted; do
+            flags=()
+            if test "$mode" = interpreted; then flags=(-Xint); fi
+            for suite in PumpHost FreeIndex Differential; do
+              timeout 90 java "${flags[@]}" -cp "$RUNNER_TEMP/pump" "dev.oreslang.runtime.OwnerCompletion${suite}Test" | tee "$RUNNER_TEMP/result"
+              case "$suite" in
+                PumpHost) grep -Fx 'JAVA_OWNER_PUMP_PASS 20000 completions; 256 cancel/complete races; interruption and lifecycle checks' "$RUNNER_TEMP/result";;
+                FreeIndex) grep -Fx 'JAVA_OWNER_FREE_INDEX_PASS reservations=65536 boundary_cases=3' "$RUNNER_TEMP/result";;
+                Differential) grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/result";;
+              esac
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 572acd29b107438bd52892704abc06d1ab7ee717
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 572acd29b107438bd52892704abc06d1ab7ee717
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 84aa683f7af71a9025f7f6a26faaf71bf1f9f580
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute canonical trace and regression suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          dir=experiments/OwnerCompletionPumpReference
+          test "$(git hash-object "$dir/OwnerCompletionDifferential.cs")" = 1ce14c95a425940a69fdc936f3ba95a25fe2370e
+          dotnet --version
+          for cfg in Debug Release; do
+            dotnet build "$dir/OwnerCompletionPumpReference.csproj" -c "$cfg" --artifacts-path "$RUNNER_TEMP/artifacts-$cfg"
+            timeout 120 dotnet "$RUNNER_TEMP/artifacts-$cfg/bin/OwnerCompletionPumpReference/${cfg,,}/OwnerCompletionPumpReference.dll" | tee "$RUNNER_TEMP/result"
+            grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/result"
+            grep -Fx 'DOTNET_OWNER_PUMP_PASS completions=20000 races=256 reservations=65536 boundary_cases=3' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git d8fcdea50760d7eec93ef2bf616d82ddc12fe7fc
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = d8fcdea50760d7eec93ef2bf616d82ddc12fe7fc
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 4ea006b68b784296b85d476cb6261c2c735006f5
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute canonical trace and regression suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/verify-owner-trace-v1.mjs)" = d7c9d9e2f0d3293e40e0bf2e19212b0bb0e1b552
+          node formal/verify-owner-trace-v1.mjs | tee "$RUNNER_TEMP/result"
+          grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937 mutants=3' "$RUNNER_TEMP/result"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
