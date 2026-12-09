@@ -1,0 +1,30 @@
+name: Public bounded owner park model
+on:
+  push:
+    branches: [ci/public-conformance1713-bounded-park-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 235bbc8562488fe2833de4268f9332ed2d1ed7b9
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 235bbc8562488fe2833de4268f9332ed2d1ed7b9
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 6b41604501f500c6a73bbd0246064c722a53a798
+      - name: Execute exact model
+        working-directory: source
+        run: |
+          set -euo pipefail
+          timeout 60 node formal/verify-bounded-owner-park.mjs | tee "$RUNNER_TEMP/model"
+          grep -Fx 'ATTO_BOUNDED_PARK_PASS profiles=15 mutants=3' "$RUNNER_TEMP/model"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
