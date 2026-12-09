@@ -18,8 +18,8 @@ jobs:
           "$RUNNER_TEMP/probe"
       - name: Anonymous exact public source
         env:
-          SOURCE_HEAD: 53f6485638a316268f9f2cb2ae95c6ea15b0a9ad
-          SOURCE_TREE: c7783682684ae3795fe91f40ce5d5cd510ff2fb7
+          SOURCE_HEAD: 3f418d87624fe6c8933f43fe3111eec66bbc0442
+          SOURCE_TREE: f74e8d3a845170c84442de74e6e1815cbbe574f5
           GIT_TERMINAL_PROMPT: '0'
           GIT_CONFIG_NOSYSTEM: '1'
         run: |
@@ -34,7 +34,8 @@ jobs:
           test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
           test -z "$(git status --porcelain)"
           test "$(git hash-object src/main/cpp/oreslang/types/InvertedPhysicalOwnerV1.hpp)" = b442ce200aa0a408cf15934c86b7ec50c969478a
-          test "$(git hash-object tests/inverted_physical_owner_v1_test.cpp)" = ed92f7c0c4c016126493cb723e7e52a14c118f71
+          test "$(git hash-object tests/inverted_physical_owner_v1_test.cpp)" = 406d95fe17186fbdec773ce693ee338c40e64d4d
+          test "$(git hash-object tests/inverted_owner_scalar_llvm_v1_test.cpp)" = f08ccd63b9d8b8d1a09084a72cb9c1656800ca4f
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute native owner concurrency and LLVM leaf tests
         run: |
