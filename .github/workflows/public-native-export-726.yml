@@ -14,9 +14,9 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git de15f7a45b0cbe5c9eb1b1a37bfa3571ca6d9238
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git f77d987f9432eb071d936cb1b21df97f5e0558f6
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "de15f7a45b0cbe5c9eb1b1a37bfa3571ca6d9238"
+          test "$(git rev-parse HEAD)" = "f77d987f9432eb071d936cb1b21df97f5e0558f6"
           git rev-parse HEAD HEAD^{tree}
       - name: Compile and execute native export regressions
         shell: bash
