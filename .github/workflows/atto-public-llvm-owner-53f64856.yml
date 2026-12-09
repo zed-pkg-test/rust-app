@@ -1,0 +1,54 @@
+name: Public Atto LLVM native owner close exact revision
+on:
+  push:
+    branches: ['ci/atto-public-llvm-owner-53f64856-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Source-free native runner capacity
+        run: |
+          set -euo pipefail
+          g++ --version
+          clang++ --version
+          printf 'int main(){return 0;}\n' > "$RUNNER_TEMP/probe.cpp"
+          g++ "$RUNNER_TEMP/probe.cpp" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+      - name: Anonymous exact public source
+        env:
+          SOURCE_HEAD: 53f6485638a316268f9f2cb2ae95c6ea15b0a9ad
+          SOURCE_TREE: c7783682684ae3795fe91f40ce5d5cd510ff2fb7
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home"
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object src/main/cpp/oreslang/types/InvertedPhysicalOwnerV1.hpp)" = b442ce200aa0a408cf15934c86b7ec50c969478a
+          test "$(git hash-object tests/inverted_physical_owner_v1_test.cpp)" = ed92f7c0c4c016126493cb723e7e52a14c118f71
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute native owner concurrency and LLVM leaf tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          for cxx in g++ clang++; do
+            for opt in -O0 -O2; do
+              "$cxx" -std=c++17 "$opt" -g -Wall -Wextra -Wpedantic -Werror -UNDEBUG -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/main/cpp tests/inverted_physical_owner_v1_test.cpp -o "$RUNNER_TEMP/owner"
+              timeout 60 "$RUNNER_TEMP/owner"
+              echo "OWNER_CLOSE_PASS $cxx $opt"
+              clang -Wno-override-module "$opt" -c tests/inverted_owner_scalar_llvm_v1.ll -o "$RUNNER_TEMP/leaves.o"
+              "$cxx" -std=c++17 "$opt" -g -Wall -Wextra -Wpedantic -Werror -UNDEBUG -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/main/cpp tests/inverted_owner_scalar_llvm_v1_test.cpp "$RUNNER_TEMP/leaves.o" -o "$RUNNER_TEMP/leaf"
+              timeout 60 "$RUNNER_TEMP/leaf"
+              echo "OWNER_LLVM_LEAF_PASS $cxx $opt"
+            done
+          done
+          git diff --exit-code
