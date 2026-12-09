@@ -78,7 +78,9 @@ jobs:
           timeout 90s "$RUNNER_TEMP/ledger-tests" --nocapture | tee "$RUNNER_TEMP/threads"
           grep -F '4 passed; 0 failed' "$RUNNER_TEMP/threads"
           export CARGO_TARGET_DIR="$RUNNER_TEMP/loom-target"
-          timeout 600s cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml -- --nocapture | tee "$RUNNER_TEMP/loom"
+          rustup toolchain install 1.95.0 --profile minimal
+          rustc +1.95.0 --version
+          timeout 600s cargo +1.95.0 test --locked --manifest-path verification/loom-ledger/Cargo.toml -- --nocapture | tee "$RUNNER_TEMP/loom"
           for name in cancellation_drop_does_not_implicitly_refund overlapping_reservations_refine_whole_ledger stale_reclaim_races_reused_slot_without_touching_successor disjoint_pools_and_foreign_receipts; do
             grep -E "test .*::${name} \\.\\.\\. ok" "$RUNNER_TEMP/loom"
           done
