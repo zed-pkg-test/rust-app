@@ -89,9 +89,23 @@ jobs:
           grep -Fx 'PASS actor-stack-nativeaot-terminal-quota: depth, aggregate bytes, oversized frame all terminal after catch; sibling survives; no native budget leak; NOT compiled .atto' "$RUNNER_TEMP/actor-memory-native.log"
           grep -Fx 'SCALAR_EDGE_STACK_SCRATCH_PASS histories=226 negative=5 measured_swaps=8192 managed_bytes=0' "$RUNNER_TEMP/actor-memory-native.log"
           sha256sum "$output/$BINARY"
-      - name: Exact SHA, regenerate reviewed actor IR and reject forbidden source
+      - name: Isolate generated actor checks in fresh exact checkout
         shell: pwsh
         working-directory: ${{ runner.temp }}/source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Write-Host 'Prior host build working-tree status:'
+          git status --porcelain
+          $fresh = Join-Path $env:RUNNER_TEMP 'generated-source'
+          git worktree add --detach $fresh $env:EXPECTED_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'fresh worktree failed' }
+          Set-Location $fresh
+          if ((git rev-parse HEAD) -ne $env:EXPECTED_HEAD) { throw 'head mismatch' }
+          if ((git rev-parse 'HEAD^{tree}') -ne $env:SOURCE_TREE) { throw 'tree mismatch' }
+          if ((git status --porcelain)) { throw 'fresh checkout not clean' }
+      - name: Exact SHA, regenerate reviewed actor IR and reject forbidden source
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/generated-source
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD) -ne $env:EXPECTED_HEAD) { throw 'source HEAD mismatch' }
@@ -132,7 +146,7 @@ jobs:
           Write-Host 'PASS ATTO_ACTOR_SOURCE_IR_GUARD_V1|positive=verified|critical_read_write=DENIED|no_generated_output=TRUE'
       - name: Run managed compiled .atto actor with GC metrics
         shell: pwsh
-        working-directory: ${{ runner.temp }}/source
+        working-directory: ${{ runner.temp }}/generated-source
         run: |
           $ErrorActionPreference = 'Stop'
           foreach ($nativeStorage in @('0', '1')) {
@@ -150,7 +164,7 @@ jobs:
           }
       - name: Publish and execute real NativeAOT compiled .atto actor
         shell: pwsh
-        working-directory: ${{ runner.temp }}/source
+        working-directory: ${{ runner.temp }}/generated-source
         env:
           ATTO_REQUIRE_NATIVE_AOT: '1'
         run: |
