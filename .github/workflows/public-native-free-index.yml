@@ -1,0 +1,76 @@
+name: Public native completion free index
+on:
+  push:
+    branches: [ci/public-native-free-index-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git caeb98b6d0aa72783a55e059a45cc5a5747ab617
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = caeb98b6d0aa72783a55e059a45cc5a5747ab617
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 48baea1ea83496908ab8e99253d3814368b4918a
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute both native suites under three configurations
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/main/cpp/oreslang/runtime/OwnerCompletionPump.hpp)" = 308ff8f12b269eaee44ad9d1ca755291f2ffea35
+          test "$(git hash-object tests/owner_completion_pump_test.cpp)" = 1e260777b32e6f7b150279e8a35d812a91ea6dc1
+          test "$(git hash-object tests/owner_completion_free_index_test.cpp)" = fe0d169b485d5c005446acc6e905fc642c86d8b2
+          for suite in pump free_index; do
+            if test "$suite" = pump; then marker='OWNER_PUMP_PASS 20000 completions; 256 cancel/complete races; stale/foreign/exception/drain checks'; else marker='OWNER_FREE_INDEX_PASS reservations=65536 boundary_cases=3'; fi
+            for opt in -O0 -O2; do
+              g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime "tests/owner_completion_${suite}_test.cpp" -o "$RUNNER_TEMP/pump"
+              timeout 90 "$RUNNER_TEMP/pump" | tee "$RUNNER_TEMP/result"
+              grep -Fx "$marker" "$RUNNER_TEMP/result"
+            done
+            clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime "tests/owner_completion_${suite}_test.cpp" -o "$RUNNER_TEMP/pump-san"
+            ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/pump-san" | tee "$RUNNER_TEMP/result"
+            grep -Fx "$marker" "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 13aabcc42e2c94a7fa48fe3b244efd3844bbdac3
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 13aabcc42e2c94a7fa48fe3b244efd3844bbdac3
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 7646b2efcc772d33d06a75e291f3f54e38d496d0
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute both native suites under three configurations
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object runtime/OwnerCompletionPump.hpp)" = 308ff8f12b269eaee44ad9d1ca755291f2ffea35
+          test "$(git hash-object verification/owner_completion_pump_test.cpp)" = 1e260777b32e6f7b150279e8a35d812a91ea6dc1
+          test "$(git hash-object verification/owner_completion_free_index_test.cpp)" = fe0d169b485d5c005446acc6e905fc642c86d8b2
+          for suite in pump free_index; do
+            if test "$suite" = pump; then marker='OWNER_PUMP_PASS 20000 completions; 256 cancel/complete races; stale/foreign/exception/drain checks'; else marker='OWNER_FREE_INDEX_PASS reservations=65536 boundary_cases=3'; fi
+            for opt in -O0 -O2; do
+              g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "verification/owner_completion_${suite}_test.cpp" -o "$RUNNER_TEMP/pump"
+              timeout 90 "$RUNNER_TEMP/pump" | tee "$RUNNER_TEMP/result"
+              grep -Fx "$marker" "$RUNNER_TEMP/result"
+            done
+            clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "verification/owner_completion_${suite}_test.cpp" -o "$RUNNER_TEMP/pump-san"
+            ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/pump-san" | tee "$RUNNER_TEMP/result"
+            grep -Fx "$marker" "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
