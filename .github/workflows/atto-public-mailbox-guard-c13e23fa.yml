@@ -1,0 +1,48 @@
+name: Public Atto Rust mailbox guard exact revision
+on:
+  push:
+    branches: ['ci/atto-public-mailbox-guard-c13e23fa-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Source-free runner and compiler capacity
+        run: |
+          set -euo pipefail
+          rustc --version
+          printf 'fn main(){assert_eq!(2+2,4);}\n' > "$RUNNER_TEMP/probe.rs"
+          rustc "$RUNNER_TEMP/probe.rs" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+      - name: Anonymous public source exact revision
+        env:
+          SOURCE_HEAD: c13e23fa6c09ec1961f46650b9ad3d408a06e25f
+          SOURCE_TREE: fbc0517bb1d891857248ef3a15b49a72a8b0cbae
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home"
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git "$SOURCE_HEAD"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object experiments/mailbox-writer-guard-v1.rs)" = fbd2d38f79f6e6ae8dfe4acf826f0800a88326d8
+          test "$(git hash-object experiments/lexical-child-debt-v1.rs)" = 39ae00b520c42015a6ce853907e477576b85cb5e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute actual Rust host reference and compile-fail controls
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" experiments/mailbox-writer-guard-v1.rs -o "$RUNNER_TEMP/guard-$opt"
+            timeout 30 "$RUNNER_TEMP/guard-$opt" --nocapture
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" experiments/lexical-child-debt-v1.rs -o "$RUNNER_TEMP/lexical-$opt"
+            timeout 30 "$RUNNER_TEMP/lexical-$opt" --nocapture
+          done
+          bash experiments/mailbox-writer-guard-compile-fail-v1.sh
