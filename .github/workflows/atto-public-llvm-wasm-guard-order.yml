@@ -1,0 +1,86 @@
+name: Public Atto LLVM and Wasm guard-order exact qualification
+on:
+  push:
+    branches: ['ci/atto-public-llvm-wasm-guard-order-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      LLVM_HEAD: dcffc90cf3f129f82d8777d3cb95626e47579ddd
+      LLVM_TREE: 39e9f814462315102b859ebdab8328beab93a66b
+      WASM_HEAD: 197fc95fa8d4013433421492af8969b69d0007ec
+      WASM_TREE: 5ad1fcc50f90ee401fed2b34030a01de44290b90
+    steps:
+      - name: Source-free capacity
+        run: |
+          set -euo pipefail
+          c++ --version
+          node --version
+          printf 'int main(){return 0;}\n' > "$RUNNER_TEMP/probe.cpp"
+          c++ "$RUNNER_TEMP/probe.cpp" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+      - name: Anonymous exact public sources
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$HOME"
+          fetch_exact() {
+            local repo="$1" head="$2" tree="$3" dest="$4"
+            git init "$dest"
+            git -C "$dest" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags "https://github.com/atto-lang/$repo.git" "$head"
+            git -C "$dest" checkout --detach FETCH_HEAD
+            test "$(git -C "$dest" rev-parse HEAD)" = "$head"
+            test "$(git -C "$dest" rev-parse HEAD^{tree})" = "$tree"
+            test -z "$(git -C "$dest" status --porcelain)"
+            git -C "$dest" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-source.llvm "$LLVM_HEAD" "$LLVM_TREE" "$RUNNER_TEMP/llvm"
+          fetch_exact atto-source.wasm "$WASM_HEAD" "$WASM_TREE" "$RUNNER_TEMP/wasm"
+          for src in llvm wasm; do
+            test "$(git -C "$RUNNER_TEMP/$src" hash-object --no-filters contracts/queue-delivery-v1/lease-guards.atto)" = 8d63e4b1ae89b06794a78b554007e4f198fece9c
+          done
+          cmp "$RUNNER_TEMP/llvm/contracts/queue-delivery-v1/lease-guards.atto" "$RUNNER_TEMP/wasm/contracts/queue-delivery-v1/lease-guards.atto"
+      - name: Build actual LLVM compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 llvm-19-dev lld-19 cmake ninja-build
+          cmake -G Ninja -S "$RUNNER_TEMP/llvm" -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          sha256sum "$RUNNER_TEMP/build/oreslang-llvmc"
+      - name: Native conditional-return and shared lease guests
+        working-directory: ${{ runner.temp }}/llvm
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/build/oreslang-llvmc"
+          bash tests/conditional_return_native.sh "$compiler" clang-19 | tee "$RUNNER_TEMP/conditional.txt"
+          grep -Fx 'LLVM_CONDITIONAL_RETURN_NATIVE_PASS native=64 negatives=17' "$RUNNER_TEMP/conditional.txt"
+          node contracts/queue-delivery-v1/generate.mjs "$RUNNER_TEMP/queue-guests"
+          test "$(find "$RUNNER_TEMP/queue-guests" -name '*.atto' | wc -l)" = 6
+          for input in "$RUNNER_TEMP/queue-guests/"*.atto; do
+            expected=1
+            [[ "$(basename "$input")" != baseline.atto ]] || expected=42
+            "$compiler" "$input" > "$RUNNER_TEMP/queue.ll"
+            test -s "$RUNNER_TEMP/queue.ll"
+            for opt in O0 O2; do
+              clang-19 "-$opt" -Werror -Wno-override-module -x ir "$RUNNER_TEMP/queue.ll" -o "$RUNNER_TEMP/queue"
+              code=0
+              timeout 10 "$RUNNER_TEMP/queue" || code=$?
+              test "$code" -eq "$expected"
+            done
+          done
+          echo 'QUEUE_DELIVERY_SCALAR_PASS cases=27 mutants=5 opt=O0,O2'
+          git diff --exit-code
+      - name: Wasm shared lease guest using candidate compiler
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          export ORESLANG_LLVM_COMPILER="$RUNNER_TEMP/build/oreslang-llvmc"
+          export ORESLANG_LLVM_COMPILER_SHA256="$(sha256sum "$ORESLANG_LLVM_COMPILER" | cut -d' ' -f1)"
+          export PATH="/usr/lib/llvm-19/bin:$PATH"
+          node --test tests/queue-delivery-v1.test.mjs | tee "$RUNNER_TEMP/delivery.tap"
+          grep -F 'QUEUE_DELIVERY_SCALAR_PASS cases=27 mutants=5' "$RUNNER_TEMP/delivery.tap"
+          grep -Fx '# pass 1' "$RUNNER_TEMP/delivery.tap"
+          git diff --exit-code
