@@ -1,0 +1,65 @@
+name: Public Atto Java and Rust mailbox reference parity
+on:
+  push:
+    branches: [ci/public-mailbox-java3409-rust1656-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public Rust source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git ecf3b106197c7d72c7ac5649fbeac57ee5db414a
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = ecf3b106197c7d72c7ac5649fbeac57ee5db414a
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 82d72103c2ec6972630c0814d36aada626ed00a7
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute Rust reference and compile-fail controls
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object experiments/mailbox-writer-guard-v1.rs)" = 852e1c7d7812a25e99ddc25085d2deed699fadc8
+          test "$(git hash-object experiments/mailbox-writer-guard-compile-fail-v1.sh)" = 09c30c1f8cb94ce66451c7a61966d699d42b520c
+          test "$(git hash-object experiments/lexical-child-debt-v1.rs)" = 39ae00b520c42015a6ce853907e477576b85cb5e
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" experiments/mailbox-writer-guard-v1.rs -o "$RUNNER_TEMP/guard-$opt"
+            timeout 60 "$RUNNER_TEMP/guard-$opt" --nocapture
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" experiments/lexical-child-debt-v1.rs -o "$RUNNER_TEMP/lexical-$opt"
+            timeout 60 "$RUNNER_TEMP/lexical-$opt" --nocapture
+          done
+          timeout 60 bash experiments/mailbox-writer-guard-compile-fail-v1.sh
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  java-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch exact public Java proof source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 52a31e89f051e9d3652b81c477f7a4cb1c874f2e
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 52a31e89f051e9d3652b81c477f7a4cb1c874f2e
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 95317e6ec20acb2df1fc54553420db0c4cc55981
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute Java mailbox bounded reference
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/MailboxFifoSettlementReference.mjs)" = bcc89c92843d1017a6d4e527bcd64f5192919d06
+          test "$(git hash-object experiments/mailbox-spsc-v1/MailboxMpscCancelV1.java)" = 5711e849a2d3dc45d08b9bc069a73b370f6cfd72
+          node --version
+          timeout 60s node formal/MailboxFifoSettlementReference.mjs | tee "$RUNNER_TEMP/model.log"
+          grep -Fx 'ATTO_MAILBOX_FIFO_REFERENCE_PASS mutants=4' "$RUNNER_TEMP/model.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
