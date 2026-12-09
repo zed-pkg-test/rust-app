@@ -14,9 +14,9 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 9d05d849378ce092c7a714fc687860311eead8f9
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 26a5d57e957facaae3eb8e79919ae1015121ee6f
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "9d05d849378ce092c7a714fc687860311eead8f9"
+          test "$(git rev-parse HEAD)" = "26a5d57e957facaae3eb8e79919ae1015121ee6f"
           test "$(git hash-object formal/scoped-shallow-copy-transition-v1.mjs)" = "72ff3bad720eca0636a0b1ce97cdeb2eb3a50b7a"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Replay exact checked-in finite witness model
@@ -66,7 +66,7 @@ jobs:
           cd "$RUNNER_TEMP/source"
           test "$(git hash-object formal/scoped-shallow-copy-edge-congruence-v1.mjs)" = 048e230da9b700d0181e459ccd6e44e9904e5f4f
           node formal/scoped-shallow-copy-edge-congruence-v1.mjs
-          test "$(git hash-object src/check.rs)" = 415cc2e5127b63e2ee45041727d1237ea9da23f1
+          test "$(git hash-object src/check.rs)" = 09908fadd933323cd8792d9a8590bd344adff736
           test "$(git hash-object src/scoped_copy_inventory.rs)" = 682b02e4f721c22205bc2ae0aa2e699a4e97c0d8
           cargo test --locked --lib compiler_copy_descriptor_tests
           cargo test --locked --test copy_doublebang
