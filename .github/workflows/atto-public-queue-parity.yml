@@ -1,0 +1,107 @@
+name: Public Atto queue scalar guard parity
+on:
+  push:
+    branches: ['ci/atto-public-queue-parity-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: rs
+            head: d8f595dc03bcdbd8aa830c5535eae2dcd24dad47
+            tree: 9c1b1de849afa37c813a8bbdaab91087b3b5fb50
+            blob: 3618b3090f30a25c727d47538b811ed82bd87175
+          - backend: cranelift
+            head: 4299274b5b5c18c091a20185725c771872ecedff
+            tree: 3a86d4d99802de1ac9b6c20f36875c14c80e906e
+            blob: 3618b3090f30a25c727d47538b811ed82bd87175
+          - backend: forge
+            head: 90402306f92c6c7e2fd28934d7a5e46ac38263d4
+            tree: 7e27f248815be03f5c444151d61c4ff3345c87a8
+            blob: 2d2790c735c493afd2b03121d4dc706101fad500
+    env:
+      BACKEND: ${{ matrix.backend }}
+      EXPECTED: ${{ matrix.head }}
+      SOURCE_TREE: ${{ matrix.tree }}
+      FIXTURE: ${{ matrix.blob }}
+    steps:
+      - name: Source-free toolchain capacity
+        run: |
+          set -euo pipefail
+          rustc --version
+          node --version
+          c++ --version
+          printf 'fn main(){assert_eq!(2+2,4);}\n' > "$RUNNER_TEMP/probe.rs"
+          rustc "$RUNNER_TEMP/probe.rs" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+      - name: Anonymous exact public source
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags "https://github.com/atto-lang/atto-source.$BACKEND.git" "$EXPECTED"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object --no-filters contracts/queue-delivery-v1/lease-guards.atto)" = "$FIXTURE"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned Rust guest
+        if: matrix.backend == 'rs'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --bin attoc
+          node tests/queue-delivery-v1.mjs "$PWD/target/release/attoc"
+      - name: Execute source-owned Cranelift guest
+        if: matrix.backend == 'cranelift'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin orescranelift
+          python3 contracts/queue-delivery-v1/run.py "$PWD/target/debug/orescranelift"
+      - name: Execute source-owned Forge guest and new main scheduler tests
+        if: matrix.backend == 'forge'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oresforge -j2
+          compiler="$RUNNER_TEMP/build/oresforge"
+          sha256sum "$compiler"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cat > "$tmp/driver.cpp" <<'CPP'
+          #include <cstdint>
+          #include <iostream>
+          extern "C" std::int64_t oresforge_entry();
+          int main(){std::cout << oresforge_entry() << '\n';}
+          CPP
+          run_guest() {
+            "$compiler" emit-call-asm x86_64 "$1" > "$tmp/guest.s"
+            test -s "$tmp/guest.s"
+            c++ -Wall -Wextra -Werror -x assembler "$tmp/guest.s" -x c++ "$tmp/driver.cpp" -o "$tmp/guest"
+            timeout 10 "$tmp/guest" > "$tmp/observed"
+            printf '%s\n' "$2" > "$tmp/expected"
+            cmp "$tmp/expected" "$tmp/observed"
+          }
+          node contracts/queue-delivery-v1/generate.mjs "$tmp/inputs"
+          run_guest "$tmp/inputs/baseline.atto" 42
+          test "$(find "$tmp/inputs" -name 'mutant-*.atto' | wc -l)" = 5
+          for input in "$tmp/inputs/"mutant-*.atto; do
+            run_guest "$input" 1
+          done
+          echo 'QUEUE_DELIVERY_SCALAR_PASS cases=27 mutants=5'
+          for t in single_space_gate carrier_probe_policy owner_completion_inbox; do
+            g++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "verification/${t}_test.cpp" -o "$tmp/$t-gcc"
+            timeout 45 "$tmp/$t-gcc"
+            clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "verification/${t}_test.cpp" -o "$tmp/$t-clang"
+            timeout 45 "$tmp/$t-clang"
+          done
+          git diff --exit-code
