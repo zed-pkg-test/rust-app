@@ -112,9 +112,31 @@ jobs:
           # Preserve exact borrowed-owner evidence where main's diagnostic text changed.
           s=s.replace("mode-specific shallow class copy witness not in L3 wire profile","mode-specific shallow class copy witness not in L3 wire profile")
           save("src/check.rs",s)
+          # Resolve actual compiler diagnostics using public accessors and explicitly
+          # nonexclusive synthesized formals. Do not make storage fields public.
+          p=Path("src/check.rs")
+          s=p.read_text()
+          s=edit(s,"if mode == CopyMode::Deep {","if mode == crate::copy_graph_v1::CopyMode::Deep {")
+          p.write_text(s)
+          p=Path("src/collection_layout_storage.rs")
+          s=p.read_text()
+          s=edit(s,"source.plan.layout, source.plan.fields.len()","source.plan.layout(), source.plan.fields().len()")
+          s=edit(s,"self.storage.plan.layout != fresh.plan.layout","self.storage.plan.layout() != fresh.plan.layout()")
+          s=edit(s,"self.storage.plan.fields != fresh.plan.fields","self.storage.plan.fields() != fresh.plan.fields()")
+          p.write_text(s)
+          for path,expected in [("src/check/inline_factory.rs",1),("src/check/task_desugar.rs",3),("src/bounded_set_guest.rs",1)]:
+              p=Path(path)
+              s=p.read_text()
+              # Exact generated literal sites reported by rustc; no mutable authority.
+              assert s.count("Param {")==expected,(path,s.count("Param {"))
+              s=s.replace("Param {","Param { exclusive: false,")
+              if path=="src/bounded_set_guest.rs":
+                  assert s.count("Method {")==5
+                  s=s.replace("Method {","Method { mutable_receiver: false,")
+              p.write_text(s)
           print("RUST_EIGHT_PATHS_STAGED_FOR_QUALIFICATION")
           PY
-          git add src/check.rs src/check/direct_lambda.rs src/lib.rs src/parser.rs src/struct_value_guest.rs tests/borrow_export_l3.rs tests/copy_doublebang.rs tests/copy_doublebang_guest.mjs tests/borrow_export_l3_donor_integration.rs tests/copy_doublebang_donor_integration.rs
+          git add src/collection_layout_storage.rs src/check/inline_factory.rs src/check/task_desugar.rs src/bounded_set_guest.rs src/check.rs src/check/direct_lambda.rs src/lib.rs src/parser.rs src/struct_value_guest.rs tests/borrow_export_l3.rs tests/copy_doublebang.rs tests/copy_doublebang_guest.mjs tests/borrow_export_l3_donor_integration.rs tests/copy_doublebang_donor_integration.rs
           test -z "$(git ls-files -u)"
           test "$(git hash-object src/copy_graph_v1.rs)" = c167fe483abed0d38d5c8a25777e529d705ba48c
           echo "CANDIDATE_TREE $(git write-tree)"
