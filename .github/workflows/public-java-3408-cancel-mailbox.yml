@@ -1,0 +1,80 @@
+name: Java 3408 exact cancellation and mailbox stack
+on:
+  push:
+    branches: [ci/public-java-3408-cancel-mailbox-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+  SOURCE_HEAD: 36c626ea64881b270fdf11f6b3b28e5dc7c06706
+  SOURCE_TREE: 9fa081ab7ae7d7cc61da8bae1fa7c24ec1ceb951
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source without credentials
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Run actual cancellation link and publication litmus suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          jdk="${JAVA_HOME_21_X64:?JDK 21 required}"
+          "$jdk/bin/java" -version
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/TaskCancellation.java)" = 2a068a4ae9aaccb7f33ba1434c29a194e39c49ff
+          test "$(git hash-object verification/TaskCancellationLinkReceiptTest.java)" = c9e297c4a7dde87f73ab42174ab9c7882aad79ce
+          "$jdk/bin/javac" -Xlint:all,-removal -Werror -d "$RUNNER_TEMP/link-classes" src/main/java/dev/oreslang/runtime/TaskCancellation{,Batch,Dispatch}.java verification/TaskCancellationLinkReceiptTest.java tests/native/TaskCancellation{Batch,Dispatch,Runtime}Litmus.java
+          timeout 120s "$jdk/bin/java" -cp "$RUNNER_TEMP/link-classes" dev.oreslang.runtime.TaskCancellationLinkReceiptTest | tee "$RUNNER_TEMP/link.txt"
+          grep -E '^JAVA_LINK_RECEIPT_PASS closed=10000 immediate=1000 races=1536 delivered=[0-9]+ barrier=1$' "$RUNNER_TEMP/link.txt"
+          for kind in Batch Dispatch Runtime; do
+            timeout 120s "$jdk/bin/java" -cp "$RUNNER_TEMP/link-classes" "dev.oreslang.runtime.TaskCancellation${kind}Litmus" | tee "$RUNNER_TEMP/litmus-$kind"
+            grep -E "^TASK_CANCELLATION_${kind^^}_LITMUS_PASS " "$RUNNER_TEMP/litmus-$kind"
+          done
+      - name: Execute mailbox reference default and interpreted JVM
+        working-directory: source
+        run: |
+          set -euo pipefail
+          jdk="${JAVA_HOME_21_X64:?JDK 21 required}"
+          test "$(git hash-object experiments/mailbox-spsc-v1/MailboxMpscCancelV1.java)" = 5711e849a2d3dc45d08b9bc069a73b370f6cfd72
+          "$jdk/bin/javac" -Xlint:all -Werror -d "$RUNNER_TEMP/mailbox" experiments/mailbox-spsc-v1/MailboxMpscCancelV1.java
+          timeout 120s "$jdk/bin/java" -cp "$RUNNER_TEMP/mailbox" MailboxMpscCancelV1
+          timeout 120s "$jdk/bin/java" -Xint -cp "$RUNNER_TEMP/mailbox" MailboxMpscCancelV1
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source without credentials
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - name: Compile compiler and run manifest and quotient tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/test/java/dev/oreslang/tool/ToolManifestV1Test.java)" = fbb4a8cca7c66b5d70df29000463412542632ebf
+          mvn -B -ntp -Dtest=ToolManifestV1Test,CheckedQuotientProfileForwardPortTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test
+          test -f target/surefire-reports/TEST-dev.oreslang.tool.ToolManifestV1Test.xml
+          test -f target/surefire-reports/TEST-dev.oreslang.CheckedQuotientProfileForwardPortTest.xml
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
