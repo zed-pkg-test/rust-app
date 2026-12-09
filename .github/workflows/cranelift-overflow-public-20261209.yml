@@ -12,7 +12,7 @@ jobs:
         shell: bash
         env:
           GIT_TERMINAL_PROMPT: '0'
-          EXPECTED: 'cf4fb486136cb9a0912810d59ab69224367bde4e'
+          EXPECTED: '801ff9946b5eb9c1a656544f96c0816ff9853bf7'
         run: |
           set -euo pipefail
           git init "$RUNNER_TEMP/cranelift"
@@ -91,7 +91,7 @@ jobs:
           test ! -s invalid.stdout
           grep -Fx 'orescranelift: E_LINK_MAIN_ARITY' invalid.stderr
           cd "$RUNNER_TEMP/cranelift"
-          test "$(git rev-parse HEAD)" = 'cf4fb486136cb9a0912810d59ab69224367bde4e'
+          test "$(git rev-parse HEAD)" = '801ff9946b5eb9c1a656544f96c0816ff9853bf7'
           git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
           echo 'LINKED_OVERFLOW_NATIVE_PASS calls=39546 invalid_profiles=8'
       - name: Execute formal proof
