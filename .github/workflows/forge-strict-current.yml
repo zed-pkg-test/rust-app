@@ -1,0 +1,171 @@
+name: Exact public Forge strict compiler and nested guests
+on:
+  push:
+    branches: [ci/public-forge-strict-current-20261208]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - head: cfea2ffc8c969f8784a9e2afb23cf030abffc188
+            tree: a949b1ef0548990cabf2767823fb672531238e69
+            lane: optimized
+          - head: cfea2ffc8c969f8784a9e2afb23cf030abffc188
+            tree: a949b1ef0548990cabf2767823fb672531238e69
+            lane: sanitized
+          - head: d99d7ff9082631bf40a5b85ded0c604923b876e4
+            tree: bd00ba16b4548b9aab1382e05992f6d7c7ffb423
+            lane: optimized
+          - head: d99d7ff9082631bf40a5b85ded0c604923b876e4
+            tree: bd00ba16b4548b9aab1382e05992f6d7c7ffb423
+            lane: sanitized
+    steps:
+      - name: Verify exact public source
+        env:
+          HEAD: ${{ matrix.head }}
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/forge"
+          git -C "$RUNNER_TEMP/forge" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git "$HEAD"
+          cd "$RUNNER_TEMP/forge"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git hash-object compiler/call_native.cpp)" = 171981ee3735392269b3d22bff90f93611f30c42
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Strict Clang native owner and frame tests
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          flags="-O2 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror"
+          if [[ "$LANE" == sanitized ]]; then flags="-O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"; fi
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_FLAGS="$flags"
+          cmake --build "$RUNNER_TEMP/build" --target oresforge_actor_incarnation_owner_v1 oresforge_actor_incarnation_memory_v1 oresforge_supervisor_data_fence_parity_v1 oresforge_mailbox_incarnation_reuse_v1 oresforge_monotonic_domain_v1 oresforge_actor_arena_domain_reuse_v1 oresforge_actor_owner_lifetime_v1 --parallel 2
+          ASAN_OPTIONS=detect_leaks=1 ctest --test-dir "$RUNNER_TEMP/build" --no-tests=error --output-on-failure -R '^(oresforge_actor_incarnation_(owner|memory)_v1_host|oresforge_supervisor_data_fence_parity_v1_host|oresforge_mailbox_incarnation_reuse_v1_host|oresforge_monotonic_domain_v1_host|oresforge_actor_arena_domain_reuse_v1_host|oresforge_actor_owner_lifetime_v1_host)$'
+      - name: Build actual nested scalar guest compiler
+        if: matrix.lane == 'optimized'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          cmake -S . -B "$RUNNER_TEMP/scalar" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build "$RUNNER_TEMP/scalar" --target forge_scalar scalar_parser_test scalar_emit_test --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/scalar" --output-on-failure -R '^(scalar_parser_test|scalar_emit_test)$' --no-tests=error
+          bash tests/native_nested_leading_scalar.sh "$RUNNER_TEMP/scalar/forge_scalar" | tee "$RUNNER_TEMP/receipt"
+          grep -Fx 'FORGE_NESTED_SCALAR_PASS values=40 traps=20 rejects=4' "$RUNNER_TEMP/receipt"
+          git diff --exit-code HEAD
+  incremental:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ${{ github.workspace }}/forge
+    steps:
+      - name: Verify exact public Forge source
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init forge
+          git -C forge -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git d99d7ff9082631bf40a5b85ded0c604923b876e4
+          git -C forge checkout --detach FETCH_HEAD
+          test "$(git -C forge rev-parse HEAD)" = d99d7ff9082631bf40a5b85ded0c604923b876e4
+          test "$(git -C forge rev-parse 'HEAD^{tree}')" = bd00ba16b4548b9aab1382e05992f6d7c7ffb423
+          git -C forge log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git -C forge hash-object .github/workflows/incremental-session-candidate.yml)" = 3ff15fa9ead632ef728280378832b65523bcb24e
+      - name: Execute real compiler candidate
+        run: |
+          set -eu
+          c++ -std=c++20 -I. -Iinclude compiler/frontend.cpp compiler/ir.cpp codegen/native.cpp tests/incremental_session.cpp -o /tmp/atto-forge-session
+          /tmp/atto-forge-session /tmp/atto-forge-cold.s /tmp/atto-forge-edit.s
+          printf '%s\n' '#include <stdint.h>' 'extern int64_t oresforge_entry(int64_t);' 'int main(void){return (int)oresforge_entry(41);}' > /tmp/atto-forge-host.c
+          for name in cold edit; do
+            cc /tmp/atto-forge-host.c /tmp/atto-forge-$name.s -o /tmp/atto-forge-$name
+            rc=0; /tmp/atto-forge-$name || rc=$?
+            if [ "$name" = cold ]; then test "$rc" = 42; else test "$rc" = 43; fi
+          done
+          echo INCREMENTAL_FORGE_NATIVE_42_43
+          c++ -std=c++20 -I. -Iinclude compiler/frontend.cpp compiler/ir.cpp codegen/native.cpp compiler/cache_envelope.cpp tests/compiler_cache_envelope.cpp -lcrypto -o /tmp/atto-forge-envelope
+          /tmp/atto-forge-envelope
+          c++ -std=c++20 -I. -Iinclude compiler/frontend.cpp compiler/ir.cpp codegen/native.cpp compiler/cache_envelope.cpp tests/persistent_assembly.cpp -lcrypto -o /tmp/atto-forge-persistent
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          compiler="$(sha256sum /tmp/atto-forge-persistent | cut -d' ' -f1)"
+          for lane in cold warm edit; do
+            /tmp/atto-forge-persistent "$work" "$lane" "$compiler" "$work/$lane.s"
+            cc /tmp/atto-forge-host.c "$work/$lane.s" -o "$work/$lane"
+            rc=0; "$work/$lane" || rc=$?
+            if [ "$lane" = edit ]; then test "$rc" = 43; else test "$rc" = 42; fi
+            echo "PERSISTENT_FORGE_NATIVE|$lane|$rc"
+          done
+          cmp "$work/cold.s" "$work/warm.s"
+          c++ -std=c++20 -I. -Iinclude compiler/frontend.cpp compiler/ir.cpp codegen/native.cpp compiler/cache_envelope.cpp compiler/call_native.cpp compiler/persistent_assembly.cpp tests/persistent_assembly_api.cpp -lcrypto -o /tmp/atto-forge-api
+          mkdir -m 700 "$work/api"
+          compiler="$(sha256sum /tmp/atto-forge-api | cut -d' ' -f1)"
+          for lane in cold warm edit; do
+            /tmp/atto-forge-api "$work/api" "$lane" "$compiler" "$work/api-$lane.s"
+            cc /tmp/atto-forge-host.c "$work/api-$lane.s" -o "$work/api-$lane"
+            rc=0; "$work/api-$lane" || rc=$?
+            if [ "$lane" = edit ]; then test "$rc" = 43; else test "$rc" = 42; fi
+            echo "FORGE_API_NATIVE|$lane|$rc"
+          done
+          cmp "$work/api-cold.s" "$work/api-warm.s"
+          for exe in /tmp/atto-forge-cold /tmp/atto-forge-edit "$work/cold" "$work/warm" "$work/edit" "$work/api-cold" "$work/api-warm" "$work/api-edit"; do
+            readelf -W -l "$exe" | awk '$1 == "GNU_STACK" { seen++; if ($7 != "RW") bad=1 } END { exit !(seen==1 && !bad) }'
+          done
+          echo 'FORGE_NATIVE_NONEXEC_STACK=8_VERIFIED'
+          c++ -std=c++20 -I. -Iinclude compiler/frontend.cpp compiler/ir.cpp codegen/native.cpp compiler/cache_envelope.cpp compiler/call_native.cpp compiler/persistent_assembly.cpp tests/persistent_namespace_provider.cpp -lcrypto -o "$work/provider"
+          mkdir -m 700 "$work/provider-cache"
+          compiler="$(sha256sum "$work/provider" | cut -d' ' -f1)"
+          printf '%s\n' '#include <stdint.h>' 'extern int64_t oresforge_entry(int64_t,int64_t);' 'int main(void){return (int)oresforge_entry(5,8);}' > "$work/provider.c"
+          for lane in cold warm edit; do
+            "$work/provider" "$work/provider-cache" "$lane" "$compiler" "$work/provider-$lane.s"
+            cc "$work/provider.c" "$work/provider-$lane.s" -o "$work/provider-$lane"
+            rc=0; "$work/provider-$lane" || rc=$?
+            if [ "$lane" = edit ]; then test "$rc" = 43; else test "$rc" = 42; fi
+            echo "FORGE_PROVIDER_NATIVE|$lane|$rc"
+          done
+          cmp "$work/provider-cold.s" "$work/provider-warm.s"
+          c++ -std=c++20 -I. -Iinclude compiler/call_native.cpp tests/linked_object_session.cpp -o "$work/linked-session"
+          timeout 120 "$work/linked-session"
+          c++ -std=c++20 -I. -Iinclude compiler/frontend.cpp compiler/ir.cpp codegen/native.cpp compiler/cache_envelope.cpp compiler/call_native.cpp compiler/persistent_assembly.cpp tests/persistent_linked_objects.cpp -lcrypto -o "$work/persistent-linked"
+          timeout 120 "$work/persistent-linked"
+      - name: Exercise actual CMake linked object target
+        run: |
+          set -euo pipefail
+          build="$(mktemp -d)"
+          trap 'rm -rf "$build"' EXIT
+          cmake -S . -B "$build" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$build" --target forge_linked_object_session_test --parallel 2
+          ctest --test-dir "$build" --output-on-failure --no-tests=error -R '^forge_linked_object_session_native$'
+      - name: Replay exact linked AOT abstract models and SAT controls
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          check_model() {
+            local name="$1" blob="$2" expected="$3" actual
+            local path="verification/formal/$name.smt2"
+            test "$(git hash-object "$path")" = "$blob"
+            actual="$(timeout 30 z3 -smt2 "$path")"
+            test "$(printf '%s\n' "$actual" | paste -sd ' ' -)" = "$expected"
+            printf 'FORGE_FORMAL_MODEL_PASS|%s|%s|%s\n' "$name" "$blob" "$expected"
+          }
+          check_model linked-object-session d397aa23a096dac13046b311b2c8d961d5dcd81f 'unsat unsat unsat sat'
+          check_model linked-object-session-publication 29c5ce77d6cad11f882cf35418bb4c16873fb836 'unsat unsat unsat sat'
+          check_model linked-object-successful-link-publication 50e2d40990865b395383fab7945acc7ea59c9d50 'unsat unsat unsat unsat unsat sat sat'
+          check_model persistent-linked-object-generation b9cdf7c37f4dda278874560c25138841e9ee3375 'unsat unsat unsat unsat unsat unsat unsat sat sat'
+          check_model linked-object-checked-retention 61dc0e154f72fc768130e6f2de6ad7fc4dc498d5 'unsat unsat unsat unsat sat sat'
+          check_model semantic-runtime-assembly-reuse a1a9ac9db5b1e1c95a836fa320995d8a4987f267 'unsat unsat unsat unsat sat'
+          check_model incremental-scalar-ir-target 0c75dd7206736d6c741a2d898a5533a799cddafa 'unsat unsat unsat sat'
+          check_model incremental-reuse-composition 88bc8b6e12cb0113af6b91bbd306613319ccf95e 'unsat unsat unsat unsat sat sat sat'
+          echo 'FORGE_FORMAL_SUITE_PASS models=8 unsat=33 sat=13'
