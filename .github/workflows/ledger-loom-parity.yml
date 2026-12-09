@@ -1,0 +1,86 @@
+name: Exact public Rust Cranelift ledger Loom parity
+on:
+  push:
+    branches: [ci/public-ledger-loom-parity-20261209]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: rs
+            head: 38f9ed88c252e6b8479217e5825be153ef9d49f9
+            tree: 83e9552fa56f5a1412a9ce99fd17e6fa7059fc86
+            loom_blob: dd64fdc949d9213b72d2dcff91eed70b6dfbd29f
+          - backend: cranelift
+            head: 45455f7eeb5c4d1c321ca78b8dfe772ed4ccd4eb
+            tree: aa9c9552fd335fb993b1d4eeb823125eab726ebd
+            loom_blob: 39814ea12643db6e3a28d00c54ddc88052955d54
+    steps:
+      - name: Verify exact public source and deleted tooling
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD: ${{ matrix.head }}
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/backend"
+          git -C "$RUNNER_TEMP/backend" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD"
+          cd "$RUNNER_TEMP/backend"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git hash-object verification/receipt-host-product/replay.rs)" = d7b0c33451e79d1ee4b58c796d9b47148d489944
+          test ! -e verification/receipt-host-product/oracle.py
+          test ! -e verification/receipt-host-mutations/check.py
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Install pinned Rust
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.88.0 --profile minimal
+          rustup default 1.88.0
+          rustc --version
+      - name: Execute migrated source workflow bodies and audit stale references
+        env:
+          EXPECTED_HEAD: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/backend"
+          rc=0
+          git grep -n -E 'receipt-host-product/oracle\.py|receipt-host-mutations/check\.py' -- .github scripts verification || rc=$?
+          test "$rc" = 1
+          for lane in receipt-host-product receipt-accounting-mutations; do
+            path=".github/workflows/$lane.yml"
+            test "$(git hash-object "$path")" = "$(git rev-parse "HEAD:$path")"
+            # The source workflows have one terminal run block; retain every command,
+            # substituting only the GitHub event expression with the pinned source head.
+            awk '/^        run: \|$/{if (++n != 1) exit 2; body=1; next} body {if (substr($0,1,10)!="          " && length($0)) exit 3; print substr($0,11)} END{if(n!=1) exit 4}' "$path" > "$RUNNER_TEMP/$lane.raw"
+            sed 's/\$\x7b\x7b github.event.pull_request.head.sha || github.sha \x7d\x7d/'"$EXPECTED_HEAD"'/g' "$RUNNER_TEMP/$lane.raw" > "$RUNNER_TEMP/$lane.sh"
+            bash "$RUNNER_TEMP/$lane.sh" | tee "$RUNNER_TEMP/$lane.log"
+          done
+          grep -Fx 'RECEIPT_HOST_PRODUCT_PASS traces=4096 transitions=147456 two_live_ledgers two_slots HOST_ONLY' "$RUNNER_TEMP/receipt-host-product.log"
+          grep -Fx 'RECEIPT_ACCOUNTING_MUTATIONS_PASS baselines=2 traces=8192 transitions=294912 witnesses=3 mutants=3 HOST_ONLY' "$RUNNER_TEMP/receipt-accounting-mutations.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Execute actual threaded ledger tests and locked Loom schedules
+        env:
+          LOOM_BLOB: ${{ matrix.loom_blob }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/backend"
+          test "$(git hash-object verification/loom-ledger/src/lib.rs)" = "$LOOM_BLOB"
+          test "$(git hash-object verification/loom-ledger/Cargo.lock)" = 2b4a4cc3548b5d85134dddfff19655f81b779622
+          rustc --edition=2021 -D warnings -O --test src/multi_pool_reservation_ledger_v1.rs -o "$RUNNER_TEMP/ledger-tests"
+          timeout 90s "$RUNNER_TEMP/ledger-tests" --nocapture | tee "$RUNNER_TEMP/threads"
+          grep -F '4 passed; 0 failed' "$RUNNER_TEMP/threads"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/loom-target"
+          timeout 600s cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml -- --nocapture | tee "$RUNNER_TEMP/loom"
+          for name in cancellation_drop_does_not_implicitly_refund overlapping_reservations_refine_whole_ledger stale_reclaim_races_reused_slot_without_touching_successor disjoint_pools_and_foreign_receipts; do
+            grep -E "test .*::${name} \\.\\.\\. ok" "$RUNNER_TEMP/loom"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
