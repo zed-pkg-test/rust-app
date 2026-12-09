@@ -20,8 +20,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
-      EXPECTED_HEAD: '4778ddc67da9aea1e345b9f57d4936dba64cda93'
-      SOURCE_TREE: 'baf6ce0ad34fdee422b3e5765ccd07bb0d8d53ec'
+      EXPECTED_HEAD: 'e5af91cc6361f357ce1c5ba0fda167c0c8e64b53'
+      SOURCE_TREE: 'b3b240d287570654417e947091c0f9d6c70aa93c'
       RID: ${{ matrix.rid }}
       BINARY: ${{ matrix.binary }}
       EXE_SUFFIX: ${{ matrix.suffix }}
@@ -60,6 +60,8 @@ jobs:
           if ((git rev-parse 'HEAD^{tree}') -ne $env:SOURCE_TREE) { throw 'tree mismatch' }
           if ((git status --porcelain)) { throw 'dirty checkout' }
           if ((git hash-object verification/Ores.Net.Tests/ActorArenaSelfTest.cs) -ne 'c265017208794051f868c6f8d1ff384989320426') { throw 'regression source mismatch' }
+          if ((git hash-object runtime/Ores.Net.Runtime/ActorMailbox.cs) -ne 'caec0a455b1045156a5eb609600207466d086342') { throw 'mailbox source mismatch' }
+          if ((git hash-object verification/Ores.Net.Tests/ActorMailboxBoundsSelfTest.cs) -ne 'dc0f423219827149e0bf09015572a9d13085a3dc') { throw 'allocation regression mismatch' }
           Write-Host "SOURCE_HEAD_TREE $(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}')"
       - name: Install Linux NativeAOT prerequisites
         if: runner.os == 'Linux'
