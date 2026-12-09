@@ -1,0 +1,35 @@
+name: Public parametric free stack inverse proof
+on:
+  push:
+    branches: [ci/public-conformance1661-free-stack-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public proof source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 798c9b124e401d83526a39e6255aa74df9127fee
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 798c9b124e401d83526a39e6255aa74df9127fee
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 9c0bec1c6a3a4ee5f0e31687b6498a14552bb954
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Execute exact proof
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/owner-completion-free-stack-inverse.smt2)" = 952f11e8bebfc5afe3d2b7e94c1e7f0ae4b2cf8e
+          z3 -version
+          timeout 30 z3 -smt2 formal/owner-completion-free-stack-inverse.smt2 | tee "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/proof"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
