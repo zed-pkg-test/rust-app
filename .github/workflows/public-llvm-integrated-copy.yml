@@ -110,6 +110,40 @@ jobs:
           git diff --cached --check d6294214ce76051de70b9c5381b389df0b72a152
           echo "CANDIDATE_TREE $(git write-tree)"
           git diff --cached --stat d6294214ce76051de70b9c5381b389df0b72a152
+          python3 - <<'PY'
+          import subprocess, json
+          from pathlib import Path
+          base="d6294214ce76051de70b9c5381b389df0b72a152"
+          donor="82163eaabc4201ccb7be9af7938ee3c52145c8e3"
+          def git(*args): return subprocess.check_output(["git",*args])
+          def inventory(ref):
+              result={}
+              for row in git("ls-tree","-r","-z",ref).split(b"\0"):
+                  if not row: continue
+                  meta,path=row.split(b"\t",1)
+                  mode,typ,sha=meta.decode().split()
+                  result[path.decode()]=(mode,typ,sha)
+              return result
+          tree=git("write-tree").decode().strip()
+          assert tree=="b335ebf9fd85c2226b8a0f70d18c82b700f2b0c0",tree
+          old=inventory(base)
+          new=inventory(tree)
+          known={v[2] for v in old.values()}|{v[2] for v in inventory(donor).values()}
+          for path in sorted(set(old)|set(new)):
+              if old.get(path)==new.get(path): continue
+              if path not in new:
+                  print("MERGE_ENTRY "+json.dumps({"path":path,"mode":old[path][0],"type":old[path][1],"sha":None}))
+                  continue
+              mode,typ,sha=new[path]
+              item={"path":path,"mode":mode,"type":typ,"sha":sha,"content_required":sha not in known}
+              print("MERGE_ENTRY "+json.dumps(item))
+              if sha not in known:
+                  assert typ=="blob" and mode in ("100644","100755")
+                  data=git("cat-file","blob",sha).decode("utf-8")
+                  for i in range(0,len(data),3000):
+                      print("MERGE_CHUNK "+json.dumps({"sha":sha,"offset":i,"data":data[i:i+3000]},ensure_ascii=True))
+          print("MERGE_MANIFEST_END "+tree)
+          PY
       - name: Compile and qualify integrated frontend
         shell: bash
         run: |
