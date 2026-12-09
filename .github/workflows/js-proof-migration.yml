@@ -1,0 +1,47 @@
+name: Exact public JS proof migration replay
+on:
+  push:
+    branches: [ci/public-js-proof-migrations-369a31b-20261208]
+permissions:
+  contents: read
+jobs:
+  proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/js"
+          git -C "$RUNNER_TEMP/js" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 369a31b9156a98cd0f26ae89d93b7d5f6fb8f9b4
+          cd "$RUNNER_TEMP/js"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 369a31b9156a98cd0f26ae89d93b7d5f6fb8f9b4
+          test "$(git rev-parse 'HEAD^{tree}')" = 3c32882adb1aa709c8b5bb75fb2ee9f252a4ba60
+          test "$(git hash-object verification/check-shift-transcript.sh)" = 1b0aa550b262e3c0ec1d31c0d18537b3885ac465
+          test "$(git hash-object verification/check-stride-mutants.sh)" = d2d72c104b2822de5c4c93f03a59848976b35e93
+          test "$(git hash-object verification/check-topology.sh)" = bb07c02dabc40f7a764b0658dd1d481245231232
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Replay exact signed shift, stride and topology proofs and mutations
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          cd "$RUNNER_TEMP/js"
+          test "$(git hash-object formal/CheckedSignedShiftDistance.smt2)" = 4be17c5a3704bfd9ea4a2f4c5f998959fbbb334c
+          timeout 60s z3 -smt2 formal/CheckedSignedShiftDistance.smt2 > "$RUNNER_TEMP/shift.out" 2> "$RUNNER_TEMP/shift.err"
+          test ! -s "$RUNNER_TEMP/shift.err"
+          bash verification/check-shift-transcript.sh "$RUNNER_TEMP/shift.out"
+          cat "$RUNNER_TEMP/shift.out"
+          model=formal/CheckedI32WidenedStrideArithmetic.smt2
+          test "$(git hash-object "$model")" = "$(git rev-parse "HEAD:$model")"
+          timeout 60s z3 -smt2 "$model" > "$RUNNER_TEMP/stride.out" 2> "$RUNNER_TEMP/stride.err"
+          test ! -s "$RUNNER_TEMP/stride.err"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat unsat unsat sat | diff - "$RUNNER_TEMP/stride.out"
+          cat "$RUNNER_TEMP/stride.out"
+          bash verification/check-stride-mutants.sh "$model" "$RUNNER_TEMP"
+          test "$(git hash-object formal/AttachedStateTopologyInduction.smt2)" = dca3eff1c8fc1544e0d66e3819273890f1fe53aa
+          bash verification/check-topology.sh formal/AttachedStateTopologyInduction.smt2 "$RUNNER_TEMP"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo 'JS_THREE_MODEL_MIGRATION_PASS expected_unsat=22 expected_sat=14 mutations=12'
