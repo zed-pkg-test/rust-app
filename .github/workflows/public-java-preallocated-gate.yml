@@ -1,0 +1,54 @@
+name: Public Java preallocated gate experiment
+on:
+  push:
+    branches: [ci/public-java3466-gate-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 6a829c2f9d77c36562dd2bf1b36fcbd85743f00c
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 6a829c2f9d77c36562dd2bf1b36fcbd85743f00c
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = e613776dc3eff53cd1d32da4bb97c842560efbf0
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+      - name: Execute both gates
+        working-directory: source
+        run: |
+          set -euo pipefail
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/OwnerCompletionPump.java verification/java/dev/oreslang/runtime/OwnerCompletion{PumpHost,FreeIndex,Differential,Scalar,ScalarAllocation,Gate,Contended,ContendedAllocation}Test.java
+          for mode in standard preallocated; do
+            export ATTO_OWNER_GATE="$mode"
+            for suite in PumpHost FreeIndex Differential Scalar ScalarAllocation Gate; do
+              timeout 90 java -cp "$RUNNER_TEMP/classes" "dev.oreslang.runtime.OwnerCompletion${suite}Test" | tee "$RUNNER_TEMP/result"
+              if test "$suite" = Differential; then grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/result"; fi
+              if test "$suite" = Gate; then grep -Fx 'JAVA_OWNER_GATE_PASS interrupts=128' "$RUNNER_TEMP/result"; fi
+            done
+          done
+          for mode in standard preallocated preallocated standard standard preallocated; do
+            echo "GATE_MODE $mode"
+            ATTO_OWNER_GATE="$mode" timeout 180 java -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.OwnerCompletionContendedAllocationTest | tee "$RUNNER_TEMP/result"
+            grep -Fx 'JAVA_OWNER_CONTENDED_PASS cases=10 completions=620000' "$RUNNER_TEMP/result"
+          done
+          unset ATTO_OWNER_GATE
+          native-image --no-fallback -cp "$RUNNER_TEMP/classes" -o "$RUNNER_TEMP/native-gate" dev.oreslang.runtime.OwnerCompletionContendedTest
+          for mode in standard preallocated; do
+            echo "NATIVE_GATE_MODE $mode"
+            ATTO_OWNER_GATE="$mode" timeout 180 "$RUNNER_TEMP/native-gate" | tee "$RUNNER_TEMP/result"
+            grep -Fx 'JAVA_OWNER_CONTENDED_PASS cases=10 completions=620000' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
