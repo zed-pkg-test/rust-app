@@ -1,0 +1,50 @@
+name: Public Atto Math exact source replay
+on:
+  push:
+    branches: ['ci/public-foreign-math-80c20ee4']
+    paths: ['.github/workflows/public-foreign-math-80c20ee4.yml']
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Install reference toolchains
+        run: sudo apt-get update -qq && sudo apt-get install -y clang lld z3
+      - name: Fetch exact public source without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          src="$RUNNER_TEMP/public-conformance"
+          git init -q "$src"
+          git -C "$src" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 80c20ee4aef033fd806124ed924057c4f35591ba
+          test "$(git -C "$src" rev-parse FETCH_HEAD)" = 80c20ee4aef033fd806124ed924057c4f35591ba
+          test "$(git -C "$src" rev-parse 'FETCH_HEAD^{tree}')" = 193e5a3669b8b4d835e1a08c5d48a925d7de9279
+          git -C "$src" log -1 FETCH_HEAD --format='SOURCE_HEAD_TREE %H %T'
+          mkdir -p "$RUNNER_TEMP/math-profiles"
+          for f in MathProfile.java math-profile.mjs math_profile.c check_native.py check_wasm.mjs foreign_math_profiles.smt2 expected.txt guarded_magnitude.smt2 expected-guarded-magnitude.txt; do
+            git -C "$src" show "FETCH_HEAD:verification/foreign-math-profiles/$f" > "$RUNNER_TEMP/math-profiles/$f"
+          done
+      - name: Execute reference proofs and native Wasm corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/math-profiles"
+          z3 --version
+          z3 foreign_math_profiles.smt2 > first.txt
+          diff -u expected.txt first.txt
+          z3 guarded_magnitude.smt2 > second.txt
+          diff -u expected-guarded-magnitude.txt second.txt
+          clang -std=c11 -Wall -Wextra -Werror -O2 -fsanitize=undefined -fsanitize-trap=undefined -fPIC -shared math_profile.c -o math_profile.so
+          python3 check_native.py ./math_profile.so > native.csv
+          clang --target=wasm32 -std=c11 -Wall -Wextra -Werror -O2 -nostdlib -Wl,--no-entry -Wl,--export=math_wrapping -Wl,--export=math_checked -Wl,--export=math_cell -Wl,--export-memory math_profile.c -o math_profile.wasm
+          node check_wasm.mjs math_profile.wasm > wasm.csv
+          cmp native.csv wasm.csv
+          java -Duser.language=en -Duser.country=US MathProfile.java > java.csv
+          node math-profile.mjs > js.csv
+          cmp native.csv java.csv
+          cmp native.csv js.csv
+          test "$(wc -l < native.csv)" -eq 1331
+          printf '%s  %s\n' '5d38a894e10a0a0a2e22ae416c492908a35f5217ab479726b3f357685fb73ba2' native.csv | sha256sum -c -
