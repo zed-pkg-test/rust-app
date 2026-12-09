@@ -1,0 +1,38 @@
+name: Public foreign sequence qualification fe257578
+on:
+  push:
+    branches: [ci/public-foreign-sequence-fe257578]
+    paths: ['.github/workflows/public-foreign-sequence-fe257578.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang lld z3
+      - name: Fetch public exact source and verify identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/atto-public"
+          cd "$RUNNER_TEMP/atto-public"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git fe257578b76076fafe20e06af61bcb96a10d5c32
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = fe257578b76076fafe20e06af61bcb96a10d5c32
+          test "$(git rev-parse HEAD^{tree})" = f32f3ed16c4528a9b228095701699fb7bcc5ab13
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Replay formal and native Wasm reference corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-public/verification/foreign-call-sequence"
+          z3 foreign_sequence.smt2 > "$RUNNER_TEMP/proof.txt"
+          diff -u expected.txt "$RUNNER_TEMP/proof.txt"
+          clang -std=c11 -Wall -Wextra -Werror -O2 -fsanitize=undefined -fsanitize-trap=undefined -fPIC -shared sequence.c -o "$RUNNER_TEMP/sequence.so"
+          python3 check_sequence.py "$RUNNER_TEMP/sequence.so" > "$RUNNER_TEMP/native.csv"
+          clang --target=wasm32 -std=c11 -Wall -Wextra -Werror -O2 -nostdlib -Wl,--no-entry -Wl,--export=run_sequence -Wl,--export=sequence_output -Wl,--export=sequence_trace sequence.c -o "$RUNNER_TEMP/sequence.wasm"
+          node check_sequence.mjs "$RUNNER_TEMP/sequence.wasm" > "$RUNNER_TEMP/wasm.csv"
+          cmp "$RUNNER_TEMP/native.csv" "$RUNNER_TEMP/wasm.csv"
+          test "$(wc -l < "$RUNNER_TEMP/native.csv")" -eq 363
+          printf '%s  %s\n' 'c65cb00d1a65f33e96548e4d6297d6da28a2efced4b550c525041831813b95b7' "$RUNNER_TEMP/native.csv" | sha256sum -c -
