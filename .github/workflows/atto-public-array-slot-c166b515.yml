@@ -1,0 +1,49 @@
+name: Public Atto array slot projection exact revision
+on:
+  push:
+    branches: ['ci/atto-public-array-slot-c166b515-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED: c166b515812a1d6e2a19cabacae8633371eb4de5
+      SOURCE_TREE: 63f71954b7c1b3e299eefc1e72711d5dd8c36402
+    steps:
+      - name: Source-free capacity
+        run: |
+          set -euo pipefail
+          rustc --version
+          node --version
+          printf 'fn main(){assert_eq!(2+2,4);}\n' > "$RUNNER_TEMP/probe.rs"
+          rustc "$RUNNER_TEMP/probe.rs" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+      - name: Anonymous public exact checkout
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home"
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git "$EXPECTED"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object src/collection_layout_storage.rs)" = 686bf28c99c6eadc75cff0bcb95a5bffc868c931
+          test "$(git hash-object src/collection_layout_plan.rs)" = ef5475e99e99d304343180a53327dde2c35a7292
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute actual storage and independent authority model
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          printf '#[path="%s/src/collection_layout_plan.rs"] mod collection_layout_plan;\n#[path="%s/src/collection_layout_storage.rs"] mod collection_layout_storage;\n' "$PWD" "$PWD" > "$RUNNER_TEMP/storage.rs"
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -A dead_code -C opt-level="$opt" -C overflow-checks=yes "$RUNNER_TEMP/storage.rs" -o "$RUNNER_TEMP/storage-$opt"
+            timeout 90 "$RUNNER_TEMP/storage-$opt" --nocapture | tee "$RUNNER_TEMP/storage-$opt.log"
+            grep -F 'array_slot_live_projection_survives_other_alias_detach ... ok' "$RUNNER_TEMP/storage-$opt.log"
+          done
+          node tests/array_slot_authority_model.mjs
+          git diff --exit-code
