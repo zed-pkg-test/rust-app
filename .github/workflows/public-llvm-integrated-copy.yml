@@ -19,15 +19,104 @@ jobs:
           test "$(git rev-parse HEAD)" = "82163eaabc4201ccb7be9af7938ee3c52145c8e3"
           git log -1 --format='DONOR %H %T'
           git log -1 --format='BASE %H %T' d6294214ce76051de70b9c5381b389df0b72a152
-      - name: Record current complete merge hunks
+      - name: Construct reviewed semantic integration candidate
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/source"
           git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff d6294214ce76051de70b9c5381b389df0b72a152 || test -n "$(git ls-files -u)"
-          git ls-files -u
-          git diff --cc
+          test "$(git diff --name-only --diff-filter=U | wc -l)" -eq 6
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          def edit(s,a,b):
+              assert s.count(a)==1, ("anchor",a)
+              return s.replace(a,b)
+          def resolve(path, rules):
+              p=Path(path)
+              s=p.read_text()
+              pattern=r"^<<<<<<< HEAD\n(.*?)^=======\n(.*?)^>>>>>>> [^\n]+\n"
+              count=0
+              def sub(m):
+                  nonlocal count
+                  i=count
+                  count+=1
+                  assert i<len(rules),(path,i)
+                  return rules[i](m.group(1),m.group(2))
+              s=re.sub(pattern,sub,s,flags=re.M|re.S)
+              assert count==len(rules),(path,count,len(rules))
+              assert "<<<<<<< HEAD" not in s
+              p.write_text(s)
+              return s
+          def ours(a,b): return a
+          def theirs(a,b): return b
+          def union(a,b): return a+"\n"+b
+          def checker_entry(a,b):
+              assert "Presence-argument ABI is not yet integrated" in a and "fn check_impl" in b
+              a=edit(a,"    // Presence-argument ABI is not yet integrated in this donor branch.\n","    // Independently validate source and synthesized parameter metadata.\n")
+              a=edit(a,'            return Err(Diagnostic::new(q.pos, "E_UNSUPPORTED", "omittable parameter presence ABI is not integrated"));\n',"")
+              a=edit(a,"    // Exclusive authority is currently keyed by name and arity. Never\n    // let an overloaded declaration inherit another declaration's proof.\n    // Presence families can change apparent arity, so deny the whole\n    // mixed family until authority is keyed by selected declaration ID.\n","    // Keep exclusive declaration families isolated until typed overload\n    // and omission selection support exclusive projected operands.\n")
+              return b+a
+          def checker_call(a,b):
+              assert "fn copy_value" in a and "fn overload_item" in b
+              marker="    fn call(&mut self, name:"
+              i=a.index(marker); j=b.index(marker)
+              # The donor parser uses its internal copy names. Preserve main's
+              # independent omission provenance handler after the donor copy dispatch.
+              k=b.index('        if name == "\\0is_omitted"')
+              return a[:i]+b[:j]+a[i:]+"        }\n"+b[k:]
+          def parser_tail(a,b):
+              return edit(edit(a,"exclusive, omittable, pos)","exclusive, omittable, allow_omittable, pos)"),"omittable: bool, pos: Pos","omittable: bool, allow_omittable: bool, pos: Pos")
+          def parser_gate(a,b):
+              return edit(a,"(mutable || exclusive ||","(!allow_omittable || mutable || exclusive ||")
+          def lib_tail(a,b):
+              assert "array_slot_guest::lower" in a
+              return """    } else {
+                  let mut parser = parser::Parser::new(toks);
+                  if fixed_array { parser.enable_fixed_array_slots(); }
+                  parser.parse_program()?
+              };
+              let program = if fixed_array {
+                  if isolated { return Err(Diagnostic::new(Pos::default(), "E_UNSUPPORTED", "fixed Array requires the ordinary browser guest heap")); }
+                  array_slot_guest::lower(program)?
+              } else { program };
+          """
+          resolve("frontend/src/ast.rs",[ours])
+          resolve("frontend/src/struct_value_guest.rs",[ours,ours,ours])
+          resolve("frontend/src/target_typed.rs",[ours])
+          s=resolve("frontend/src/parser.rs",[ours,parser_tail,parser_gate,ours,ours])
+          # The merged caller signature follows main; assert rather than guess.
+          assert "fn parse_param(&mut self, allow_omittable: bool)" in s
+          s=resolve("frontend/src/lib.rs",[theirs,lib_tail])
+          s=edit(s,"    let ordinary = if target && !explicit_target && !attached_actor_state {\n        parser::Parser::new(toks.clone()).parse_program().ok()","    let fixed_array = array_slot_guest::selected(&toks);\n    let ordinary = if target && !explicit_target && !attached_actor_state {\n        let mut parser = parser::Parser::new(toks.clone());\n        if fixed_array { parser.enable_fixed_array_slots(); }\n        parser.parse_program().ok()")
+          Path("frontend/src/lib.rs").write_text(s)
+          s=resolve("frontend/src/check.rs",[checker_entry,union,checker_call])
+          # Guard alternative call lanes independently, even if a future registrar
+          # accidentally admits a mixed family. Never run ordinary args on an exclusive ID.
+          s=edit(s,"            let (idx, formals, ret) = family[plan.candidate].clone();","            let (idx, formals, ret) = family[plan.candidate].clone();\n            if self.g.exclusive_mutators.contains(&idx) { return Err(Diagnostic::new(pos, \"E_COPY_UNPROVEN\", \"exclusive authority requires direct call lowering\")); }")
+          s=edit(s,"            let (idx, params, ret) = family[plan.candidate].clone();","            let (idx, params, ret) = family[plan.candidate].clone();\n            if self.g.exclusive_mutators.contains(&idx) { return Err(Diagnostic::new(pos, \"E_COPY_UNPROVEN\", \"exclusive authority requires direct call lowering\")); }")
+          Path("frontend/src/check.rs").write_text(s)
+          # The old staging test asserted omission wasn't implemented. Now retain
+          # invalid-AST controls and require valid omission metadata to compile.
+          p=Path("frontend/tests/formal_parameter_metadata.rs")
+          s=p.read_text()
+          s=edit(s,"fn independent_formal_metadata_and_fail_closed_abi()","fn independent_formal_metadata_and_integrated_abi()")
+          s=edit(s,'assert_eq!(check::check(&p).err().unwrap().code, "E_UNSUPPORTED");','assert!(check::check(&p).is_ok());')
+          p.write_text(s)
+          print("RESOLVED_SIX_EXACT_CONFLICT_PATHS")
+          PY
+          git add frontend/src/ast.rs frontend/src/check.rs frontend/src/lib.rs frontend/src/parser.rs frontend/src/struct_value_guest.rs frontend/src/target_typed.rs frontend/tests/formal_parameter_metadata.rs
+          test -z "$(git ls-files -u)"
+          git diff --cached --check
+          echo "CANDIDATE_TREE $(git write-tree)"
           git diff --cached --stat d6294214ce76051de70b9c5381b389df0b72a152
-          git merge --abort
-          test "$(git rev-parse HEAD)" = "82163eaabc4201ccb7be9af7938ee3c52145c8e3"
-          test -z "$(git status --porcelain)"
+      - name: Compile and qualify integrated frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --manifest-path frontend/Cargo.toml --test formal_parameter_metadata
+          cargo test --locked --manifest-path frontend/Cargo.toml --all-targets
+          node --test frontend/tests/copy_guest_receipt.test.mjs
+          cargo build --locked --manifest-path frontend/Cargo.toml --bin attoc
+          ATTOC="$PWD/frontend/target/debug/attoc" node frontend/tests/copy_modes_guest.mjs
