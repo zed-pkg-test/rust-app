@@ -1,0 +1,78 @@
+name: Public signed nested NativeAOT recovery requalification
+on:
+  push:
+    branches: [ci/net-signed-nested-recovery-20261209]
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Fetch exact public source and fixture without credentials
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/compiler"
+          cd "$RUNNER_TEMP/compiler"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git 'd6c2a1831b99536c67e22caa12b1863ed32a423e'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 'd6c2a1831b99536c67e22caa12b1863ed32a423e'
+          git log -1 --format='COMPILER_HEAD_TREE %H %T'
+          test "$(git hash-object compiler/Ores.Net.Compiler.Core/StructuredSource.cs)" = 958fceed06453eb43195d788dd2bc833742af51e
+          test "$(git hash-object verification/Ores.Net.Tests/DotnetHostImportTests.cs)" = 51d8eed15834f2ba8f8f3b58b21b09143ebdb004
+          git init "$RUNNER_TEMP/fixture"
+          git -C "$RUNNER_TEMP/fixture" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git '397adb1457bcc24df855b91bc0f7965f1d8057c5'
+          git -C "$RUNNER_TEMP/fixture" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/fixture" rev-parse HEAD)" = '397adb1457bcc24df855b91bc0f7965f1d8057c5'
+          test "$(git -C "$RUNNER_TEMP/fixture" rev-parse HEAD^{tree})" = f6a981729388c414b149d42589d8da20be0ef5fb
+          git -C "$RUNNER_TEMP/fixture" log -1 --format='FIXTURE_HEAD_TREE %H %T'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install native toolchain
+        run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Execute managed CIL signed literal regressions
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/compiler"
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -c Release -- --dotnet-host-import | tee "$RUNNER_TEMP/managed.txt"
+          grep -Fx NET_DOTNET_HOST_IMPORT_PASS "$RUNNER_TEMP/managed.txt"
+      - name: Compile and execute unchanged shared NativeAOT guests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/compiler"
+          fixtures="$RUNNER_TEMP/fixture/fixtures/nested-typed-recovery/v2"
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          count=0
+          while IFS=$'\t' read -r name category expected; do
+            if [ "$name" = case ]; then continue; fi
+            source="$fixtures/$name.atto"
+            out="artifacts/signed-nested-$name"
+            test ! -e "$out"
+            bash scripts/publish-linux.sh "$source" "$out" --structured
+            app="$out/linux-x64/oreslang-app"
+            bash verification/assert-linux-native-release.sh "$app"
+            status=0
+            timeout 20 "$app" > "$work/stdout" 2> "$work/stderr" || status=$?
+            if [ "$category" = ok ]; then
+              test "$status" -eq 0
+              test ! -s "$work/stderr"
+              printf '%s\n' "$expected" > "$work/expected"
+              cmp "$work/expected" "$work/stdout"
+            else
+              test "$category" = divide-zero
+              test "$status" -eq 70
+              test ! -s "$work/stdout"
+              printf 'Oreslang division by zero\n' > "$work/expected"
+              cmp "$work/expected" "$work/stderr"
+            fi
+            sha256sum "$source" "$app"
+            echo "NESTED_NATIVEAOT_CASE $name category=$category status=$status"
+            count=$((count+1))
+          done < "$fixtures/expected.tsv"
+          test "$count" -eq 10
+          test "$(git rev-parse HEAD)" = 'd6c2a1831b99536c67e22caa12b1863ed32a423e'
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo NESTED_NATIVEAOT_PASS cases=10
