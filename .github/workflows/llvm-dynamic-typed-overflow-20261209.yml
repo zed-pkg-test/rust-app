@@ -1,0 +1,42 @@
+name: Public exact-head LLVM dynamic typed recovery
+on:
+  push:
+    branches: [ci/llvm-dynamic-typed-overflow-20261209]
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch immutable public source and fixtures without credentials
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/llvm"
+          cd "$RUNNER_TEMP/llvm"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git '6b41293d609be00ab08ecab302e77b4cb13ba3f6'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '6b41293d609be00ab08ecab302e77b4cb13ba3f6'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git init "$RUNNER_TEMP/conformance"
+          git -C "$RUNNER_TEMP/conformance" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 8d7cef4b0403330905539b1b9f64ebd8cef3388a
+          git -C "$RUNNER_TEMP/conformance" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/conformance" rev-parse HEAD)" = 8d7cef4b0403330905539b1b9f64ebd8cef3388a
+      - name: Build actual LLVM compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y llvm-18-dev clang-18 clang cmake ninja-build binutils libclang-rt-dev
+          cd "$RUNNER_TEMP/llvm"
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config-18 --cmakedir)"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          sha256sum "$RUNNER_TEMP/build/oreslang-llvmc"
+      - name: Execute original shared fixtures and dynamic runtime matrix
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llvm"
+          bash tests/typed_overflow_recovery_v1.sh "$RUNNER_TEMP/build/oreslang-llvmc" "$RUNNER_TEMP/conformance/fixtures/typed-overflow-recovery/v1"
+          bash tests/typed_overflow_dynamic_v1.sh "$RUNNER_TEMP/build/oreslang-llvmc" tests/typed_overflow_dynamic_host.c
+          test "$(git rev-parse HEAD)" = '6b41293d609be00ab08ecab302e77b4cb13ba3f6'
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
