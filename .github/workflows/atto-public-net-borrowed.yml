@@ -1,0 +1,203 @@
+name: Public Atto NET native value mailbox exact revision
+on:
+  push:
+    branches: ['ci/atto-public-net-borrowed-e832097e-20261209']
+permissions: {}
+jobs:
+  qualify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+            binary: Ores.Net.ActorMemoryProbe
+            suffix: ''
+          - os: windows-2022
+            rid: win-x64
+            binary: Ores.Net.ActorMemoryProbe.exe
+            suffix: '.exe'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      EXPECTED_HEAD: 'e832097e568f61d52e3e7f3f9e61b7b3aa75325d'
+      SOURCE_TREE: '984e65ab082402c0c42f859ad6b15bda7490cd41'
+      RID: ${{ matrix.rid }}
+      BINARY: ${{ matrix.binary }}
+      EXE_SUFFIX: ${{ matrix.suffix }}
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Source-free .NET compiler capacity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $probe = Join-Path $env:RUNNER_TEMP 'capacity'
+          dotnet new console --no-restore -o $probe
+          if ($LASTEXITCODE -ne 0) { throw 'probe creation failed' }
+          dotnet run --project $probe
+          if ($LASTEXITCODE -ne 0) { throw 'probe failed' }
+      - name: Anonymous exact public source with platform checkout behavior
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:GIT_TERMINAL_PROMPT = '0'
+          $env:GIT_CONFIG_NOSYSTEM = '1'
+          $env:GIT_CONFIG_GLOBAL = Join-Path $env:RUNNER_TEMP 'anonymous-gitconfig'
+          New-Item -ItemType File -Path $env:GIT_CONFIG_GLOBAL | Out-Null
+          $src = Join-Path $env:RUNNER_TEMP 'source'
+          git init $src
+          if ($LASTEXITCODE -ne 0) { throw 'init failed' }
+          git -C $src -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.net.git $env:EXPECTED_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'fetch failed' }
+          $autocrlf = if ($IsWindows) { 'true' } else { 'false' }
+          git -C $src -c "core.autocrlf=$autocrlf" checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'checkout failed' }
+          git -C $src config core.autocrlf $autocrlf
+          Set-Location $src
+          if ((git rev-parse HEAD) -ne $env:EXPECTED_HEAD) { throw 'head mismatch' }
+          if ((git rev-parse 'HEAD^{tree}') -ne $env:SOURCE_TREE) { throw 'tree mismatch' }
+          if ((git status --porcelain)) { throw 'dirty checkout' }
+          if ((git hash-object verification/Ores.Net.Tests/ActorArenaSelfTest.cs) -ne 'c265017208794051f868c6f8d1ff384989320426') { throw 'regression source mismatch' }
+          if ((git hash-object runtime/Ores.Net.Runtime/ActorMailbox.cs) -ne '2eb4bae3fe7d6ff6c5593ffa2e436b0c133f8251') { throw 'mailbox source mismatch' }
+          if ((git hash-object verification/Ores.Net.Tests/ActorMailboxBoundsSelfTest.cs) -ne '7b8e829a612890af639ef1d9d9256949bb16eae5') { throw 'allocation regression mismatch' }
+          if ((git hash-object runtime/Ores.Net.Runtime/NativeFixedBufferPoolV1.cs) -ne 'b51257d67253ded5528887769713bafa2963f6ac') { throw 'native pool mismatch' }
+          if ((git hash-object verification/Ores.Net.Tests/ActorMailboxAtomicBatchSelfTest.cs) -ne '8e8338cb34a51f210b4aa827227469c6f5b55081') { throw 'packed batch regression mismatch' }
+          if ((git hash-object runtime/Ores.Net.Runtime/ActorRuntime.cs) -ne '0a380b1cd779b35d8d091931b25b10bf9c6d6e8e') { throw 'borrowed runtime mismatch' }
+          Write-Host "SOURCE_HEAD_TREE $(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}')"
+      - name: Install Linux NativeAOT prerequisites
+        if: runner.os == 'Linux'
+        shell: bash
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+      - name: Strict build and exact-head actor host regression receipts
+        shell: bash
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          bash scripts/test-actor-io-host.sh | tee "$RUNNER_TEMP/actor-host-evidence.log"
+          grep -Fx 'ACTOR_BORROWED_DISPATCH_PASS messages=4097 sibling_faults=1 retired_native_bytes=0' "$RUNNER_TEMP/actor-host-evidence.log"
+          grep -Fx 'MAILBOX_NATIVE_PACKED_ROLLBACK_PASS staged=1 published=0' "$RUNNER_TEMP/actor-host-evidence.log"
+          grep -Fx 'MAILBOX_NATIVE_PACKED_BATCH_PASS batches=4096 frames=12288 managed_bytes=0' "$RUNNER_TEMP/actor-host-evidence.log"
+          grep -Fx 'MAILBOX_NATIVE_VALUE_CYCLE_PASS cycles=4096 managed_bytes=0' "$RUNNER_TEMP/actor-host-evidence.log"
+          grep -Fx 'MAILBOX_VALUE_RECEIPT_BOUNDARY_PASS' "$RUNNER_TEMP/actor-host-evidence.log"
+          grep -Fx 'MAILBOX_CALLER_RECEIVE_PASS native=False cycles=4096 managed_bytes=0' "$RUNNER_TEMP/actor-host-evidence.log"
+          grep -Fx 'MAILBOX_CALLER_RECEIVE_PASS native=True cycles=4096 managed_bytes=0' "$RUNNER_TEMP/actor-host-evidence.log"
+          grep -Fx 'ACTOR_IO_HOST_EXACT_HEAD_TESTS_EXECUTED_PASS' "$RUNNER_TEMP/actor-host-evidence.log"
+      - name: Publish and execute actual host actor NativeAOT isolation probe
+        shell: bash
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/actor-memory-aot"
+          dotnet publish verification/Ores.Net.ActorMemoryProbe/Ores.Net.ActorMemoryProbe.csproj -c Release -r "$RID" -p:PublishAot=true -p:SelfContained=true -o "$output"
+          test -f "$output/$BINARY"
+          "$output/$BINARY" | tee "$RUNNER_TEMP/actor-memory-native.log"
+          grep -Fx 'PASS actor-memory-survivor: same-pool peer reads and writes during pinned STOP and after physical reclaim' "$RUNNER_TEMP/actor-memory-native.log"
+          grep -Fx 'PASS actor-memory-native-probe: async-void denied, four private heaps (two shared-pool actors), foreign handles denied, pooled carriers, stale context denied, pinned STOP and physical reclaim' "$RUNNER_TEMP/actor-memory-native.log"
+          grep -Fx 'PASS actor-logical-stack-native-probe: four actor-private heaps, per-receive stack cleanup and foreign-handle denial' "$RUNNER_TEMP/actor-memory-native.log"
+          grep -Fx 'PASS actor-scalar-sealed-schema-native-probe: immutable i64/bool layout, forged tags, block counts and stale receive frames denied; NOT compiled .atto' "$RUNNER_TEMP/actor-memory-native.log"
+          grep -Fx 'PASS actor-scalar-nativeaot-parallel-transfer: i64 swap is simultaneous, malformed second destination is failure-atomic; NOT compiled .atto' "$RUNNER_TEMP/actor-memory-native.log"
+          grep -Fx 'PASS actor-stack-nativeaot-terminal-quota: depth, aggregate bytes, oversized frame all terminal after catch; sibling survives; no native budget leak; NOT compiled .atto' "$RUNNER_TEMP/actor-memory-native.log"
+          grep -Fx 'SCALAR_EDGE_STACK_SCRATCH_PASS histories=226 negative=5 measured_swaps=8192 managed_bytes=0' "$RUNNER_TEMP/actor-memory-native.log"
+          sha256sum "$output/$BINARY"
+      - name: Isolate generated actor checks in fresh exact checkout
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Write-Host 'Prior host build working-tree status:'
+          git status --porcelain
+          $fresh = Join-Path $env:RUNNER_TEMP 'generated-source'
+          git worktree add --detach $fresh $env:EXPECTED_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'fresh worktree failed' }
+          Set-Location $fresh
+          if ((git rev-parse HEAD) -ne $env:EXPECTED_HEAD) { throw 'head mismatch' }
+          if ((git rev-parse 'HEAD^{tree}') -ne $env:SOURCE_TREE) { throw 'tree mismatch' }
+          if ((git status --porcelain)) { throw 'fresh checkout not clean' }
+      - name: Exact SHA, regenerate reviewed actor IR and reject forbidden source
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/generated-source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -ne $env:EXPECTED_HEAD) { throw 'source HEAD mismatch' }
+          if ((git status --porcelain)) { throw 'checkout not clean' }
+          $sources = @(
+            'examples/actor-message-counter.atto',
+            'compiler/Ores.Net.Compiler.Core/ActorIncrementSource.cs',
+            'compiler/Ores.Net.Compiler.Core/ActorIncrementSourceEmitter.cs',
+            'verification/Ores.Net.Tests/GeneratedMessageCounterActor.g.cs',
+            'runtime/Ores.Net.Runtime/NativeFixedBufferPoolV1.cs',
+            'runtime/Ores.Net.Runtime/ActorMailbox.cs',
+            'runtime/Ores.Net.Runtime/ActorRuntime.cs',
+            'verification/Ores.Net.AttoActorGcProbe/Program.cs',
+            'verification/Ores.Net.AttoActorGcProbe/Ores.Net.AttoActorGcProbe.csproj',
+            'tests/fixtures/actor-gc-forbidden-critical-read.atto'
+          )
+          foreach ($source in $sources) {
+            $actual = git hash-object -- $source
+            $expected = git rev-parse "HEAD:$source"
+            if ($actual -ne $expected) { throw "source blob mismatch: $source" }
+            Write-Host "SOURCE_BLOB|$source|$actual"
+          }
+          $out = Join-Path $env:RUNNER_TEMP 'Actor_MessageCounter.g.cs'
+          dotnet run --project compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release -- emit-actor-csharp examples/actor-message-counter.atto --out $out
+          if ($LASTEXITCODE -ne 0) { throw 'verified .atto actor emitter failed' }
+          $golden = 'verification/Ores.Net.Tests/GeneratedMessageCounterActor.g.cs'
+          if ((git hash-object --no-filters -- $golden) -ne (git rev-parse "HEAD:$golden")) { throw 'golden working-tree bytes differ from Git blob' }
+          $expectedGenerated = (Get-FileHash verification/Ores.Net.Tests/GeneratedMessageCounterActor.g.cs -Algorithm SHA256).Hash
+          $actualGenerated = (Get-FileHash $out -Algorithm SHA256).Hash
+          if ($expectedGenerated -ne $actualGenerated) { throw 'emitted C# differs from reviewed generated actor golden' }
+          Write-Host "ACTOR_GENERATED_SOURCE_SHA256=$actualGenerated"
+          $negativeOutput = Join-Path $env:RUNNER_TEMP 'DeniedActor.g.cs'
+          $PSNativeCommandUseErrorActionPreference = $false
+          dotnet run --project compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release -- emit-actor-csharp tests/fixtures/actor-gc-forbidden-critical-read.atto --out $negativeOutput *> (Join-Path $env:RUNNER_TEMP 'invalid-actor-stderr.txt')
+          $status = $LASTEXITCODE
+          if ($status -ne 1 -or (Test-Path $negativeOutput)) { throw 'forbidden guest mutation was admitted or emitted source' }
+          $global:LASTEXITCODE = 0
+          Write-Host 'PASS ATTO_ACTOR_SOURCE_IR_GUARD_V1|positive=verified|critical_read_write=DENIED|no_generated_output=TRUE'
+      - name: Run managed compiled .atto actor with GC metrics
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/generated-source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($nativeStorage in @('0', '1')) {
+            $env:ATTO_NATIVE_MAILBOX = $nativeStorage
+            $storage = if ($nativeStorage -eq '1') { 'native_copy_on_dequeue' } else { 'managed_copy_on_send' }
+            $result = @(dotnet run --project verification/Ores.Net.AttoActorGcProbe/Ores.Net.AttoActorGcProbe.csproj -c Release -p:PublishAot=false)
+            if ($LASTEXITCODE -ne 0) { throw "managed actor failed with storage=$storage" }
+            $result | ForEach-Object { Write-Host $_ }
+            if ($result -notcontains 'PASS ATTO_ACTOR_NATIVEAOT_MAILBOX_GC_V1|source=actor-message-counter.atto|sampled=4096|fifo=TRUE|native_refund=TRUE|malformed_isolated=TRUE|guest_subset=checked_actor_increment') {
+              throw "managed actor witness missing with storage=$storage"
+            }
+            $pattern = '^ATTO_ACTOR_MAILBOX_GC_METRICS_V1\|mode=managed\|mailbox_storage=' + $storage + '\|warmup=256\|sampled=4096\|managed_total_allocated_bytes=[0-9]+\|managed_bytes_per_message=[0-9]+\|'
+            if (-not ($result | Where-Object { $_ -match $pattern })) { throw "missing managed GC evidence for $storage" }
+            Write-Host "ATTO_MANAGED_ACTOR_STORAGE_MODE_PASS|storage=$storage|source=actor-message-counter.atto"
+          }
+      - name: Publish and execute real NativeAOT compiled .atto actor
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/generated-source
+        env:
+          ATTO_REQUIRE_NATIVE_AOT: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $env:RUNNER_TEMP 'atto-actor-nativeaot'
+          dotnet publish verification/Ores.Net.AttoActorGcProbe/Ores.Net.AttoActorGcProbe.csproj -c Release -r $env:RID -p:PublishAot=true -p:SelfContained=true -o $output -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw 'native actor AOT compilation failed' }
+          $binary = Join-Path $output ("Ores.Net.AttoActorGcProbe" + $env:EXE_SUFFIX)
+          if (-not (Test-Path $binary)) { throw 'native binary missing' }
+          foreach ($nativeStorage in @('0', '1')) {
+            $env:ATTO_NATIVE_MAILBOX = $nativeStorage
+            $storage = if ($nativeStorage -eq '1') { 'native_copy_on_dequeue' } else { 'managed_copy_on_send' }
+            $result = @(& $binary)
+            if ($LASTEXITCODE -ne 0) { throw "native actor AOT failed with storage=$storage" }
+            $result | ForEach-Object { Write-Host $_ }
+            if ($result -notcontains 'PASS ATTO_ACTOR_NATIVEAOT_MAILBOX_GC_V1|source=actor-message-counter.atto|sampled=4096|fifo=TRUE|native_refund=TRUE|malformed_isolated=TRUE|guest_subset=checked_actor_increment') {
+              throw "native actor AOT witness missing with storage=$storage"
+            }
+            $pattern = '^ATTO_ACTOR_MAILBOX_GC_METRICS_V1\|mode=nativeaot\|mailbox_storage=' + $storage + '\|warmup=256\|sampled=4096\|managed_total_allocated_bytes=[0-9]+\|managed_bytes_per_message=[0-9]+\|'
+            if (-not ($result | Where-Object { $_ -match $pattern })) { throw "missing native GC evidence for $storage" }
+            Write-Host "ATTO_NATIVEAOT_ACTOR_STORAGE_MODE_PASS|storage=$storage|source=actor-message-counter.atto"
+          }
+          $hash = (Get-FileHash $binary -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "ATTO_NATIVEAOT_ACTOR_PROOF|source_head=$(git rev-parse HEAD)|tree=$(git rev-parse 'HEAD^{tree}')|rid=$env:RID|binary_sha256=$hash|guest_subset=checked_actor_increment|general_actor_cil=NOT_IMPLEMENTED"
