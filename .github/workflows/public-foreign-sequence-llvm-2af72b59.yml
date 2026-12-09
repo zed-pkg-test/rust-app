@@ -1,0 +1,43 @@
+name: Public LLVM foreign sequence qualification 2af72b59
+on:
+  push:
+    branches: [ci/public-foreign-sequence-llvm-2af72b59]
+    paths: ['.github/workflows/public-foreign-sequence-llvm-2af72b59.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang lld z3
+      - name: Verify exact public source identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/atto-public"
+          cd "$RUNNER_TEMP/atto-public"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 2af72b590661bc6b9252190e7c480dd62b8195a1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 2af72b590661bc6b9252190e7c480dd62b8195a1
+          test "$(git rev-parse HEAD^{tree})" = a708ddf2d428c94fd77d290f60f9a21dee1d46c6
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Replay LLVM IR proof and native/Wasm parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-public/verification/foreign-sequence-ir"
+          clang --version
+          z3 --version
+          z3 guard.smt2 > "$RUNNER_TEMP/guard.txt"
+          diff -u expected.txt "$RUNNER_TEMP/guard.txt"
+          for opt in 0 2; do
+            clang -O"$opt" -Wno-override-module -shared -fPIC foreign_sequence.ll -o "$RUNNER_TEMP/native$opt.so"
+            python3 check_native.py "$RUNNER_TEMP/native$opt.so" > "$RUNNER_TEMP/native$opt.csv"
+            clang --target=wasm32 -O"$opt" -Wno-override-module -nostdlib -Wl,--no-entry -Wl,--export=run_sequence -Wl,--export=sequence_output -Wl,--export=sequence_trace -Wl,--export=sequence_commits foreign_sequence.ll -o "$RUNNER_TEMP/sequence$opt.wasm"
+            node check_wasm.mjs "$RUNNER_TEMP/sequence$opt.wasm" > "$RUNNER_TEMP/wasm$opt.csv"
+            cmp "$RUNNER_TEMP/native$opt.csv" "$RUNNER_TEMP/wasm$opt.csv"
+          done
+          cmp "$RUNNER_TEMP/native0.csv" "$RUNNER_TEMP/native2.csv"
+          test "$(wc -l < "$RUNNER_TEMP/native0.csv")" -eq 363
+          printf '%s  %s\n' '616ae9840c1e1970f21f1937b75a5a31ebcb5798b9da2071ce56021e7ce13b46' "$RUNNER_TEMP/native0.csv" | sha256sum -c -
