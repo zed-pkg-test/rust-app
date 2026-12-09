@@ -1,0 +1,46 @@
+name: Exact public Rust SQLite resource fence
+on:
+  push:
+    branches: [ci/public-mobile-rust-effect-6316faa-20261208]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public sources
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          fetch_exact() {
+            git init "$4"
+            git -C "$4" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$1.git" "$2"
+            git -C "$4" checkout --detach FETCH_HEAD
+            test "$(git -C "$4" rev-parse HEAD)" = "$2"
+            test "$(git -C "$4" rev-parse 'HEAD^{tree}')" = "$3"
+            git -C "$4" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-platform.mobile 514af2bb6008ce6d912b4edc46bc8b3d9be6c35d bc2a43467e9e4abeb19c8f8dd5632ccc2c38d59b "$RUNNER_TEMP/mobile"
+          fetch_exact atto-source.rs 6316faaad967cd98070d7e9be00cefc3294b528b 28ec52c4ab1b1dfb26d417080a9345c4cdc226ca "$RUNNER_TEMP/rust"
+      - name: Build C oracle and execute Rust SQLite tests
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y libsqlite3-dev pkg-config clang z3
+          rustc --version
+          cargo --version
+          cd "$RUNNER_TEMP/mobile/verification/mobile-effect-fence-v1"
+          clang -std=c11 -Wall -Wextra -Werror -O2 -DEF_TEST effect-fence.c effect-fence-cli.c -lsqlite3 -o "$RUNNER_TEMP/c-oracle"
+          cd "$RUNNER_TEMP/rust/verification/mobile-effect-fence-rust-v1"
+          ATTO_C_ORACLE="$RUNNER_TEMP/c-oracle" cargo test -- --nocapture | tee "$RUNNER_TEMP/out"
+          grep -F 'RUST_C_SQLITE_PARITY_PASS 2048' "$RUNNER_TEMP/out"
+          grep -F 'RUST_EFFECT_CRASH_PASS 256 exits 128 replay recoveries' "$RUNNER_TEMP/out"
+          grep -F 'RUST_EFFECT_RACES_PASS 128 takeover 64 duplicate; boundaries passed' "$RUNNER_TEMP/out"
+          echo 'LOCKFILE_BEGIN'; cat Cargo.lock; echo 'LOCKFILE_END'
+          git diff --exit-code HEAD
+      - name: Replay shared abstract safety obligations
+        run: |
+          set -euo pipefail
+          result=$(z3 "$RUNNER_TEMP/mobile/verification/mobile-effect-fence-v1/effect-fence.smt2")
+          printf '%s\n' "$result"
+          test "$result" = "$(printf 'unsat\n%.0s' {1..12}; printf 'sat\nsat')"
