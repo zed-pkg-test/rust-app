@@ -17,8 +17,8 @@ jobs:
           - head: 879cbd7c2774439dc8f7506f5a7bdcf5e463f064
             tree: 1b5e7475b42d428990fdf58c5bc70a410324d366
             induction: 'no'
-          - head: 5eead995b7ed0fb2fbf298e5b1c96036996183e2
-            tree: 04e640588fb40859d677442feee9c8bafe4a74af
+          - head: 9c5e30633a4f702126f7f8e401bcdaebc062bfcc
+            tree: 1e3e526de52724f5188eb438fa697f270b922b5b
             induction: 'yes'
     env:
       EXPECTED: ${{ matrix.head }}
@@ -65,7 +65,7 @@ jobs:
             test "$(git hash-object tests/dynamic-select-debt-induction-v1.smt2)" = 80baed15c6976f6878fc1babdd2fd6c54ba0d88d
             test "$(git hash-object tests/select-invocation-identity-v1.smt2)" = 4dccb2f97b1b4802fe56b42e980c9f05deec3e83
             test "$(git hash-object tests/select-invocation-reuse-v1.smt2)" = 0a110bc18e41488bc05955a8f5a2138aeb8d5458
-            test "$(git hash-object tests/select-invocation-multislot-v1.smt2)" = 33261a5c4ae94ea3d6a56b2013e62741e81e1cae
+            test "$(git hash-object tests/select-invocation-multislot-v1.smt2)" = 504bfa5cfe7a800aae18b7847509833aa520aa40
             replay tests/dynamic-select-debt-induction-v1.smt2 'unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat'
             replay tests/select-invocation-identity-v1.smt2 'unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat'
             replay tests/select-invocation-reuse-v1.smt2 'unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat'
