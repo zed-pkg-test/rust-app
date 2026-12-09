@@ -1,0 +1,90 @@
+name: Public native completion allocation and scalar model
+on:
+  push:
+    branches: [ci/public-llvm1990-forge995-scalar1693-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 1fb005db382826bfb6af953f7c09a4fc85280847
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 1fb005db382826bfb6af953f7c09a4fc85280847
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 88b62e80d7cc4de97cc7f7455e94373396a40690
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute exact qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/owner_completion_allocation_test.cpp)" = fbfa794d31650b095bdc0fadc82d5ce8d1958d27
+          scratch="$(mktemp -d "$RUNNER_TEMP/native-XXXXXX")"
+          for opt in -O0 -O2; do
+            g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -Wno-mismatched-new-delete -pthread -Isrc/main/cpp/oreslang/runtime tests/owner_completion_allocation_test.cpp -o "$scratch/alloc-$opt"
+            timeout 90 "$scratch/alloc-$opt" | tee "$scratch/result"
+            grep -Fx 'NATIVE_OWNER_ALLOC_PASS reservations=131072 completions=65536 cancellations=65536 new_calls=0 controls=2' "$scratch/result"
+            g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime tests/owner_completion_differential_test.cpp -o "$scratch/diff-$opt"
+            timeout 90 "$scratch/diff-$opt" | tee "$scratch/diff-result"
+            grep -Fx 'NATIVE_OWNER_DIFFERENTIAL_PASS decisions=65536 scenarios=128 digest=58e4eb32c7fc0937' "$scratch/diff-result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git c54a08835a53a05079bcdd25c3abe4200fb97592
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = c54a08835a53a05079bcdd25c3abe4200fb97592
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 1b7aecba006bb32bb4191bccad620badf1147647
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute exact qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/owner_completion_allocation_test.cpp)" = fbfa794d31650b095bdc0fadc82d5ce8d1958d27
+          scratch="$(mktemp -d "$RUNNER_TEMP/native-XXXXXX")"
+          for opt in -O0 -O2; do
+            g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -Wno-mismatched-new-delete -pthread -Iruntime verification/owner_completion_allocation_test.cpp -o "$scratch/alloc-$opt"
+            timeout 90 "$scratch/alloc-$opt" | tee "$scratch/result"
+            grep -Fx 'NATIVE_OWNER_ALLOC_PASS reservations=131072 completions=65536 cancellations=65536 new_calls=0 controls=2' "$scratch/result"
+            g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime verification/owner_completion_differential_test.cpp -o "$scratch/diff-$opt"
+            timeout 90 "$scratch/diff-$opt" | tee "$scratch/diff-result"
+            grep -Fx 'NATIVE_OWNER_DIFFERENTIAL_PASS decisions=65536 scenarios=128 digest=58e4eb32c7fc0937' "$scratch/diff-result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git f7d3efefd46ff1e0e1b3c5a0a6c246ef1e6c63af
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = f7d3efefd46ff1e0e1b3c5a0a6c246ef1e6c63af
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = dd096c8aed54ee76d209770f545c84e1139c871f
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute exact qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/verify-owner-scalar-snapshot.mjs)" = cd5f441d1fe7cea099fb9ffbec8e86e3022c96d5
+          timeout 60 node formal/verify-owner-scalar-snapshot.mjs | tee "$RUNNER_TEMP/model"
+          grep -Fx 'ATTO_OWNER_SCALAR_SNAPSHOT_PASS mutants=4' "$RUNNER_TEMP/model"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
