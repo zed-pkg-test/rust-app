@@ -1,0 +1,39 @@
+name: Exact public Rust cache and List guest qualification
+on:
+  push:
+    branches: [ci/public-rust-cache-6675dd3-20261208]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify immutable public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/rust"
+          git -C "$RUNNER_TEMP/rust" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 2bfd54657434494ce802a1d05a4f310bf6a50aee
+          cd "$RUNNER_TEMP/rust"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 2bfd54657434494ce802a1d05a4f310bf6a50aee
+          test "$(git rev-parse 'HEAD^{tree}')" = d05ed7b3dbebb312deec8c12463fbd5f76e83548
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal
+          rustup component add clippy --toolchain 1.85.1
+          rustup default 1.85.1
+      - name: Execute original List proof and actual guest
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rust"
+          ATTO_EXPECT_HEAD=2bfd54657434494ce802a1d05a4f310bf6a50aee ATTO_EXPECT_TREE=d05ed7b3dbebb312deec8c12463fbd5f76e83548 bash scripts/verify-list-pattern-guest.sh
+      - name: Strict opt-in cache qualification
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rust"
+          cargo clippy --locked --all-targets --features experimental-incremental-cache -- -D warnings
+          cargo test --locked --features experimental-incremental-cache --test experimental_incremental --test experimental_registry_cache
+          git diff --exit-code HEAD
