@@ -62,9 +62,9 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-source.rs.git 3dbd0d3cdc9a866a540b1330781175a17215b8a2 520acbd9d17067456a1cba768f4de6531f94b63b
-          git checkout --detach 3dbd0d3cdc9a866a540b1330781175a17215b8a2
-          test "$(git rev-parse HEAD)" = "3dbd0d3cdc9a866a540b1330781175a17215b8a2"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-source.rs.git 8cbc0e03cf60f99619d9915a33ed2e916579041a 520acbd9d17067456a1cba768f4de6531f94b63b
+          git checkout --detach 8cbc0e03cf60f99619d9915a33ed2e916579041a
+          test "$(git rev-parse HEAD)" = "8cbc0e03cf60f99619d9915a33ed2e916579041a"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Record real conflict paths and bounded three-way hunks
         shell: bash
@@ -78,13 +78,14 @@ jobs:
           git diff --cc | head -c 120000 > "$RUNNER_TEMP/conflicts.txt" || true
           cat "$RUNNER_TEMP/conflicts.txt"
           if git rev-parse --verify MERGE_HEAD; then git merge --abort; fi
-          test "$(git rev-parse HEAD)" = "3dbd0d3cdc9a866a540b1330781175a17215b8a2"
+          test "$(git rev-parse HEAD)" = "8cbc0e03cf60f99619d9915a33ed2e916579041a"
           test -z "$(git status --porcelain)"
       - name: Execute donor copy baseline
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/source"
+          node --test tests/copy_guest_receipt.test.mjs
           cargo test --locked --test copy_doublebang --test borrow_export_l3
           cargo build --locked --bin attoc
           ATTOC="$PWD/target/debug/attoc" node tests/copy_doublebang_guest.mjs
