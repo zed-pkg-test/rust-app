@@ -1,0 +1,59 @@
+name: Public NET dispatch attribution experiment
+on:
+  push:
+    branches: [ci/public-net970-dispatch-attribution-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git c436ab722c727ee78e90229413a6b6d9b8dc405f
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = c436ab722c727ee78e90229413a6b6d9b8dc405f
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = ea4b16ba3a01aacadbb5b13a3c9db1712ffdfe91
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute native and managed dispatch attribution
+        working-directory: source
+        run: |
+          set -euo pipefail
+          lscpu
+          dir=experiments/OwnerCompletionPumpReference
+          dotnet build "$dir/OwnerCompletionPumpReference.csproj" -c Release --artifacts-path "$RUNNER_TEMP/managed"
+          dll="$RUNNER_TEMP/managed/bin/OwnerCompletionPumpReference/release/OwnerCompletionPumpReference.dll"
+          dotnet publish "$dir/OwnerCompletionPumpReference.csproj" -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true -p:TreatWarningsAsErrors=true --artifacts-path "$RUNNER_TEMP/aot" -o "$RUNNER_TEMP/publish"
+          bin="$RUNNER_TEMP/publish/OwnerCompletionPumpReference"
+          test ! -f "$RUNNER_TEMP/publish/OwnerCompletionPumpReference.dll"
+          timeout 180 "$bin" | tee "$RUNNER_TEMP/regression"
+          grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/regression"
+          grep -Fx 'DOTNET_OWNER_VALUE_TICKET_PASS reservations=131072 completions=65536 cancellations=65536 thread_allocated_bytes=0' "$RUNNER_TEMP/regression"
+          for mode in managed native; do
+            for run in 1 2 3; do
+              echo "CONTENDED_MODE $mode RUN $run"
+              if test "$mode" = managed; then timeout 180 dotnet "$dll" --contended; else timeout 180 "$bin" --contended; fi | tee "$RUNNER_TEMP/result"
+              grep -Fx 'DOTNET_OWNER_CONTENDED_PASS cases=10 completions=620000' "$RUNNER_TEMP/result"
+            done
+          done
+          for mode in managed native; do
+            echo "ATTRIBUTION_MODE $mode"
+            if test "$mode" = managed; then ATTO_ALLOC_ATTRIBUTION=1 timeout 180 dotnet "$dll" --contended; else ATTO_ALLOC_ATTRIBUTION=1 timeout 180 "$bin" --contended; fi | tee "$RUNNER_TEMP/attribution"
+            test "$(grep -c '^DOTNET_ALLOC_ATTR ' "$RUNNER_TEMP/attribution")" = 10
+          done
+          for strategy in blocking poll poll blocking; do
+            flag=0
+            if test "$strategy" = poll; then flag=1; fi
+            echo "DISPATCH_STRATEGY $strategy"
+            ATTO_OWNER_POLL="$flag" ATTO_ALLOC_ATTRIBUTION=1 timeout 180 "$bin" --contended | tee "$RUNNER_TEMP/dispatch"
+            test "$(grep -c "^DOTNET_DISPATCH_ATTR mode=$strategy " "$RUNNER_TEMP/dispatch")" = 10
+            grep -Fx 'DOTNET_OWNER_CONTENDED_PASS cases=10 completions=620000' "$RUNNER_TEMP/dispatch"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
