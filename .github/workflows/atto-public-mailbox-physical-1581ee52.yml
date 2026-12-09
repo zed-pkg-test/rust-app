@@ -1,0 +1,46 @@
+name: Public Atto Rust physical mailbox exact revision
+on:
+  push:
+    branches: ['ci/atto-public-mailbox-physical-1581ee52-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Source-free runner and compiler capacity
+        run: |
+          set -euo pipefail
+          rustc --version
+          printf 'fn main(){assert_eq!(2+2,4);}\n' > "$RUNNER_TEMP/probe.rs"
+          rustc "$RUNNER_TEMP/probe.rs" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+      - name: Anonymous public source exact revision
+        env:
+          SOURCE_HEAD: 1581ee528302d4c32d71b7f5e6df4b031610ea55
+          SOURCE_TREE: 147e859a313767e17859aba8b8f5f5f4b5130e39
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home"
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git "$SOURCE_HEAD"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object src/mailbox_receipt_heap_v1.rs)" = 2f502a3f4ec119ee875b7ca286c6ff7e5d8b911e
+          test "$(git hash-object src/mailbox_receipt_ledger_v1.rs)" = c1be47e37eee82968091bb34380b09365751d25e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute actual Rust crate physical and logical mailbox regressions
+        env:
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --lib mailbox_receipt_ledger_v1::tests -- --nocapture
+          cargo test --locked --lib mailbox_receipt_heap_v1::tests -- --nocapture
+          git diff --exit-code
