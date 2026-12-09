@@ -1,0 +1,92 @@
+name: Public sharded admission paired qualification
+on:
+  push:
+    branches: [ci/public-rust1753-cranelift843-admission-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public baseline and candidate
+        run: |
+          set -euo pipefail
+          for pair in baseline:d46b5fb4ac5fc95315266f6f0d9bd77d88a17b6a:72e3f8c48d02f7d1e644bf0707da1292cf240965 candidate:2bbf76281d6711288e1086fde88c55218b337c98:4ea0b1164d9c25a217bcdef0cc8088570b38349f; do
+            IFS=: read -r dir head tree <<< "$pair"
+            git init "$dir"
+            git -C "$dir" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$head"
+            git -C "$dir" checkout --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$head"
+            test "$(git -C "$dir" rev-parse 'HEAD^{tree}')" = "$tree"
+            test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          done
+          cmp baseline/verification/sharded-owner-completion-benchmark.rs candidate/verification/sharded-owner-completion-benchmark.rs
+      - name: Execute candidate regressions and paired benchmarks
+        run: |
+          set -euo pipefail
+          rustc --version
+          lscpu
+          scratch="$(mktemp -d "$RUNNER_TEMP/admission-XXXXXX")"
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" candidate/src/sharded_owner_completion.rs -o "$scratch/test-$opt"
+            timeout 90 "$scratch/test-$opt" --nocapture | tee "$scratch/result"
+            grep -F '11 passed; 0 failed; 0 ignored' "$scratch/result"
+            grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$scratch/result"
+          done
+          for variant in baseline candidate; do
+            rustc --edition=2021 -D warnings -C opt-level=3 "$variant/verification/sharded-owner-completion-benchmark.rs" -o "$scratch/$variant"
+          done
+          for variant in baseline candidate candidate baseline baseline candidate; do
+            echo "ADMISSION_MODE $variant"
+            timeout 180 "$scratch/$variant" | tee "$scratch/result"
+            grep -Fx 'SHARDED_BENCH_PASS cases=10 completions=1000000 allocator_control=1' "$scratch/result"
+          done
+          for dir in baseline candidate; do
+            test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+            git -C "$dir" log -1 --format="EXECUTED_${dir^^}_HEAD_TREE %H %T"
+          done
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public baseline and candidate
+        run: |
+          set -euo pipefail
+          for pair in baseline:cac5cad9380961b97014fcf514da99f488a3166a:225d779967afe7a31769ba6c85a6c3bc57018472 candidate:6e677d582ae8436c7bc95ca62af7a9bab8e9b7f6:2afd4508159eba76ca2feb50889cc04f72988aba; do
+            IFS=: read -r dir head tree <<< "$pair"
+            git init "$dir"
+            git -C "$dir" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$head"
+            git -C "$dir" checkout --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$head"
+            test "$(git -C "$dir" rev-parse 'HEAD^{tree}')" = "$tree"
+            test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          done
+          cmp baseline/verification/sharded-owner-completion-benchmark.rs candidate/verification/sharded-owner-completion-benchmark.rs
+      - name: Execute candidate regressions and paired benchmarks
+        run: |
+          set -euo pipefail
+          rustc --version
+          lscpu
+          scratch="$(mktemp -d "$RUNNER_TEMP/admission-XXXXXX")"
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" candidate/src/sharded_owner_completion.rs -o "$scratch/test-$opt"
+            timeout 90 "$scratch/test-$opt" --nocapture | tee "$scratch/result"
+            grep -F '11 passed; 0 failed; 0 ignored' "$scratch/result"
+            grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$scratch/result"
+          done
+          for variant in baseline candidate; do
+            rustc --edition=2021 -D warnings -C opt-level=3 "$variant/verification/sharded-owner-completion-benchmark.rs" -o "$scratch/$variant"
+          done
+          for variant in baseline candidate candidate baseline baseline candidate; do
+            echo "ADMISSION_MODE $variant"
+            timeout 180 "$scratch/$variant" | tee "$scratch/result"
+            grep -Fx 'SHARDED_BENCH_PASS cases=10 completions=1000000 allocator_control=1' "$scratch/result"
+          done
+          for dir in baseline candidate; do
+            test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+            git -C "$dir" log -1 --format="EXECUTED_${dir^^}_HEAD_TREE %H %T"
+          done
