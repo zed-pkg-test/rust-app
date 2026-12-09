@@ -1,0 +1,34 @@
+name: Public parametric sharded completion credit
+on:
+  push:
+    branches: [ci/public-conformance1708-shard-credit-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 68ade8f43b1510598c01b9feb7a478f2c0d25fa2
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 68ade8f43b1510598c01b9feb7a478f2c0d25fa2
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 5df5c955b134385706d365e45c17e5004e89ae99
+      - name: Install solver
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Execute exact proof
+        working-directory: source
+        run: |
+          set -euo pipefail
+          z3 -version
+          timeout 30 z3 -smt2 formal/sharded-completion-credit.smt2 | tee "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/proof"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
