@@ -1,0 +1,30 @@
+name: Public weighted capacity oracle
+on:
+  push:
+    branches: [ci/public-conformance1731-weighted-capacity-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 03ce90d60d23973de60499e00bfbc24425d1ccdf
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 03ce90d60d23973de60499e00bfbc24425d1ccdf
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = f2a6423e0f7456ed1f3abf5b16519afff545b157
+      - name: Execute exact bounded oracle
+        working-directory: source
+        run: |
+          set -euo pipefail
+          timeout 60 node formal/verify-weighted-shard-capacity.mjs | tee "$RUNNER_TEMP/result"
+          grep -Fx 'WEIGHTED_CAPACITY_PASS cases=4420 digest=c4dcad25' "$RUNNER_TEMP/result"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
