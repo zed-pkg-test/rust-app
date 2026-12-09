@@ -14,11 +14,11 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/rust"
-          git -C "$RUNNER_TEMP/rust" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 6675dd35dc9ec7e374bd4b1e66cf53ad25988323
+          git -C "$RUNNER_TEMP/rust" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 2bfd54657434494ce802a1d05a4f310bf6a50aee
           cd "$RUNNER_TEMP/rust"
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 6675dd35dc9ec7e374bd4b1e66cf53ad25988323
-          test "$(git rev-parse 'HEAD^{tree}')" = 183c524e8b2f763f697123924a63b0d3f2545bbe
+          test "$(git rev-parse HEAD)" = 2bfd54657434494ce802a1d05a4f310bf6a50aee
+          test "$(git rev-parse 'HEAD^{tree}')" = d05ed7b3dbebb312deec8c12463fbd5f76e83548
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Install pinned toolchain
         run: |
@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/rust"
-          ATTO_EXPECT_HEAD=6675dd35dc9ec7e374bd4b1e66cf53ad25988323 ATTO_EXPECT_TREE=183c524e8b2f763f697123924a63b0d3f2545bbe bash scripts/verify-list-pattern-guest.sh
+          ATTO_EXPECT_HEAD=2bfd54657434494ce802a1d05a4f310bf6a50aee ATTO_EXPECT_TREE=d05ed7b3dbebb312deec8c12463fbd5f76e83548 bash scripts/verify-list-pattern-guest.sh
       - name: Strict opt-in cache qualification
         run: |
           set -euo pipefail
