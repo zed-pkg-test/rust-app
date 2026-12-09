@@ -1,0 +1,37 @@
+name: Public Rust 1709 full-width free index
+on:
+  push:
+    branches: [ci/public-rust1709-full-width-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git c6d59b4a418c6d0280d839a7438ae01326d7cb03
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = c6d59b4a418c6d0280d839a7438ae01326d7cb03
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = bd3659fd660ab2e45f3aacc98ff0774ce388f3c1
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute full-width Rust reference
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/owner_completion_pump.rs)" = 2dc75c138e1e3e1f45ad5ba252e798c042cfcf20
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" src/owner_completion_pump.rs -o "$RUNNER_TEMP/pump"
+            timeout 90 "$RUNNER_TEMP/pump" --nocapture | tee "$RUNNER_TEMP/result"
+            grep -F '4 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/result"
+            grep -Fx 'RUST_OWNER_FREE_INDEX_PASS reservations=65536 boundary_cases=3' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
