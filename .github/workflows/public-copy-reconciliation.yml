@@ -1,0 +1,76 @@
+name: Public copy reconciliation evidence
+on:
+  push:
+    branches: [ci/public-compiler-copy-reconciliation-20261209]
+permissions: {}
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact public head and base
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git b5b773ab5b84d46332ce051c61dd89d162c7b96e d6294214ce76051de70b9c5381b389df0b72a152
+          git checkout --detach b5b773ab5b84d46332ce051c61dd89d162c7b96e
+          test "$(git rev-parse HEAD)" = "b5b773ab5b84d46332ce051c61dd89d162c7b96e"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Record real conflict paths and bounded three-way hunks
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff d6294214ce76051de70b9c5381b389df0b72a152 || test -n "$(git ls-files -u)"
+          git ls-files -u
+          git diff --name-only --diff-filter=U
+          git diff --cc --stat
+          git diff --cc | head -c 120000 > "$RUNNER_TEMP/conflicts.txt" || true
+          cat "$RUNNER_TEMP/conflicts.txt"
+          if git rev-parse --verify MERGE_HEAD; then git merge --abort; fi
+          test "$(git rev-parse HEAD)" = "b5b773ab5b84d46332ce051c61dd89d162c7b96e"
+          test -z "$(git status --porcelain)"
+      - name: Execute donor copy baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --test frontend/tests/copy_guest_receipt.test.mjs
+          cargo build --locked --manifest-path frontend/Cargo.toml --bin attoc
+          ATTOC="$PWD/frontend/target/debug/attoc" node frontend/tests/copy_modes_guest.mjs
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact public head and base
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-source.rs.git 453d8bea8316653bcfa53009030acb97acabf6ba 520acbd9d17067456a1cba768f4de6531f94b63b
+          git checkout --detach 453d8bea8316653bcfa53009030acb97acabf6ba
+          test "$(git rev-parse HEAD)" = "453d8bea8316653bcfa53009030acb97acabf6ba"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Record real conflict paths and bounded three-way hunks
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff 520acbd9d17067456a1cba768f4de6531f94b63b || test -n "$(git ls-files -u)"
+          git ls-files -u
+          git diff --name-only --diff-filter=U
+          git diff --cc --stat
+          git diff --cc | head -c 120000 > "$RUNNER_TEMP/conflicts.txt" || true
+          cat "$RUNNER_TEMP/conflicts.txt"
+          if git rev-parse --verify MERGE_HEAD; then git merge --abort; fi
+          test "$(git rev-parse HEAD)" = "453d8bea8316653bcfa53009030acb97acabf6ba"
+          test -z "$(git status --porcelain)"
+      - name: Execute donor copy baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --test copy_doublebang --test borrow_export_l3
