@@ -1,0 +1,61 @@
+name: Public Java deferred cancellation integration
+on:
+  push:
+    branches: [ci/public-java-3412-deferred-link-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+  SOURCE_HEAD: 2adfbabe9e6f4b9058da5874759814321bef8fa6
+  SOURCE_TREE: 288c8bff645ca47a159f1cbd451b62f2966aaac4
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute deferred link and inherited cancellation references
+        working-directory: source
+        run: |
+          set -euo pipefail
+          jdk="${JAVA_HOME_21_X64:?JDK 21 required}"
+          root=src/main/java/dev/oreslang/runtime
+          test "$(git hash-object "$root/TaskCancellation.java")" = 2a068a4ae9aaccb7f33ba1434c29a194e39c49ff
+          test "$(git hash-object "$root/TaskCancellationBatch.java")" = 29df8e7d6427c8eaf82a00d08a16f2faf934cbde
+          test "$(git hash-object "$root/TaskCancellationDispatch.java")" = ddecf30939e23cfe6fae2e7025897bdb09c50fa0
+          test "$(git hash-object verification/TaskCancellationLinkReceiptTest.java)" = c9e297c4a7dde87f73ab42174ab9c7882aad79ce
+          test "$(git hash-object verification/TaskCancellationDeferredLinkContractTest.java)" = 162c5fc0724bebf7e1f798508a8dbba2878eb9c6
+          "$jdk/bin/javac" -Xlint:all,-removal -Werror -d "$RUNNER_TEMP/classes" "$root"/TaskCancellation{,Batch,Dispatch}.java verification/TaskCancellation{LinkReceipt,DeferredLinkContract}Test.java tests/native/TaskCancellation{Batch,Dispatch,Runtime}Litmus.java
+          timeout 120s "$jdk/bin/java" -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.TaskCancellationLinkReceiptTest | tee "$RUNNER_TEMP/link.txt"
+          grep -E '^JAVA_LINK_RECEIPT_PASS closed=10000 immediate=1000 races=1536 delivered=[0-9]+ barrier=1$' "$RUNNER_TEMP/link.txt"
+          timeout 30s "$jdk/bin/java" -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.TaskCancellationDeferredLinkContractTest | tee "$RUNNER_TEMP/deferred.txt"
+          grep -Fx 'JAVA_DEFERRED_LINK_CHARACTERIZATION_PASS cases=5 closed_before_capture=2 controls=2 target_retirement=1' "$RUNNER_TEMP/deferred.txt"
+          for kind in Batch Dispatch Runtime; do
+            timeout 120s "$jdk/bin/java" -cp "$RUNNER_TEMP/classes" "dev.oreslang.runtime.TaskCancellation${kind}Litmus" | tee "$RUNNER_TEMP/litmus-$kind"
+            grep -E "^TASK_CANCELLATION_${kind^^}_LITMUS_PASS " "$RUNNER_TEMP/litmus-$kind"
+          done
+      - name: Execute mailbox implementation reference and bounded proof
+        working-directory: source
+        run: |
+          set -euo pipefail
+          jdk="${JAVA_HOME_21_X64:?JDK 21 required}"
+          test "$(git hash-object experiments/mailbox-spsc-v1/MailboxMpscCancelV1.java)" = 5711e849a2d3dc45d08b9bc069a73b370f6cfd72
+          test "$(git hash-object formal/MailboxFifoSettlementReference.mjs)" = bcc89c92843d1017a6d4e527bcd64f5192919d06
+          "$jdk/bin/javac" -Xlint:all -Werror -d "$RUNNER_TEMP/mailbox" experiments/mailbox-spsc-v1/MailboxMpscCancelV1.java
+          timeout 120s "$jdk/bin/java" -cp "$RUNNER_TEMP/mailbox" MailboxMpscCancelV1
+          timeout 120s "$jdk/bin/java" -Xint -cp "$RUNNER_TEMP/mailbox" MailboxMpscCancelV1
+          timeout 60s node formal/MailboxFifoSettlementReference.mjs | tee "$RUNNER_TEMP/model.txt"
+          grep -Fx 'ATTO_MAILBOX_FIFO_REFERENCE_PASS mutants=4' "$RUNNER_TEMP/model.txt"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
