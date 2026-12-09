@@ -1,0 +1,49 @@
+name: Public NET typed value tickets
+on:
+  push:
+    branches: [ci/public-net960-value-ticket-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git a09dc92aa1cdc237f3436be10ed49bb0ddac777c
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = a09dc92aa1cdc237f3436be10ed49bb0ddac777c
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = ed36e605b2902a62be08edd95e1bcc22f57c3d78
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute managed and native allocation qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          dir=experiments/OwnerCompletionPumpReference
+          test "$(git hash-object "$dir/Program.cs")" = c49d607001c9464b9d2a896443f271d1b7a9a03f
+          test "$(git hash-object "$dir/OwnerCompletionDifferential.cs")" = 52c7118532b38cb4efed050449370ffc67507bbd
+          dotnet --version
+          for cfg in Debug Release; do
+            dotnet build "$dir/OwnerCompletionPumpReference.csproj" -c "$cfg" --artifacts-path "$RUNNER_TEMP/artifacts-$cfg"
+            timeout 180 dotnet "$RUNNER_TEMP/artifacts-$cfg/bin/OwnerCompletionPumpReference/${cfg,,}/OwnerCompletionPumpReference.dll" | tee "$RUNNER_TEMP/result"
+            grep -Fx 'DOTNET_OWNER_VALUE_TICKET_PASS reservations=131072 completions=65536 cancellations=65536 thread_allocated_bytes=0' "$RUNNER_TEMP/result"
+            grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/result"
+            grep -Fx 'DOTNET_OWNER_PUMP_PASS completions=20000 races=256 reservations=65536 boundary_cases=3' "$RUNNER_TEMP/result"
+          done
+          dotnet publish "$dir/OwnerCompletionPumpReference.csproj" -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true -p:TreatWarningsAsErrors=true --artifacts-path "$RUNNER_TEMP/artifacts-aot" -o "$RUNNER_TEMP/publish"
+          bin="$RUNNER_TEMP/publish/OwnerCompletionPumpReference"
+          file "$bin"
+          readelf -h "$bin"
+          test ! -f "$RUNNER_TEMP/publish/OwnerCompletionPumpReference.dll"
+          timeout 180 "$bin" | tee "$RUNNER_TEMP/native-result"
+          grep -Fx 'DOTNET_OWNER_VALUE_TICKET_PASS reservations=131072 completions=65536 cancellations=65536 thread_allocated_bytes=0' "$RUNNER_TEMP/native-result"
+          grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/native-result"
+          grep -Fx 'DOTNET_OWNER_PUMP_PASS completions=20000 races=256 reservations=65536 boundary_cases=3' "$RUNNER_TEMP/native-result"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
