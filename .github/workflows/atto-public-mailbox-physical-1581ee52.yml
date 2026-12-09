@@ -17,8 +17,8 @@ jobs:
           "$RUNNER_TEMP/probe"
       - name: Anonymous public source exact revision
         env:
-          SOURCE_HEAD: 1581ee528302d4c32d71b7f5e6df4b031610ea55
-          SOURCE_TREE: 147e859a313767e17859aba8b8f5f5f4b5130e39
+          SOURCE_HEAD: 3457d58a1aba0a9e1f0b2d4a8ecd6d76a71bba46
+          SOURCE_TREE: d9b74d89bc171d351034ba06ab1698b0f0d8ba82
           GIT_TERMINAL_PROMPT: '0'
           GIT_CONFIG_NOSYSTEM: '1'
         run: |
@@ -32,8 +32,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
           test -z "$(git status --porcelain)"
-          test "$(git hash-object src/mailbox_receipt_heap_v1.rs)" = 2f502a3f4ec119ee875b7ca286c6ff7e5d8b911e
+          test "$(git hash-object src/mailbox_receipt_heap_v1.rs)" = a2b45667369ee1fb02fc4b2bf6632b59bf423552
           test "$(git hash-object src/mailbox_receipt_ledger_v1.rs)" = c1be47e37eee82968091bb34380b09365751d25e
+          test "$(git hash-object src/actor_slab_temporal_heap.rs)" = 5f1fe52248af44f11b776900067f58cd1fae6174
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute actual Rust crate physical and logical mailbox regressions
         env:
@@ -43,4 +44,5 @@ jobs:
           cd "$RUNNER_TEMP/source"
           cargo test --locked --lib mailbox_receipt_ledger_v1::tests -- --nocapture
           cargo test --locked --lib mailbox_receipt_heap_v1::tests -- --nocapture
+          cargo test --locked --lib actor_slab_temporal_heap::tests -- --nocapture
           git diff --exit-code
