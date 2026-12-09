@@ -1,0 +1,65 @@
+name: Public .NET structured checked Abs qualification
+on:
+  push:
+    branches: [ci/public-net-structured-abs-ba33b6de]
+    paths: ['.github/workflows/public-net-structured-abs-ba33b6de.yml']
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Checkout exact public source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/atto-public"
+          cd "$RUNNER_TEMP/atto-public"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git ba33b6de684b81f4085aaf0f3a5cd72094d3eabf
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = ba33b6de684b81f4085aaf0f3a5cd72094d3eabf
+          test "$(git rev-parse HEAD^{tree})" = 198396d986a04b61b9e808c37b8925782fa36f40
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute focused compiler regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-public"
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -c Release -- --dotnet-host-import | tee "$RUNNER_TEMP/host.txt"
+          grep -Fx NET_DOTNET_HOST_IMPORT_PASS "$RUNNER_TEMP/host.txt"
+      - name: Execute success and overflow native guests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-public"
+          for mode in nested boundary overflow; do
+            case "$mode" in
+              nested) expression='Math.Max(Math.Abs(-42),Math.Min(Math.Abs(-7),9))'; expected=42 ;;
+              boundary) expression='Math.Abs(-9223372036854775807)'; expected=9223372036854775807 ;;
+              overflow) expression='Math.Max(Math.Abs(-9223372036854775808),Math.Abs(-7))' ;;
+            esac
+            printf 'import dotnet "System.Math" as Math; pub fnc main():int{return %s;}\n' "$expression" > "$RUNNER_TEMP/$mode.atto"
+            bash scripts/publish-linux.sh "$RUNNER_TEMP/$mode.atto" "artifacts/structured-abs-$mode" --structured-dotnet-math
+            app="artifacts/structured-abs-$mode/linux-x64/oreslang-app"
+            bash verification/assert-linux-native-release.sh "$app"
+            status=0
+            "$app" > "$RUNNER_TEMP/stdout" 2> "$RUNNER_TEMP/stderr" || status=$?
+            if [[ "$mode" == overflow ]]; then
+              test "$status" -eq 70
+              test ! -s "$RUNNER_TEMP/stdout"
+              printf 'Oreslang arithmetic overflow\n' > "$RUNNER_TEMP/expected"
+              cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/stderr"
+            else
+              test "$status" -eq 0
+              test ! -s "$RUNNER_TEMP/stderr"
+              printf '%s\n' "$expected" > "$RUNNER_TEMP/expected"
+              cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/stdout"
+            fi
+            sha256sum "$RUNNER_TEMP/$mode.atto" "$app"
+            echo "NET_STRUCTURED_ABS_NATIVE_PASS $mode status=$status"
+          done
