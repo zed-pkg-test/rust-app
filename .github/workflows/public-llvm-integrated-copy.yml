@@ -107,7 +107,7 @@ jobs:
           PY
           git add frontend/src/ast.rs frontend/src/check.rs frontend/src/lib.rs frontend/src/parser.rs frontend/src/struct_value_guest.rs frontend/src/target_typed.rs frontend/tests/formal_parameter_metadata.rs
           test -z "$(git ls-files -u)"
-          git diff --cached --check
+          git diff --cached --check d6294214ce76051de70b9c5381b389df0b72a152
           echo "CANDIDATE_TREE $(git write-tree)"
           git diff --cached --stat d6294214ce76051de70b9c5381b389df0b72a152
       - name: Compile and qualify integrated frontend
