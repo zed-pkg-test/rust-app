@@ -1,0 +1,50 @@
+name: Public Atto browser copy reconciliation exact revision
+on:
+  push:
+    branches: ['ci/atto-public-llvm-flat-copy-e4ab529d-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EXPECTED: e4ab529d598f924aae08853de4b6d66ccfc07483
+      SOURCE_TREE: 45ca9050c0761e32545430a7a6a5d114c1387911
+    steps:
+      - name: Source-free capacity
+        run: |
+          set -euo pipefail
+          rustc --version
+          node --version
+          printf 'fn main(){assert_eq!(2+2,4);}\n' > "$RUNNER_TEMP/probe.rs"
+          rustc "$RUNNER_TEMP/probe.rs" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+      - name: Anonymous exact public source
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home"
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git "$EXPECTED"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object frontend/tests/flat_copy_guest.mjs)" = 9aa49a3efb0fbb772d67cfa27cdaf0d50e333dae
+          test "$(git hash-object frontend/tests/copy_guest_receipt.test.mjs)" = 9b11eba80a3812fff2984fad42c77a432ba335f5
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Compile and execute actual browser frontend guests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source/frontend"
+          cargo test --locked --offline --lib
+          cargo build --locked --offline --bin attoc
+          node --test tests/copy_guest_receipt.test.mjs
+          node tests/flat_copy_guest.mjs | tee "$RUNNER_TEMP/copy-cases.txt"
+          test "$(grep -c '^PASS ' "$RUNNER_TEMP/copy-cases.txt")" = 22
+          grep -Fx 'PASS two-field-snapshot 42' "$RUNNER_TEMP/copy-cases.txt"
+          grep -Fx 'PASS two-field-third-copy 42' "$RUNNER_TEMP/copy-cases.txt"
+          grep -Fx 'PASS mixed-scalar-snapshot 42' "$RUNNER_TEMP/copy-cases.txt"
+          git diff --exit-code
