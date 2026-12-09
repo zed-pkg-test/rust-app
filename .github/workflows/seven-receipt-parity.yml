@@ -1,0 +1,63 @@
+name: Exact public seven backend host receipt parity
+on:
+  push:
+    branches: [ci/public-receipt-parity-seven-20261208]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: rs
+            head: 520acbd9d17067456a1cba768f4de6531f94b63b
+          - backend: cranelift
+            head: b2a5afe3b68fa758f1eecec1ed1c934027a29cdf
+          - backend: java
+            head: d17b8f9f86fb17baffffd68ec58cf8763199be86
+          - backend: llvm
+            head: d6294214ce76051de70b9c5381b389df0b72a152
+          - backend: forge
+            head: 8c3cef78a828b1f23ec6d67ff37e38a70c502db0
+          - backend: wasm
+            head: edb167aca51944e832d596ef64f4a50a28c77e90
+          - backend: net
+            head: 679ae2665440c3dd4521f14c149a10b8222b6670
+    steps:
+      - name: Verify exact public oracle and backend
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          fetch_exact() {
+            git init "$3"
+            git -C "$3" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$1.git" "$2"
+            git -C "$3" checkout --detach FETCH_HEAD
+            test "$(git -C "$3" rev-parse HEAD)" = "$2"
+            git -C "$3" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact js 632d387d05750cb332bf704e561c2c8321ca82b9 "$RUNNER_TEMP/oracle"
+          test "$(git -C "$RUNNER_TEMP/oracle" rev-parse 'HEAD^{tree}')" = dcab9304c995dac686926d681b23620f5b941793
+          test "$(git -C "$RUNNER_TEMP/oracle" hash-object verification/receipt-host-product/replay.rs)" = d7b0c33451e79d1ee4b58c796d9b47148d489944
+          fetch_exact "$BACKEND" "$HEAD" "$RUNNER_TEMP/backend"
+      - name: Install pinned Rust and check host tools
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.88.0 --profile minimal
+          rustup default 1.88.0
+          rustc --version
+          rustc --edition=2021 -D warnings -O "$RUNNER_TEMP/oracle/verification/receipt-host-product/replay.rs" -o "$RUNNER_TEMP/replay"
+      - name: Actual backend ledger comparison and mutation controls
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/backend"
+          timeout 240s "$RUNNER_TEMP/replay" mutations "$BACKEND" | tee "$RUNNER_TEMP/result"
+          grep -Fx 'RECEIPT_ACCOUNTING_MUTATIONS_PASS baselines=2 traces=8192 transitions=294912 witnesses=3 mutants=3 HOST_ONLY' "$RUNNER_TEMP/result"
+          test -z "$(git status --porcelain --untracked-files=all)"
