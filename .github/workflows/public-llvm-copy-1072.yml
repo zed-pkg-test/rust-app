@@ -1,0 +1,34 @@
+name: Public LLVM copy conflict inventory and guest qualification
+on:
+  push:
+    branches: [ci/public-llvm-copy-1072-d8f68f15]
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact public source and integration base
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git d8f68f158d2d06ca059717c4b0b7921fa27608d0 d6294214ce76051de70b9c5381b389df0b72a152
+          git checkout --detach d8f68f158d2d06ca059717c4b0b7921fa27608d0
+          test "$(git rev-parse HEAD)" = "d8f68f158d2d06ca059717c4b0b7921fa27608d0"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git merge-base HEAD d6294214ce76051de70b9c5381b389df0b72a152
+          status=0
+          git merge-tree --write-tree HEAD d6294214ce76051de70b9c5381b389df0b72a152 > "$RUNNER_TEMP/merge-plan.txt" || status=$?
+          test "$status" -le 1
+          cat "$RUNNER_TEMP/merge-plan.txt"
+          echo "MERGE_PLAN_STATUS=$status"
+      - name: Execute host receipt controls and real browser copy guests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --test frontend/tests/copy_guest_receipt.test.mjs
+          cargo build --locked --manifest-path frontend/Cargo.toml --bin attoc
+          ATTOC="$PWD/frontend/target/debug/attoc" node frontend/tests/copy_modes_guest.mjs
