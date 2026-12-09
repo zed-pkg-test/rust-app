@@ -1,0 +1,46 @@
+name: Public Atto per-invocation select debt proof
+on:
+  push:
+    branches: ['ci/atto-public-select-invocation-a5e45f5e-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      EXPECTED: a5e45f5ef3cde09c3c7c03db894f55cf6bc20076
+      SOURCE_TREE: 559fa7bc241099e3a161d1f58c990d7a548a51b9
+    steps:
+      - name: Source-free capacity
+        run: |
+          set -euo pipefail
+          node -e 'if(2+2!==4)process.exit(1)'
+      - name: Anonymous exact public source
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-spec.git "$EXPECTED"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object tests/dynamic-select-debt-induction-v1.smt2)" = 80baed15c6976f6878fc1babdd2fd6c54ba0d88d
+          test "$(git hash-object tests/select-invocation-identity-v1.smt2)" = 4dccb2f97b1b4802fe56b42e980c9f05deec3e83
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute both debt and identity solvers
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected.txt"
+          for model in dynamic-select-debt-induction-v1 select-invocation-identity-v1; do
+            z3 -smt2 "tests/$model.smt2" | tee "$RUNNER_TEMP/$model.txt"
+            diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/$model.txt"
+            echo "PROOF_PASS $model"
+          done
+          git diff --exit-code
