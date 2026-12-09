@@ -1,0 +1,170 @@
+name: Shared source typed overflow recovery native parity
+on:
+  push:
+    branches: [ci/shared-typed-overflow-recovery-20261209]
+permissions: {}
+jobs:
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify immutable public source and shared fixtures
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/conformance"
+          cd "$RUNNER_TEMP/conformance"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git '8d7cef4b0403330905539b1b9f64ebd8cef3388a'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '8d7cef4b0403330905539b1b9f64ebd8cef3388a'
+          git log -1 --format='FIXTURE_HEAD_TREE %H %T'
+          cd fixtures/typed-overflow-recovery/v1
+          test "$(git hash-object normal.atto)" = a129b0dc76beb12d48fbe26cb8db7c6ffdbbd237
+          test "$(git hash-object multiply-overflow.atto)" = 57fefe3a20db57c385066dd4ec632024f4b770bc
+          test "$(git hash-object divide-overflow.atto)" = f7f34a3de4f076f4dcc50c44e08de4adf6268be7
+          test "$(git hash-object first-error.atto)" = 27aa2a125cbec217fd2d4c34019a07bd167c5a93
+          test "$(git hash-object divide-zero.atto)" = 8e9c908ef83bfdd5857eb1cbc71f69c8f9c1e77b
+          test "$(git hash-object helper-local.atto)" = a63552265483f11a9c867a69eb1fc557f1dcb292
+          test "$(git hash-object expected.tsv)" = 92e213ab4af0fabec1ff81240a430808fe4c3721
+          git init "$RUNNER_TEMP/cranelift"
+          cd "$RUNNER_TEMP/cranelift"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git '801ff9946b5eb9c1a656544f96c0816ff9853bf7'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '801ff9946b5eb9c1a656544f96c0816ff9853bf7'
+          test "$(git rev-parse HEAD^{tree})" = '7fee9cd9acb6cb0bed4aa0503d2fee1093aaf2fe'
+          git log -1 --format='COMPILER_HEAD_TREE %H %T'
+      - name: Build actual Cranelift compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y clang binutils
+          cd "$RUNNER_TEMP/cranelift"
+          cargo build --locked --release --bin orescranelift --target-dir "$RUNNER_TEMP/target"
+          sha256sum "$RUNNER_TEMP/target/release/orescranelift"
+      - name: Compile unchanged shared sources and execute native linked objects
+        run: |
+          set -euo pipefail
+          compiler="$RUNNER_TEMP/target/release/orescranelift"
+          fixtures="$RUNNER_TEMP/conformance/fixtures/typed-overflow-recovery/v1"
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          cd "$work"
+          cat > host.c <<'EOF'
+          #include <stdint.h>
+          #include <inttypes.h>
+          #include <stdio.h>
+          extern int32_t oreslang_scalar_entry(int64_t,int64_t,int64_t,int64_t,int64_t*);
+          int main(void) {
+              const int64_t prior=INT64_C(0x123456789abcdef);
+              int64_t out=prior;
+              int32_t status=oreslang_scalar_entry(0,0,0,0,&out);
+              if(status) {
+                  if(status!=2 || out!=prior) return 100;
+                  return 2;
+              }
+              printf("%" PRId64 "\n",out);
+              return 0;
+          }
+          EOF
+          count=0
+          while IFS=$'\t' read -r name category expected; do
+            if [ "$name" = case ]; then continue; fi
+            source="$fixtures/$name.atto"
+            timeout 30 "$compiler" emit-object "$source" > "$name.o" 2> compiler.stderr
+            test ! -s compiler.stderr
+            test -s "$name.o"
+            readelf -h "$name.o" > elf.txt
+            grep -q 'Type:.*REL' elf.txt
+            test -z "$(nm -u "$name.o")"
+            clang -std=c11 -Wall -Wextra -Werror -O2 host.c "$name.o" -o guest
+            status=0
+            timeout 20 ./guest > stdout 2> stderr || status=$?
+            test ! -s stderr
+            if [ "$category" = ok ]; then
+              test "$status" -eq 0
+              printf '%s\n' "$expected" > expected.txt
+              cmp expected.txt stdout
+            else
+              test "$category" = divide-zero
+              test "$status" -eq 2
+              test ! -s stdout
+            fi
+            sha256sum "$source" "$name.o" guest
+            echo "SHARED_RECOVERY_CASE backend=cranelift case=$name category=$category status=$status"
+            count=$((count+1))
+          done < "$fixtures/expected.tsv"
+          test "$count" -eq 6
+          test "$(git -C "$RUNNER_TEMP/cranelift" rev-parse HEAD)" = '801ff9946b5eb9c1a656544f96c0816ff9853bf7'
+          test "$(git -C "$RUNNER_TEMP/conformance" rev-parse HEAD)" = '8d7cef4b0403330905539b1b9f64ebd8cef3388a'
+          echo SHARED_RECOVERY_CRANELIFT_PASS cases=6
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Verify immutable public source and shared fixtures
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/conformance"
+          cd "$RUNNER_TEMP/conformance"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git '8d7cef4b0403330905539b1b9f64ebd8cef3388a'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '8d7cef4b0403330905539b1b9f64ebd8cef3388a'
+          git log -1 --format='FIXTURE_HEAD_TREE %H %T'
+          cd fixtures/typed-overflow-recovery/v1
+          test "$(git hash-object normal.atto)" = a129b0dc76beb12d48fbe26cb8db7c6ffdbbd237
+          test "$(git hash-object multiply-overflow.atto)" = 57fefe3a20db57c385066dd4ec632024f4b770bc
+          test "$(git hash-object divide-overflow.atto)" = f7f34a3de4f076f4dcc50c44e08de4adf6268be7
+          test "$(git hash-object first-error.atto)" = 27aa2a125cbec217fd2d4c34019a07bd167c5a93
+          test "$(git hash-object divide-zero.atto)" = 8e9c908ef83bfdd5857eb1cbc71f69c8f9c1e77b
+          test "$(git hash-object helper-local.atto)" = a63552265483f11a9c867a69eb1fc557f1dcb292
+          test "$(git hash-object expected.tsv)" = 92e213ab4af0fabec1ff81240a430808fe4c3721
+          git init "$RUNNER_TEMP/net"
+          cd "$RUNNER_TEMP/net"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git '4b73b3a498e6e176a16ba8d62fd3938d540aafef'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '4b73b3a498e6e176a16ba8d62fd3938d540aafef'
+          test "$(git rev-parse HEAD^{tree})" = '431cc366237dfc49cadb98feb396bd23c8c1f1c8'
+          git log -1 --format='COMPILER_HEAD_TREE %H %T'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install native toolchain
+        run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Publish unchanged shared sources and execute actual NativeAOT binaries
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/net"
+          fixtures="$RUNNER_TEMP/conformance/fixtures/typed-overflow-recovery/v1"
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          count=0
+          while IFS=$'\t' read -r name category expected; do
+            if [ "$name" = case ]; then continue; fi
+            source="$fixtures/$name.atto"
+            out="artifacts/shared-recovery-$name"
+            test ! -e "$out"
+            bash scripts/publish-linux.sh "$source" "$out" --structured
+            app="$out/linux-x64/oreslang-app"
+            bash verification/assert-linux-native-release.sh "$app"
+            status=0
+            timeout 20 "$app" > "$work/stdout" 2> "$work/stderr" || status=$?
+            if [ "$category" = ok ]; then
+              test "$status" -eq 0
+              test ! -s "$work/stderr"
+              printf '%s\n' "$expected" > "$work/expected"
+              cmp "$work/expected" "$work/stdout"
+            else
+              test "$category" = divide-zero
+              test "$status" -eq 70
+              test ! -s "$work/stdout"
+              printf 'Oreslang division by zero\n' > "$work/expected"
+              cmp "$work/expected" "$work/stderr"
+            fi
+            sha256sum "$source" "$app"
+            echo "SHARED_RECOVERY_CASE backend=net case=$name category=$category status=$status"
+            count=$((count+1))
+          done < "$fixtures/expected.tsv"
+          test "$count" -eq 6
+          test "$(git rev-parse HEAD)" = '4b73b3a498e6e176a16ba8d62fd3938d540aafef'
+          test "$(git -C "$RUNNER_TEMP/conformance" rev-parse HEAD)" = '8d7cef4b0403330905539b1b9f64ebd8cef3388a'
+          echo SHARED_RECOVERY_NET_PASS cases=6
