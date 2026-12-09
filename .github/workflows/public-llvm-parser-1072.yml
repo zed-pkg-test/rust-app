@@ -14,9 +14,9 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 67a6c7a8d0c7e55d2bde560cbc908afa1b03ffc7
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git e43c2e7283588676a6f9e9429305f2c01125807e
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "67a6c7a8d0c7e55d2bde560cbc908afa1b03ffc7"
+          test "$(git rev-parse HEAD)" = "e43c2e7283588676a6f9e9429305f2c01125807e"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute full copy corpus with exact diagnostic checking
         shell: bash
