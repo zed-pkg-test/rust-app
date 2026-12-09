@@ -1,0 +1,78 @@
+name: Public logical shard admission qualification
+on:
+  push:
+    branches: [ci/public-rust1763-cranelift849-logical-admission-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git eaf9490373628881a5364a97418009139a78d41d
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = eaf9490373628881a5364a97418009139a78d41d
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 68817f0b6394d70bc7d46a1502910db0d384b6c9
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute exact logical admission and feedback comparison
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustc --version
+          lscpu
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" src/sharded_owner_completion.rs -o "$RUNNER_TEMP/tests-$opt"
+            timeout 90 "$RUNNER_TEMP/tests-$opt" --nocapture | tee "$RUNNER_TEMP/result"
+            grep -F '15 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/result"
+            grep -Fx 'LOGICAL_ADMISSION_PASS' "$RUNNER_TEMP/result"
+            grep -Fx 'SHARDED_OWNER_PASS completions=8000 producers=8 shards=4' "$RUNNER_TEMP/result"
+            grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/result"
+          done
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/sharded-owner-completion-benchmark.rs -o "$RUNNER_TEMP/bench"
+          for run in 1 2 3; do
+            ATTO_REVERSE="$((run % 2))" timeout 180 "$RUNNER_TEMP/bench" | tee "$RUNNER_TEMP/result"
+            grep -Fx 'LIMIT_BENCH_PASS cases=18 completions=2880000 allocator_control=1' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 2e1877814255b2115e95f0969f730c9b1ef71e39
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 2e1877814255b2115e95f0969f730c9b1ef71e39
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 340a557f224ac302dbbb6f76e9ae8461d780bec8
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute exact logical admission and feedback comparison
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustc --version
+          lscpu
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" src/sharded_owner_completion.rs -o "$RUNNER_TEMP/tests-$opt"
+            timeout 90 "$RUNNER_TEMP/tests-$opt" --nocapture | tee "$RUNNER_TEMP/result"
+            grep -F '15 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/result"
+            grep -Fx 'LOGICAL_ADMISSION_PASS' "$RUNNER_TEMP/result"
+            grep -Fx 'SHARDED_OWNER_PASS completions=8000 producers=8 shards=4' "$RUNNER_TEMP/result"
+            grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/result"
+          done
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/sharded-owner-completion-benchmark.rs -o "$RUNNER_TEMP/bench"
+          for run in 1 2 3; do
+            ATTO_REVERSE="$((run % 2))" timeout 180 "$RUNNER_TEMP/bench" | tee "$RUNNER_TEMP/result"
+            grep -Fx 'LIMIT_BENCH_PASS cases=18 completions=2880000 allocator_control=1' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
