@@ -1,0 +1,33 @@
+name: Public LLVM integrated compiler conflict inspection
+on:
+  push:
+    branches: [ci/public-llvm-integrated-copy-20261209]
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact donor and main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git 82163eaabc4201ccb7be9af7938ee3c52145c8e3 d6294214ce76051de70b9c5381b389df0b72a152
+          git checkout --detach 82163eaabc4201ccb7be9af7938ee3c52145c8e3
+          test "$(git rev-parse HEAD)" = "82163eaabc4201ccb7be9af7938ee3c52145c8e3"
+          git log -1 --format='DONOR %H %T'
+          git log -1 --format='BASE %H %T' d6294214ce76051de70b9c5381b389df0b72a152
+      - name: Record current complete merge hunks
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          git -c user.name=CI -c user.email=ci@example.invalid merge --no-commit --no-ff d6294214ce76051de70b9c5381b389df0b72a152 || test -n "$(git ls-files -u)"
+          git ls-files -u
+          git diff --cc
+          git diff --cached --stat d6294214ce76051de70b9c5381b389df0b72a152
+          git merge --abort
+          test "$(git rev-parse HEAD)" = "82163eaabc4201ccb7be9af7938ee3c52145c8e3"
+          test -z "$(git status --porcelain)"
