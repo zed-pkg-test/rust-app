@@ -1,0 +1,69 @@
+name: Public Atto refreshed select stack
+on:
+  push:
+    branches: ['ci/atto-public-select-refresh-93cf68a9-20261209']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - head: 93cf68a98c203b0b13b26c2480973e8712e3463c
+            tree: 94bf6e0709df23333877c439cf145e22e593a41d
+            oracle: 140bd20ed137837e52e3a03525ece79c91b7d2ac
+            induction: 'no'
+          - head: 979d385cd17e3d882eee1287d8c67e62311e0ca7
+            tree: aaa942875f46f172db29aa9e4fc4d17238346a06
+            oracle: ffb0329850c182f8ccca5ca238e77e5be2dbb684
+            induction: 'no'
+          - head: 513c5e46e2c8713020ea47e0b016d6882135949e
+            tree: 14987c4812f2ceb35212ebea90f61a3bbc38e7f6
+            oracle: ffb0329850c182f8ccca5ca238e77e5be2dbb684
+            induction: 'yes'
+    env:
+      EXPECTED: ${{ matrix.head }}
+      SOURCE_TREE: ${{ matrix.tree }}
+      ORACLE: ${{ matrix.oracle }}
+      INDUCTION: ${{ matrix.induction }}
+    steps:
+      - name: Source-free capacity
+        run: |
+          set -euo pipefail
+          node --version
+          node -e 'if(2+2!==4)process.exit(1)'
+      - name: Anonymous exact public source
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/anonymous-home" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$HOME"
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-spec.git "$EXPECTED"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object tests/suspension-contract-reference.mjs)" = "$ORACLE"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute counted, suspension and resource oracles
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --test tests/counted-select-reference.test.mjs
+          node tests/suspension-contract-reference.mjs
+          node tests/guarantee-resource-accounting-v1-model.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 tests/guarantee-resource-accounting-v1.smt2 | tee "$RUNNER_TEMP/actual.txt"
+          printf '%s\n' unsat unsat unsat sat unsat unsat > "$RUNNER_TEMP/expected.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
+          if [ "$INDUCTION" = yes ]; then
+            test "$(git hash-object tests/dynamic-select-debt-induction-v1.smt2)" = 80baed15c6976f6878fc1babdd2fd6c54ba0d88d
+            z3 -smt2 tests/dynamic-select-debt-induction-v1.smt2 | tee "$RUNNER_TEMP/induction.txt"
+            printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/induction-expected.txt"
+            diff -u "$RUNNER_TEMP/induction-expected.txt" "$RUNNER_TEMP/induction.txt"
+          fi
+          git diff --exit-code
