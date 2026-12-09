@@ -1,0 +1,48 @@
+name: Public LLVM published integration exact-head qualification
+on:
+  push:
+    branches: [ci/public-llvm-integrated-head-90da0c24]
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact public two-parent merge commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 90da0c2415701bcea929f64eb646d1cb079ab103
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "90da0c2415701bcea929f64eb646d1cb079ab103"
+          test "$(git rev-parse HEAD^{tree})" = "b335ebf9fd85c2226b8a0f70d18c82b700f2b0c0"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute integrated frontend regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --manifest-path frontend/Cargo.toml --all-targets
+          node --test frontend/tests/copy_guest_receipt.test.mjs
+          cargo build --locked --manifest-path frontend/Cargo.toml --bin attoc
+          ATTOC="$PWD/frontend/target/debug/attoc" node frontend/tests/copy_modes_guest.mjs | tee "$RUNNER_TEMP/copy.log"
+          test "$(grep -c '^PASS ' "$RUNNER_TEMP/copy.log")" -eq 74
+      - name: Replay both exact abstract ownership models
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object formal/exclusive-overload-authority-v1.smt2)" = ec75b55c96e10d3557bffb114ab5d392f2e06339
+          test "$(git hash-object formal/copy-root-group-authority-v1.smt2)" = beb75e0ca22279ead3fc3b63ca74b5e8ccc53a40
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          z3 -smt2 formal/exclusive-overload-authority-v1.smt2 > "$RUNNER_TEMP/authority.log"
+          z3 -smt2 formal/copy-root-group-authority-v1.smt2 > "$RUNNER_TEMP/root.log"
+          cat "$RUNNER_TEMP/authority.log" "$RUNNER_TEMP/root.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/expected-authority"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected-root"
+          cmp "$RUNNER_TEMP/expected-authority" "$RUNNER_TEMP/authority.log"
+          cmp "$RUNNER_TEMP/expected-root" "$RUNNER_TEMP/root.log"
