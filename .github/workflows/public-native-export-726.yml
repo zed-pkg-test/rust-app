@@ -1,0 +1,30 @@
+name: Public Rust native export qualification
+on:
+  push:
+    branches: [ci/public-native-export-726-de15f7a4]
+permissions: {}
+jobs:
+  native-export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public source without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git de15f7a45b0cbe5c9eb1b1a37bfa3571ca6d9238
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "de15f7a45b0cbe5c9eb1b1a37bfa3571ca6d9238"
+          git rev-parse HEAD HEAD^{tree}
+      - name: Compile and execute native export regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source/native"
+          rustc --version
+          cargo --version
+          cargo fmt --all -- --check
+          cargo test --locked --test declarative_export_trailing_boundary
+          cargo test --locked --all-targets
