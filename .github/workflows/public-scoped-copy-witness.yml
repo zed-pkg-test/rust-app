@@ -14,9 +14,9 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 2f8c8b76b3525a13467cdb160bbef45ecee7baec
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git a483d4cd4879d0e557b466a9637ded6787ed7a3d
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "2f8c8b76b3525a13467cdb160bbef45ecee7baec"
+          test "$(git rev-parse HEAD)" = "a483d4cd4879d0e557b466a9637ded6787ed7a3d"
           test "$(git hash-object formal/scoped-shallow-copy-transition-v1.mjs)" = "72ff3bad720eca0636a0b1ce97cdeb2eb3a50b7a"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Replay exact checked-in finite witness model
@@ -36,7 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/source"
-          test "$(git hash-object formal/scoped-shallow-copy-candidate-v1.rs)" = "74d28a1055becda1c151d69eac7460624ed161c6"
+          test "$(git hash-object formal/scoped-shallow-copy-candidate-v1.rs)" = "a4661f45f25521b570116c1c20fc9cff3ca39639"
           rustc --version
           rustc --edition=2021 -D warnings --test formal/scoped-shallow-copy-candidate-v1.rs -o "$RUNNER_TEMP/witness-tests"
           "$RUNNER_TEMP/witness-tests"
