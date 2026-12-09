@@ -1,0 +1,35 @@
+name: Public Forge cooperative completion scheduler
+on:
+  push:
+    branches: [ci/public-forge986-scheduler-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  scheduler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 1f539273600d113240808c0c212b7aefd4a41a60
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 1f539273600d113240808c0c212b7aefd4a41a60
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = d8a0dd8d1fcbab8d868fdf1644f8e189c3c646ed
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Build and execute existing scheduler target
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object runtime/ActorCooperativeScheduler.hpp)" = 24adaf233f175f73c0effa2a42409f6ce2582f79
+          test "$(git hash-object runtime/OwnerCompletionPump.hpp)" = 4a6c620c46fa10e01c343ab6cf575a37020b6568
+          test "$(git hash-object verification/actor_cooperative_scheduler_test.cpp)" = a6cc46e2fda3ffe67e523e4ae1a6f853e7e0fcf1
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Debug
+          cmake --build "$RUNNER_TEMP/build" --target oresforge_cooperative_actor_scheduler --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" -R '^forge_cooperative_actor_scheduler_host_v1$' --no-tests=error --output-on-failure
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
