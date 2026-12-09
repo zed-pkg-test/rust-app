@@ -14,9 +14,9 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git e43c2e7283588676a6f9e9429305f2c01125807e
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 662902cfd3797ee5d7ba4fd4d30ee651fa05f82b
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "e43c2e7283588676a6f9e9429305f2c01125807e"
+          test "$(git rev-parse HEAD)" = "662902cfd3797ee5d7ba4fd4d30ee651fa05f82b"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute full copy corpus with exact diagnostic checking
         shell: bash
@@ -28,3 +28,16 @@ jobs:
           cargo build --locked --manifest-path frontend/Cargo.toml --bin attoc
           ATTOC="$PWD/frontend/target/debug/attoc" node frontend/tests/copy_modes_guest.mjs | tee "$RUNNER_TEMP/copy.log"
           test "$(grep -c '^PASS ' "$RUNNER_TEMP/copy.log")" -eq 74
+
+      - name: Execute exact overload authority formal model
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object formal/exclusive-overload-authority-v1.smt2)" = ec75b55c96e10d3557bffb114ab5d392f2e06339
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          z3 -smt2 formal/exclusive-overload-authority-v1.smt2 | tee "$RUNNER_TEMP/authority.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/expected"
+          cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/authority.log"
