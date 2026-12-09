@@ -1,0 +1,41 @@
+name: Public exact-head Rust typed recovery Wasm
+on:
+  push:
+    branches: [ci/rust-typed-overflow-wasm-20261209]
+permissions: {}
+jobs:
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch immutable public source and corpus
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/compiler"
+          cd "$RUNNER_TEMP/compiler"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git '6d4b59a2c81888e4332b3c9082d2eada78e4a124'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '6d4b59a2c81888e4332b3c9082d2eada78e4a124'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/typed_overflow_wasm_v1.rs)" = fd49f17aca2da738892e645be1b4331a95611b6c
+          test "$(git hash-object tests/typed_overflow_wasm_v1.sh)" = 89d4acff182e5af0a006c06cd3b1a06dc4836e5c
+          git init "$RUNNER_TEMP/fixture"
+          git -C "$RUNNER_TEMP/fixture" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 397adb1457bcc24df855b91bc0f7965f1d8057c5
+          git -C "$RUNNER_TEMP/fixture" checkout --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/fixture" log -1 --format='FIXTURE_HEAD_TREE %H %T'
+      - name: Build actual Rust compiler
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/compiler"
+          rustc --version
+          cargo build --locked --release --bin attoc --target-dir "$RUNNER_TEMP/build"
+          sha256sum "$RUNNER_TEMP/build/release/attoc"
+      - name: Execute actual compiled Wasm and invalid source controls
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/compiler"
+          bash tests/typed_overflow_wasm_v1.sh "$RUNNER_TEMP/build/release/attoc" "$RUNNER_TEMP/fixture/fixtures/nested-typed-recovery"
+          test "$(git rev-parse HEAD)" = '6d4b59a2c81888e4332b3c9082d2eada78e4a124'
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
