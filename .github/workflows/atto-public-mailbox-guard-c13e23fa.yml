@@ -17,8 +17,8 @@ jobs:
           "$RUNNER_TEMP/probe"
       - name: Anonymous public source exact revision
         env:
-          SOURCE_HEAD: b8c2a9b9e6999f89cf69958b6e222f1caccb999e
-          SOURCE_TREE: 1cd8b3d7bd54ce684e485d0ef7ef0c0218df1c96
+          SOURCE_HEAD: ecf3b106197c7d72c7ac5649fbeac57ee5db414a
+          SOURCE_TREE: 82d72103c2ec6972630c0814d36aada626ed00a7
           GIT_TERMINAL_PROMPT: '0'
           GIT_CONFIG_NOSYSTEM: '1'
         run: |
@@ -32,7 +32,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
           test -z "$(git status --porcelain)"
-          test "$(git hash-object experiments/mailbox-writer-guard-v1.rs)" = 71ad1697b7683e78a9df4884541c7a17717554ba
+          test "$(git hash-object experiments/mailbox-writer-guard-v1.rs)" = 852e1c7d7812a25e99ddc25085d2deed699fadc8
           test "$(git hash-object experiments/lexical-child-debt-v1.rs)" = 39ae00b520c42015a6ce853907e477576b85cb5e
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Execute actual Rust host reference and compile-fail controls
