@@ -1,0 +1,82 @@
+name: Public managed contended completion
+on:
+  push:
+    branches: [ci/public-java3464-net967-contended-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 80a4094671585e762da928a09780a24cd91ae5e4
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 80a4094671585e762da928a09780a24cd91ae5e4
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 5662a8c0ee7c6dc26da25e6fcc9631253155019c
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+      - name: Execute native and managed contended references
+        working-directory: source
+        run: |
+          set -euo pipefail
+          lscpu
+          native-image --version
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/OwnerCompletionPump.java verification/java/dev/oreslang/runtime/OwnerCompletion{Contended,ContendedAllocation,Differential}Test.java
+          timeout 90 java -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.OwnerCompletionDifferentialTest | tee "$RUNNER_TEMP/diff"
+          grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/diff"
+          native-image --no-fallback -cp "$RUNNER_TEMP/classes" -o "$RUNNER_TEMP/contended" dev.oreslang.runtime.OwnerCompletionContendedTest
+          for mode in jvm native; do
+            for run in 1 2 3; do
+              echo "CONTENDED_MODE $mode RUN $run"
+              if test "$mode" = jvm; then timeout 180 java -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.OwnerCompletionContendedAllocationTest; else timeout 180 "$RUNNER_TEMP/contended"; fi | tee "$RUNNER_TEMP/result"
+              grep -Fx 'JAVA_OWNER_CONTENDED_PASS cases=10 completions=620000' "$RUNNER_TEMP/result"
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 898238a9e7addb0e4a630c8d23ff0e38fcd24326
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 898238a9e7addb0e4a630c8d23ff0e38fcd24326
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = b10c248357755fd2023cd3e8a0c3c79acef288b4
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute native and managed contended references
+        working-directory: source
+        run: |
+          set -euo pipefail
+          lscpu
+          dir=experiments/OwnerCompletionPumpReference
+          dotnet build "$dir/OwnerCompletionPumpReference.csproj" -c Release --artifacts-path "$RUNNER_TEMP/managed"
+          dll="$RUNNER_TEMP/managed/bin/OwnerCompletionPumpReference/release/OwnerCompletionPumpReference.dll"
+          dotnet publish "$dir/OwnerCompletionPumpReference.csproj" -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true -p:TreatWarningsAsErrors=true --artifacts-path "$RUNNER_TEMP/aot" -o "$RUNNER_TEMP/publish"
+          bin="$RUNNER_TEMP/publish/OwnerCompletionPumpReference"
+          test ! -f "$RUNNER_TEMP/publish/OwnerCompletionPumpReference.dll"
+          timeout 180 "$bin" | tee "$RUNNER_TEMP/regression"
+          grep -Fx 'ATTO_OWNER_TRACE_V1_PASS decisions=65536 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/regression"
+          grep -Fx 'DOTNET_OWNER_VALUE_TICKET_PASS reservations=131072 completions=65536 cancellations=65536 thread_allocated_bytes=0' "$RUNNER_TEMP/regression"
+          for mode in managed native; do
+            for run in 1 2 3; do
+              echo "CONTENDED_MODE $mode RUN $run"
+              if test "$mode" = managed; then timeout 180 dotnet "$dll" --contended; else timeout 180 "$bin" --contended; fi | tee "$RUNNER_TEMP/result"
+              grep -Fx 'DOTNET_OWNER_CONTENDED_PASS cases=10 completions=620000' "$RUNNER_TEMP/result"
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
