@@ -134,6 +134,15 @@ jobs:
                   assert s.count("Method {")==5
                   s=s.replace("Method {","Method { mutable_receiver: false,")
               p.write_text(s)
+          # Donor expected all branching to be unexportable. Current main has
+          # structured-cfg-v1 tests with exact edges. Keep the donor source as a
+          # positive control, and retain all unrelated unavailable-shape checks.
+          p=Path("tests/borrow_export_l3_donor_integration.rs")
+          s=p.read_text()
+          s=edit(s,'        ("pub fnc main(): int { val int x = 1; if x > 0 then return 1; fi return 2; }", "branching"),\n',"")
+          s=edit(s,'while i < 3 { i = i + 1; } return i; }", "loops")','while i < 3 { i = i + 1; } return i; }", "reassignment")')
+          s += '\n#[test]\nfn previously_unsupported_branch_now_exports_cfg() {\n    let r = main_record("pub fnc main(): int { val int x = 1; if x > 0 then return 1; fi return 2; }");\n    assert_eq!(code(&r), None);\n    assert!(!r.prefix_at_error);\n    assert!(r.mir.is_ok());\n}\n'
+          p.write_text(s)
           print("RUST_EIGHT_PATHS_STAGED_FOR_QUALIFICATION")
           PY
           git add src/collection_layout_storage.rs src/check/inline_factory.rs src/check/task_desugar.rs src/bounded_set_guest.rs src/check.rs src/check/direct_lambda.rs src/lib.rs src/parser.rs src/struct_value_guest.rs tests/borrow_export_l3.rs tests/copy_doublebang.rs tests/copy_doublebang_guest.mjs tests/borrow_export_l3_donor_integration.rs tests/copy_doublebang_donor_integration.rs
@@ -146,7 +155,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/source"
           cargo check --locked --all-targets
-          cargo test --locked --test copy_doublebang --test copy_doublebang_donor_integration --test borrow_export_l3 --test borrow_export_l3_donor_integration
+          cargo test --locked --no-fail-fast --test copy_doublebang --test copy_doublebang_donor_integration --test borrow_export_l3 --test borrow_export_l3_donor_integration
           node --test tests/copy_guest_receipt.test.mjs
           cargo build --locked --bin attoc
           ATTOC="$PWD/target/debug/attoc" node tests/copy_doublebang_guest.mjs
