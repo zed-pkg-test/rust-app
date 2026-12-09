@@ -1,0 +1,41 @@
+name: Public Java 3413 mailbox writer guard
+on:
+  push:
+    branches: [ci/public-java-3413-writer-guard-20261209]
+permissions: {}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_CONFIG_GLOBAL: /dev/null
+  SOURCE_HEAD: 6afd98672ebcda1ce344ade6eb87119eff057022
+  SOURCE_TREE: f74fcd8d1c139a726ae7029467c17ccec9c0b768
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+      - name: Execute Java guard reference in default and interpreted modes
+        working-directory: source
+        run: |
+          set -euo pipefail
+          jdk="${JAVA_HOME_21_X64:?JDK 21 required}"
+          test "$(git hash-object experiments/mailbox-spsc-v1/MailboxWriterGuardV1.java)" = 008e2b5fc75b60ec214f3e172a1cac45b02b2737
+          "$jdk/bin/java" -version
+          "$jdk/bin/javac" -Xlint:all -Werror -d "$RUNNER_TEMP/guard" experiments/mailbox-spsc-v1/MailboxWriterGuardV1.java
+          for mode in default interpreted; do
+            flags=()
+            if test "$mode" = interpreted; then flags=(-Xint); fi
+            timeout 60s "$jdk/bin/java" "${flags[@]}" -cp "$RUNNER_TEMP/guard" MailboxWriterGuardV1 | tee "$RUNNER_TEMP/$mode.txt"
+            grep -Fx 'ATTO_JAVA_MAILBOX_WRITER_GUARD_PASS schedules=6 tickets=4000 delivered=3428 cancelled=572' "$RUNNER_TEMP/$mode.txt"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
