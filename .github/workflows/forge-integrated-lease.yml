@@ -1,0 +1,123 @@
+name: Exact public Forge integrated continuation leases
+on:
+  push:
+    branches: [ci/public-forge-lease-d678a08-20261208]
+permissions:
+  contents: read
+jobs:
+  generation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/forge"
+          git -C "$RUNNER_TEMP/forge" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git d678a08d160ff844106836584fdf38a9e3e94b25
+          git -C "$RUNNER_TEMP/forge" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/forge" rev-parse HEAD)" = d678a08d160ff844106836584fdf38a9e3e94b25
+          test "$(git -C "$RUNNER_TEMP/forge" rev-parse 'HEAD^{tree}')" = 03eef11b1c22172dbb1af611f0fe6075165fbd17
+          test "$(git -C "$RUNNER_TEMP/forge" hash-object .github/workflows/native-continuation-generation-model.yml)" = 9808a2b307bb3b7d27e260198f27f92365352b3b
+          git -C "$RUNNER_TEMP/forge" log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original qualification body
+        env:
+          EXPECTED_HEAD: d678a08d160ff844106836584fdf38a9e3e94b25
+          CXX: ${{ matrix.cxx }}
+        run: |
+          cd "$RUNNER_TEMP/forge"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/native_continuation_generation_model.cpp)" = 026ce90e8c5d2e3d904cea86233cabcf64ff6d28
+          test "$(git hash-object shared/oreslang/runtime/NativeSelectContinuationFence.hpp)" = b32c6f198d00cdcb1e40df40cb3829fcc2dc814c
+          for mode in optimized sanitized; do
+            flags=(-O2)
+            if [ "$mode" = sanitized ]; then flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all); fi
+            "$CXX" -std=c++20 -pthread -Wall -Wextra -Wpedantic -Werror "${flags[@]}" -Ishared tests/native_continuation_generation_model.cpp -o "$RUNNER_TEMP/generation"
+            "$CXX" -std=c++20 -pthread -Wall -Wextra -Wpedantic -Werror "${flags[@]}" -Ishared tests/native_continuation_external_lease.cpp -o "$RUNNER_TEMP/external-lease"
+            timeout 120 "$RUNNER_TEMP/external-lease" > "$RUNNER_TEMP/external-$mode.out" 2> "$RUNNER_TEMP/external-$mode.err"
+            test ! -s "$RUNNER_TEMP/external-$mode.err"
+            grep -Fx 'EXTERNAL_LEASE_DIRECTED_PASS cases=5' "$RUNNER_TEMP/external-$mode.out"
+            timeout 120 "$RUNNER_TEMP/generation" > "$RUNNER_TEMP/$mode.out" 2> "$RUNNER_TEMP/$mode.err"
+            test ! -s "$RUNNER_TEMP/$mode.err"
+            cat "$RUNNER_TEMP/$mode.out"
+            grep -Ex 'GENERATION_MODEL_PASS initial=one words=161051 transitions=805255 reused=[1-9][0-9]* stale_claims=[1-9][0-9]* exhausted=0 retained=[1-9][0-9]*' "$RUNNER_TEMP/$mode.out"
+            grep -Ex 'GENERATION_MODEL_PASS initial=near_max words=161051 transitions=805255 reused=[1-9][0-9]* stale_claims=[1-9][0-9]* exhausted=[1-9][0-9]* retained=[1-9][0-9]*' "$RUNNER_TEMP/$mode.out"
+            grep -Fx 'GENERATION_DIRECTED_PASS cases=3' "$RUNNER_TEMP/$mode.out"
+          done
+          diff "$RUNNER_TEMP/optimized.out" "$RUNNER_TEMP/sanitized.out"
+          git diff --exit-code HEAD --
+  multi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/forge"
+          git -C "$RUNNER_TEMP/forge" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git d678a08d160ff844106836584fdf38a9e3e94b25
+          git -C "$RUNNER_TEMP/forge" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/forge" rev-parse HEAD)" = d678a08d160ff844106836584fdf38a9e3e94b25
+          test "$(git -C "$RUNNER_TEMP/forge" rev-parse 'HEAD^{tree}')" = 03eef11b1c22172dbb1af611f0fe6075165fbd17
+          test "$(git -C "$RUNNER_TEMP/forge" hash-object .github/workflows/native-continuation-multi-lease.yml)" = 7c703777f5e334090e454f97edb6478c80ef4895
+          git -C "$RUNNER_TEMP/forge" log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original qualification body
+        env:
+          EXPECTED_HEAD: d678a08d160ff844106836584fdf38a9e3e94b25
+          CXX: ${{ matrix.cxx }}
+        run: |
+          cd "$RUNNER_TEMP/forge"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/native_continuation_multi_lease_model.cpp)" = 9e6e60b86465398ba185689553e7e10960700b6d
+          test "$(git hash-object shared/oreslang/runtime/NativeSelectContinuationFence.hpp)" = b32c6f198d00cdcb1e40df40cb3829fcc2dc814c
+          for mode in optimized sanitized; do
+            flags=(-O2)
+            if [ "$mode" = sanitized ]; then flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all); fi
+            "$CXX" -std=c++20 -pthread -Wall -Wextra -Wpedantic -Werror "${flags[@]}" -Ishared tests/native_continuation_multi_lease_model.cpp -o "$RUNNER_TEMP/model"
+            timeout 120 "$RUNNER_TEMP/model" > "$RUNNER_TEMP/$mode.out" 2> "$RUNNER_TEMP/$mode.err"
+            test ! -s "$RUNNER_TEMP/$mode.err"
+            cat "$RUNNER_TEMP/$mode.out"
+            printf '%s\n' 'MULTI_LEASE_PASS initial=one profile=0 words=50625 steps=202500 calls=198804 two_held=18 partial_release=0 third_admission=10 stale_claims=648 exhausted=0' 'MULTI_LEASE_PASS initial=one profile=1 words=50625 steps=202500 calls=175390 two_held=22297 partial_release=2038 third_admission=2138 stale_claims=17093 exhausted=0' 'MULTI_LEASE_PASS initial=one profile=2 words=50625 steps=202500 calls=175390 two_held=143542 partial_release=22068 third_admission=2138 stale_claims=27006 exhausted=0' 'MULTI_LEASE_PASS initial=near_max profile=0 words=50625 steps=202500 calls=198804 two_held=18 partial_release=0 third_admission=10 stale_claims=645 exhausted=1171' 'MULTI_LEASE_PASS initial=near_max profile=1 words=50625 steps=202500 calls=175390 two_held=22297 partial_release=2038 third_admission=2138 stale_claims=17093 exhausted=53' 'MULTI_LEASE_PASS initial=near_max profile=2 words=50625 steps=202500 calls=175390 two_held=143542 partial_release=22068 third_admission=2138 stale_claims=27006 exhausted=2' | diff - "$RUNNER_TEMP/$mode.out"
+          done
+          git diff --exit-code HEAD --
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/forge"
+          git -C "$RUNNER_TEMP/forge" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git d678a08d160ff844106836584fdf38a9e3e94b25
+          git -C "$RUNNER_TEMP/forge" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/forge" rev-parse HEAD)" = d678a08d160ff844106836584fdf38a9e3e94b25
+          test "$(git -C "$RUNNER_TEMP/forge" rev-parse 'HEAD^{tree}')" = 03eef11b1c22172dbb1af611f0fe6075165fbd17
+          test "$(git -C "$RUNNER_TEMP/forge" hash-object .github/workflows/external-lease-accounting.yml)" = 2d74dc191f40de5e079721c361d6b7bde2d37ae0
+          git -C "$RUNNER_TEMP/forge" log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original qualification body
+        env:
+          EXPECTED_HEAD: d678a08d160ff844106836584fdf38a9e3e94b25
+        run: |
+          cd "$RUNNER_TEMP/forge"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/formal/external_lease_accounting.smt2)" = f95e64784987e3679a013ed77512ba9d8e1d7e38
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 verification/formal/replay_external_lease_accounting.py
