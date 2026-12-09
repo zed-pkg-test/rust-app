@@ -1,0 +1,36 @@
+name: Exact public receipt slot conservation proof
+on:
+  push:
+    branches: [ci/public-receipt-slot-proof-d0f24c6-20261208]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public model source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/conformance"
+          git -C "$RUNNER_TEMP/conformance" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git d0f24c6602cf36f5c38f22a7458be681e1dea080
+          cd "$RUNNER_TEMP/conformance"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d0f24c6602cf36f5c38f22a7458be681e1dea080
+          test "$(git rev-parse 'HEAD^{tree}')" = b86c10b2902ce5d6ec5fedeb863fd9128850f588
+          test "$(git hash-object formal/ReceiptSlotConservation.smt2)" = 5cc288534f967c51053758e7647295a38077f138
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute solver and exact transcript
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          cd "$RUNNER_TEMP/conformance"
+          timeout 60s z3 -smt2 formal/ReceiptSlotConservation.smt2 > "$RUNNER_TEMP/result" 2> "$RUNNER_TEMP/err"
+          test ! -s "$RUNNER_TEMP/err"
+          cat "$RUNNER_TEMP/result"
+          { for ((i=0;i<14;i++)); do echo unsat; done; for ((i=0;i<5;i++)); do echo sat; done; } | diff - "$RUNNER_TEMP/result"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo 'RECEIPT_SLOT_CONSERVATION_PASS UNSAT=14 SAT=5 ABSTRACT_ONLY'
