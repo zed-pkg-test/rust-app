@@ -29,18 +29,20 @@ jobs:
           test "$(git hash-object tests/owner_completion_pump_test.cpp)" = 1f79bcd793da83148444bc3c7edbd3a35cb81338
           test "$(git hash-object tests/owner_completion_free_index_test.cpp)" = c08ca298ed16128e24f146caab797ef4d4d07fee
           test "$(git hash-object tests/owner_completion_differential_test.cpp)" = 36b931db71584e04b1e6355afcee87ef8eb35b2c
+          scratch="$(mktemp -d "$RUNNER_TEMP/native-XXXXXX")"
           for suite in pump free_index differential; do
             for opt in -O0 -O2; do
-              g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime "tests/owner_completion_${suite}_test.cpp" -o "$RUNNER_TEMP/pump"
-              timeout 90 "$RUNNER_TEMP/pump" | tee "$RUNNER_TEMP/$suite-$opt"
+              g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime "tests/owner_completion_${suite}_test.cpp" -o "$scratch/$suite-$opt"
+              timeout 90 "$scratch/$suite-$opt" | tee "$RUNNER_TEMP/$suite-$opt"
             done
-            clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime "tests/owner_completion_${suite}_test.cpp" -o "$RUNNER_TEMP/pump-san"
-            ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/pump-san" | tee "$RUNNER_TEMP/$suite-san"
+            clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime "tests/owner_completion_${suite}_test.cpp" -o "$scratch/$suite-san-build"
+            install -m 0755 "$scratch/$suite-san-build" "$scratch/$suite-san-exec"
+            ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$scratch/$suite-san-exec" | tee "$RUNNER_TEMP/$suite-san"
             for mode in -O0 -O2 san; do
               case "$suite" in
                 pump) grep -Fx 'OWNER_PUMP_PASS 20000 completions; 256 cancel/complete races; stale/foreign/exception/drain and 16 exhausted reservations checked' "$RUNNER_TEMP/$suite-$mode";;
                 free_index) grep -Fx 'OWNER_FREE_INDEX_PASS reservations=65536 boundary_cases=3' "$RUNNER_TEMP/$suite-$mode";;
-                differential) grep -E '^NATIVE_OWNER_DIFFERENTIAL_PASS decisions=65536 scenarios=128 digest=[0-9a-f]+$' "$RUNNER_TEMP/$suite-$mode";;
+                differential) grep -Fx 'NATIVE_OWNER_DIFFERENTIAL_PASS decisions=65536 scenarios=128 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/$suite-$mode";;
               esac
             done
           done
@@ -73,18 +75,20 @@ jobs:
           test "$(git hash-object verification/owner_completion_pump_test.cpp)" = 7059cdb309ff45e4b2eab464c7027090579399e6
           test "$(git hash-object verification/owner_completion_free_index_test.cpp)" = c08ca298ed16128e24f146caab797ef4d4d07fee
           test "$(git hash-object verification/owner_completion_differential_test.cpp)" = 36b931db71584e04b1e6355afcee87ef8eb35b2c
+          scratch="$(mktemp -d "$RUNNER_TEMP/native-XXXXXX")"
           for suite in pump free_index differential; do
             for opt in -O0 -O2; do
-              g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "verification/owner_completion_${suite}_test.cpp" -o "$RUNNER_TEMP/pump"
-              timeout 90 "$RUNNER_TEMP/pump" | tee "$RUNNER_TEMP/$suite-$opt"
+              g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "verification/owner_completion_${suite}_test.cpp" -o "$scratch/$suite-$opt"
+              timeout 90 "$scratch/$suite-$opt" | tee "$RUNNER_TEMP/$suite-$opt"
             done
-            clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "verification/owner_completion_${suite}_test.cpp" -o "$RUNNER_TEMP/pump-san"
-            ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/pump-san" | tee "$RUNNER_TEMP/$suite-san"
+            clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "verification/owner_completion_${suite}_test.cpp" -o "$scratch/$suite-san-build"
+            install -m 0755 "$scratch/$suite-san-build" "$scratch/$suite-san-exec"
+            ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$scratch/$suite-san-exec" | tee "$RUNNER_TEMP/$suite-san"
             for mode in -O0 -O2 san; do
               case "$suite" in
                 pump) grep -Fx 'OWNER_PUMP_PASS 20000 completions; 256 cancel/complete races; stale/foreign/exception/drain and 16 exhausted reservations checked' "$RUNNER_TEMP/$suite-$mode";;
                 free_index) grep -Fx 'OWNER_FREE_INDEX_PASS reservations=65536 boundary_cases=3' "$RUNNER_TEMP/$suite-$mode";;
-                differential) grep -E '^NATIVE_OWNER_DIFFERENTIAL_PASS decisions=65536 scenarios=128 digest=[0-9a-f]+$' "$RUNNER_TEMP/$suite-$mode";;
+                differential) grep -Fx 'NATIVE_OWNER_DIFFERENTIAL_PASS decisions=65536 scenarios=128 digest=58e4eb32c7fc0937' "$RUNNER_TEMP/$suite-$mode";;
               esac
             done
           done
