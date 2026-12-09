@@ -16,10 +16,10 @@ jobs:
         run: |
           set -euo pipefail
           git init source
-          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git c436ab722c727ee78e90229413a6b6d9b8dc405f
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 7dffeda0fba54edcbb79696be7cfad9467d129a4
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = c436ab722c727ee78e90229413a6b6d9b8dc405f
-          test "$(git -C source rev-parse 'HEAD^{tree}')" = ea4b16ba3a01aacadbb5b13a3c9db1712ffdfe91
+          test "$(git -C source rev-parse HEAD)" = 7dffeda0fba54edcbb79696be7cfad9467d129a4
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 98e93c7543e2690734d6e3b17d10e78fea923d9c
           test -z "$(git -C source status --porcelain --untracked-files=all)"
       - name: Execute native and managed dispatch attribution
         working-directory: source
