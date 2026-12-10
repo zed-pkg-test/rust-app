@@ -1,0 +1,144 @@
+name: NET exact explicit rethrow and nested Native AOT qualification
+on:
+  push:
+    branches: [ci/atto-net-explicit-rethrow-20261210]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Exact public checkout and root tree verification
+        working-directory: .
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 643efc415a6de765b10d2ad6ab54ed305febc72d
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 643efc415a6de765b10d2ad6ab54ed305febc72d
+          test "$(git -C source rev-parse HEAD^{tree})" = 695756035818fc267b83f676d94a8d45613634a4
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/foreign-math-native-parity.yml)" = 1cc94b9b964733fbd9cdb43040abfb8965928c3c
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Execute exact-source native guests without fallback
+        env:
+          EXPECTED: '643efc415a6de765b10d2ad6ab54ed305febc72d'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          expressions=('Math.Max(Math.Abs(-42), 10)' 'Math.Max(Math.Abs(-7), 19)' 'Math.Max(Math.Abs(0), -1)' 'Math.Max(Math.Min(42, 70), Math.Abs(-9))' 'Math.Min(-9223372036854775808, 9223372036854775807)')
+          expected=(42 19 0 42 -9223372036854775808)
+          for i in 0 1 2 3 4; do
+            printf 'import dotnet "System.Math" as Math;\npub fnc main() -> int { return %s; }\n' "${expressions[$i]}" > "$work/case.atto"
+            out="artifacts/foreign-math-case-$i"
+            test ! -e "$out"
+            bash scripts/publish-linux.sh "$work/case.atto" "$out" --dotnet-math
+            app="$out/linux-x64/oreslang-app"
+            bash verification/assert-linux-native-release.sh "$app"
+            printf '%s\n' "${expected[$i]}" > "$work/expected"
+            "$app" > "$work/actual" 2> "$work/stderr"
+            cmp "$work/expected" "$work/actual"
+            test ! -s "$work/stderr"
+            sha256sum "$work/case.atto" "$app"
+          done
+          echo 'FOREIGN_MATH_NATIVE_PARITY_PASS positive=5'
+
+      - name: Execute focused compiler and generated managed exception regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -c Release -- --dotnet-host-import | tee "$RUNNER_TEMP/host-overflow.txt"
+          grep -Fx NET_DOTNET_HOST_IMPORT_PASS "$RUNNER_TEMP/host-overflow.txt"
+      - name: Execute structured NativeAOT guest-local overflow recovery
+        env:
+          EXPECTED: '643efc415a6de765b10d2ad6ab54ed305febc72d'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          prefix='import dotnet "System.Math" as Math; '
+          handler=' } catch(err){if err is type ArithmeticOverflowError{return 73;}else{throw err;}} finally{} }'
+          for mode in success direct helper uncaught; do
+            case "$mode" in
+              success) body="pub fnc main():int{try{return Math.Abs(-42);$handler"; expected=42 ;;
+              direct) body="pub fnc main():int{try{return Math.Abs(-9223372036854775808);$handler"; expected=73 ;;
+              helper) body="fnc inner(int x):int{return Math.Abs(x);} fnc outer(int x):int{return inner(x);} pub fnc main():int{try{return outer(-9223372036854775808);$handler"; expected=73 ;;
+              uncaught) body='pub fnc main():int{return Math.Abs(-9223372036854775808);}' ;;
+            esac
+            printf '%s%s\n' "$prefix" "$body" > "$work/$mode.atto"
+            out="artifacts/structured-overflow-$mode"
+            test ! -e "$out"
+            bash scripts/publish-linux.sh "$work/$mode.atto" "$out" --structured-dotnet-math
+            app="$out/linux-x64/oreslang-app"
+            bash verification/assert-linux-native-release.sh "$app"
+            status=0
+            "$app" > "$work/stdout" 2> "$work/stderr" || status=$?
+            if [ "$mode" = uncaught ]; then
+              test "$status" -eq 70
+              test ! -s "$work/stdout"
+              printf 'Oreslang arithmetic overflow\n' > "$work/expected"
+              cmp "$work/expected" "$work/stderr"
+            else
+              test "$status" -eq 0
+              test ! -s "$work/stderr"
+              printf '%s\n' "$expected" > "$work/expected"
+              cmp "$work/expected" "$work/stdout"
+            fi
+            sha256sum "$work/$mode.atto" "$app"
+            echo "NET_STRUCTURED_OVERFLOW_NATIVE_PASS $mode status=$status"
+          done
+      - name: Execute unchanged v3 nested Native AOT sources
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          fixture="$RUNNER_TEMP/recovery-corpus"
+          git init -q "$fixture"
+          git -C "$fixture" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9b092f4281961405e9e1a872f73b35101ca471c8
+          git -C "$fixture" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$fixture" rev-parse HEAD)" = 9b092f4281961405e9e1a872f73b35101ca471c8
+          test "$(git -C "$fixture" rev-parse HEAD^{tree})" = 8aa11452d3605f98fa9153cb20237f71034b8357
+          git -C "$fixture" fsck --full
+          dir="$fixture/fixtures/nested-typed-recovery/v3"
+          test "$(git hash-object "$dir/expected.tsv")" = 83ee26c95723a519f9d4a1a2e6c7cd779624da8d
+          count=0
+          while IFS=$'\t' read -r label category expected; do
+            if [[ "$label" == case ]]; then continue; fi
+            out="artifacts/nested-v3-$label"
+            bash scripts/publish-linux.sh "$dir/$label.atto" "$out"
+            app="$out/linux-x64/oreslang-app"
+            bash verification/assert-linux-native-release.sh "$app"
+            rc=0
+            timeout 30 "$app" > "$RUNNER_TEMP/guest.out" 2> "$RUNNER_TEMP/guest.err" || rc=$?
+            if [[ "$category" == ok ]]; then
+              test "$rc" = 0
+              test ! -s "$RUNNER_TEMP/guest.err"
+              printf '%s\n' "$expected" | diff - "$RUNNER_TEMP/guest.out"
+            else
+              test "$category" = divide-zero
+              test "$rc" = 70
+              test ! -s "$RUNNER_TEMP/guest.out"
+              printf '%s\n' 'Oreslang division by zero' | diff - "$RUNNER_TEMP/guest.err"
+            fi
+            echo "NET_NESTED_V3_PASS $label status=$rc"
+            count=$((count+1))
+          done < "$dir/expected.tsv"
+          test "$count" = 10
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'NET_NESTED_V3_TOTAL cases=10'
