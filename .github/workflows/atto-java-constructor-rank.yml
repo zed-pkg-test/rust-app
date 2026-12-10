@@ -1,0 +1,42 @@
+name: Java constructor delegation exact head
+on:
+  push:
+    branches: [ci/atto-java-constructor-rank-20261210]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sha: a62b0ab6b6f8019a7933551a692b676e76e0a9e8
+            test: 'ConstructorDelegationTest,ConstructorSemanticIrTest,ConstructorFailureCleanupTest,ConstructorDispatchSafetyTest'
+          - sha: 0a0e2786d04170338569801462cbb48e7992ba86
+            test: 'ConstructorDelegationRanksTest,ConstructorDelegationTest,ConstructorSemanticIrTest,ConstructorFailureCleanupTest,ConstructorDispatchSafetyTest'
+    steps:
+      - name: Checkout exact public Java compiler
+        env:
+          SHA: ${{ matrix.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.java.git
+          git -c credential.helper= fetch --depth=1 origin "$SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Execute exact compiler constructor tests
+        working-directory: source
+        env:
+          TESTS: ${{ matrix.test }}
+        run: |
+          java -version
+          mvn -B -ntp -Dtest="$TESTS" -Dsurefire.failIfNoSpecifiedTests=true test
