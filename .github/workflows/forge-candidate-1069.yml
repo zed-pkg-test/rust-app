@@ -1,7 +1,8 @@
 name: Forge candidate 1069 named-binding and cross-pool proof qualification
 on:
-  push:
-    branches: [forge-candidate-1069-run-20261210]
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/forge-candidate-1069.yml']
 permissions:
   contents: read
 jobs:
