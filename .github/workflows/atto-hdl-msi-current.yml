@@ -1,0 +1,43 @@
+name: Atto exact public current HDL MSI qualification
+on:
+  push:
+    branches: [ci/atto-public-hdl-msi-current-20261210]
+permissions:
+  contents: read
+jobs:
+  msi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public HDL tree and full formal and simulation qualification
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.hdl.git fd61785d4e9c52196af0967111845b5061a30486
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = fd61785d4e9c52196af0967111845b5061a30486
+          test "$(git rev-parse HEAD^{tree})" = c471a23b253dee28d360152320656052275bdab2
+          export EXPECTED=fd61785d4e9c52196af0967111845b5061a30486
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object --no-filters tests/hardware-msi-model.mjs)" = c03e6e81bffe470ca605be669be5d1ffdaa56b34
+          node tests/hardware-msi-model.mjs
+          test "$(git hash-object --no-filters tests/hardware-msi-transient-model.mjs)" = 36f3e7f917af9788d7762d3a8a600fd1b0b81843
+          node tests/hardware-msi-transient-model.mjs
+          test "$(git hash-object --no-filters tests/hardware-coherence-ack-fence.mjs)" = c966ccb1fdcb544be50cf24ccc6dd0313d5cf56e
+          node tests/hardware-coherence-ack-fence.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y yosys iverilog
+          node tests/hardware-msi-rtl-formal.mjs
+          node tests/hardware-msi-netlist.mjs
+          test "$(git hash-object --no-filters tests/hardware-msi-multi-address.mjs)" = 8591c0bca65d65a91d8823a3caa3bad359c3bb31
+          node tests/hardware-msi-multi-address.mjs
+          node tests/hardware-msi-two-address-formal.mjs
+          node tests/hardware-msi-two-address-netlist.mjs
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
