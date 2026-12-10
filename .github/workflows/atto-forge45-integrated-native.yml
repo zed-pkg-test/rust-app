@@ -84,20 +84,26 @@ jobs:
           grep -F 'OK' "$RUNNER_TEMP/manifest-python.out"
           node --test tests/ecosystem-member-identity-gate-20261105.test.mjs
           python3 scripts/verify_integration_manifest.py --repository-root "$PWD"
-      - name: Replay external lease SMT proof and mutation controls
+      - name: Verify direct external lease SMT obligations
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends z3
           z3 --version
+          z3 verification/formal/external_lease_accounting.smt2
           z3 verification/formal/external_lease_accounting.smt2 > "$RUNNER_TEMP/external-lease-direct.out" 2> "$RUNNER_TEMP/external-lease-direct.err"
           test ! -s "$RUNNER_TEMP/external-lease-direct.err"
           test "$(grep -Ec '^(sat|unsat)$' "$RUNNER_TEMP/external-lease-direct.out")" = 12
           test "$(grep -Ec '^unsat$' "$RUNNER_TEMP/external-lease-direct.out")" = 8
           test "$(grep -Ec '^sat$' "$RUNNER_TEMP/external-lease-direct.out")" = 4
-          cat "$RUNNER_TEMP/external-lease-direct.out"
-          python3 -u verification/formal/replay_external_lease_accounting.py
+          echo EXTERNAL_LEASE_DIRECT_SMT_PASS
+      - name: Execute five external lease mutation controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -u verification/formal/replay_external_lease_accounting.py 2>&1 | tee "$RUNNER_TEMP/external-lease-mutations.out"
+          grep -Fx 'EXTERNAL_LEASE_MODEL_PASS unsat=8 sat=4 mutants=5' "$RUNNER_TEMP/external-lease-mutations.out"
           test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
           test -z "$(git status --porcelain --untracked-files=all)"
