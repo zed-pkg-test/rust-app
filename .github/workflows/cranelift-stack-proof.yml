@@ -19,7 +19,7 @@ jobs:
           git -C source checkout --detach FETCH_HEAD
           test "$(git -C source rev-parse HEAD)" = 6b692f98fb233384030da8a984c69498ab575548
           test "$(git -C source rev-parse HEAD^{tree})" = 11cb5c74542dc9a272d14fbd790f68b5c5885da4
-          test "$(git -C source hash-object src/owner_storage_v1.rs)" = 9647327b62822644fb7c059d6fcbf77f12f6d89e
+          test "$(git -C source hash-object src/owner_storage_v1.rs)" = e09d5de8013ec8b0f747ad7aeb0e68198ad9393d
           test "$(git -C source hash-object formal/ContinuationLease.smt2)" = 0864fdb4fc72e94b12c0433fe8539e2c02e6dfe1
           test "$(git -C source hash-object formal/OwnerPrefixTransactionV1.smt2)" = 1312c1df51b47b20d0c13942d3d7021ec15a8b2d
           test "$(git -C source hash-object formal/OwnerScopeCancellationComposition.smt2)" = 075b8889307ed247f899250a63062b43f539baa2
