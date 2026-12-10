@@ -1,0 +1,84 @@
+name: Exact public exceptional SSA proof batch
+on:
+  push:
+    branches: ['ci/exceptional-ssa-five-prs-20261210']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { repo: atto-source.java, head: 85ecb6edffb1a16e2dbc225aa09e552604511f08, tree: dc025308a1672aa9696b3c92d67cb8d5e8d8f1d4 }
+          - { repo: atto-source.llvm, head: 2f2e948af261c9f448f98bc62c055eb19b8f5a1a, tree: 9e40fa5490935f300847e87d9503cedae3d54702 }
+          - { repo: atto-source.rs, head: 0ec169b357d53c8391280af266f4379184fcbfb0, tree: b0361a726d2e9106a464ffffd9209ffbf3b22600 }
+          - { repo: atto-source.cranelift, head: 85c8d0be9e8a7e32698fad5bf143cb845812b224, tree: de6742d22f4406a4f1410d52606b0e0da5d98bf2 }
+          - { repo: atto-platform-conformance, head: 0f1bd130dd940a8e4bed337cf824b7cf6e98c4ff, tree: 90bdd12e2f17ff37c0fa250e26f46025fe994c10 }
+    steps:
+      - name: Verify exact public source
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD: ${{ matrix.head }}
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git fsck --full
+          test -z "$(git status --porcelain)"
+      - name: Execute exact shared proof and four formula mutations
+        env:
+          REPO: ${{ matrix.repo }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          if [ "$REPO" = atto-platform-conformance ]; then
+            root=formal/exceptional-ssa
+            test "$(git hash-object tests/exceptional-ssa-oracle.py)" = b8bb3e4385cfcabe33ebaaaf6e74e6ac39b21d4f
+            python3 -I tests/exceptional-ssa-oracle.py | tee "$RUNNER_TEMP/oracle"
+            grep -Fx 'EXCEPTIONAL_SSA_ORACLE_PASS fault_vectors=8 value_combinations=2048 mutants=4/4' "$RUNNER_TEMP/oracle"
+          else
+            root=verification/exceptional-ssa
+            test "$(git hash-object .github/workflows/exceptional-ssa-proof.yml)" = 44692de2823bd958c876ff6acb456db148fd51c2
+          fi
+          test "$(git hash-object "$root/exceptional_ssa.smt2")" = dc46c18f7de14e9ca670a749dd01e0b3aca950c9
+          test "$(git hash-object "$root/expected.txt")" = ed32e24a4c5f7a6b9d7eaf8cde4b120c10e3ce9d
+          python3 -I - "$root" <<'PY'
+          from pathlib import Path
+          import subprocess, sys
+          root = Path(sys.argv[1])
+          model = (root / "exceptional_ssa.smt2").read_text()
+          expected = (root / "expected.txt").read_text().splitlines()
+          if expected != ["unsat"] * 6 + ["sat"] * 4:
+              raise RuntimeError("unexpected canonical transcript")
+          def solve(source):
+              r = subprocess.run(["z3","-in","-smt2"], input=source, text=True, capture_output=True, timeout=60, check=True)
+              out = r.stdout.splitlines()
+              if r.stderr or len(out) != 10 or any(x not in ("sat","unsat") for x in out):
+                  raise RuntimeError("invalid transcript")
+              return out
+          if solve(model) != expected:
+              raise RuntimeError("baseline mismatch")
+          for name, old, new, index in [
+              ("ignore-fault", "(and running (not fault))", "running", 0),
+              ("ignore-running", "(and running (not fault))", "(not fault)", 0),
+              ("always-normal-value", "(ite normal v2 fallback)", "v2", 3),
+              ("earlier-ssa-value", "(ite normal v2 fallback)", "(ite normal v0 fallback)", 5),
+          ]:
+              if model.count(old) != 1 or expected[index] != "unsat" or solve(model.replace(old,new,1))[index] != "sat":
+                  raise RuntimeError("undetected mutation: " + name)
+              print("EXCEPTIONAL_SSA_MUTANT_DETECTED", name)
+          print("EXCEPTIONAL_SSA_MODEL_PASS 6 UNSAT 4 SAT 4 MUTANTS ABSTRACT_ONLY")
+          PY
+          test -z "$(git status --porcelain)"
+          git log -1 --format='QUALIFIED_HEAD %H TREE %T'
