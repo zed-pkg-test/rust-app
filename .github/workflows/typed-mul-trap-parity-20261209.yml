@@ -1,0 +1,81 @@
+name: Public exact-head Java and JavaScript typed multiplication recovery
+on:
+  push:
+    branches: [ci/typed-mul-trap-parity-20261209]
+permissions: {}
+jobs:
+  javascript:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch immutable public js source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git '24328b5b002cd9ca9b3404e1cfa362818eb54157'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '24328b5b002cd9ca9b3404e1cfa362818eb54157'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute actual generated ESM typed trap recovery
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object tests/typed-mul-trap.mjs)" = 8f98921ac7d90cf066853f4feadba5c56f21e24d
+          node tests/typed-mul-trap.mjs | tee "$RUNNER_TEMP/typed-mul.log"
+          node --jitless tests/typed-mul-trap.mjs | tee "$RUNNER_TEMP/typed-mul-jitless.log"
+          grep -Fx 'JS_TYPED_MUL_TRAP_PASS calls=845 values=99 overflows=70 foreign=5 terminal=1 reuse=1' "$RUNNER_TEMP/typed-mul.log"
+          cmp "$RUNNER_TEMP/typed-mul.log" "$RUNNER_TEMP/typed-mul-jitless.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Fetch immutable public java source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git '88b559f0044ce507e629122fbbb206263a44bd34'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '88b559f0044ce507e629122fbbb206263a44bd34'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Verify typed guest inventory
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object src/test/java/dev/oreslang/TypedMulTrapPlan.java)" = 108fa45c3e82583b36cbe35f45fff83337ca7fe6
+          test "$(git hash-object src/test/java/dev/oreslang/TypedMulTrapMatrixTest.java)" = b8f50fe151d67b6bae84f42cb04157de95240d31
+          mkdir "$RUNNER_TEMP/typed-plan"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/typed-plan" src/test/java/dev/oreslang/TypedMulTrapPlan.java
+          java -cp "$RUNNER_TEMP/typed-plan" dev.oreslang.TypedMulTrapPlan
+          java -Xint -cp "$RUNNER_TEMP/typed-plan" dev.oreslang.TypedMulTrapPlan
+      - name: Execute actual JVM typed trap guest tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          rm -f target/surefire-reports/TEST-dev.oreslang.TypedMulTrapMatrixTest.xml
+          mvn -B -ntp -Dtest=TypedMulTrapMatrixTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test | tee "$RUNNER_TEMP/typed-mul.log"
+          grep -Fx 'JAVA_TYPED_MUL_TRAP_PASS spelling=trap values=99 overflows=70' "$RUNNER_TEMP/typed-mul.log"
+          grep -Fx 'JAVA_TYPED_MUL_TRAP_PASS spelling=trap! values=99 overflows=70' "$RUNNER_TEMP/typed-mul.log"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          r = ET.parse('target/surefire-reports/TEST-dev.oreslang.TypedMulTrapMatrixTest.xml').getroot()
+          assert (r.get('tests'), r.get('failures'), r.get('errors'), r.get('skipped')) == ('3','0','0','0')
+          assert {x.get('name') for x in r.findall('testcase')} == {'ordinaryTrap','bangTrap','panicRemainsTerminal'}
+          PY
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'JAVA_TYPED_MUL_TRAP_GUEST_PASS cases=338 terminal_control=1 NativeAOT=NOT_EXECUTED'
