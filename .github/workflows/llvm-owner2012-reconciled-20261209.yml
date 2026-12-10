@@ -1,0 +1,106 @@
+name: Public reconciled LLVM owner ABI exact-head qualification
+on:
+  push:
+    branches: [ci/llvm-owner2012-reconciled-20261209]
+permissions: {}
+jobs:
+  owner-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+        optimization: [-O0, -O2]
+    env:
+      CXX: ${{ matrix.compiler }}
+      OPT: ${{ matrix.optimization }}
+    steps:
+      - name: Fetch immutable public candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git '0396a22d82df56c81d5d448b6615c6197d8f0102'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '0396a22d82df56c81d5d448b6615c6197d8f0102'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute owner and lease lifetime ASan UBSan matrices
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential clang libclang-rt-dev
+          test "$(git hash-object src/main/cpp/oreslang/types/InvertedPhysicalOwnerV1.hpp)" = 7b14073449049246ca2335a7a81594c322fa4372
+          test "$(git hash-object src/main/cpp/oreslang/types/InvertedPhysicalOwnerLeaseAbiV1.hpp)" = c40c0ad79419b3402fb2687fb4a502e6bf8fa09e
+          test "$(git hash-object tests/inverted_physical_owner_lease_abi_v1_test.cpp)" = 7e23d5229c23172026ef705dc63d0e74a5f2e501
+          for test in inverted_physical_owner_v1_test inverted_physical_owner_lease_abi_v1_test; do
+            "$CXX" -std=c++17 -pthread "$OPT" -g -Wall -Wextra -Wpedantic -Werror -UNDEBUG -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/main/cpp "tests/$test.cpp" -o "$RUNNER_TEMP/$test"
+            timeout 60s "$RUNNER_TEMP/$test"
+            echo "RECONCILED_OWNER_PASS $test $CXX $OPT"
+          done
+          clang -Wno-override-module "$OPT" -c tests/inverted_owner_scalar_llvm_v1.ll -o "$RUNNER_TEMP/owner-leaves.o"
+          "$CXX" -std=c++17 -pthread "$OPT" -g -Wall -Wextra -Wpedantic -Werror -UNDEBUG -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/main/cpp tests/inverted_owner_scalar_llvm_v1_test.cpp "$RUNNER_TEMP/owner-leaves.o" -o "$RUNNER_TEMP/owner-llvm"
+          timeout 60s "$RUNNER_TEMP/owner-llvm"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch immutable public candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git '0396a22d82df56c81d5d448b6615c6197d8f0102'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '0396a22d82df56c81d5d448b6615c6197d8f0102'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute lifecycle model emitter regression and SMT
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          test "$(git hash-object src/main/cpp/oreslang/types/InvertedOwnerAbiLlvmI64.hpp)" = 3b394d20133cbfff34e06da4b051cb20c6b5cb20
+          test "$(git hash-object tests/inverted_owner_abi_llvm_emitter_test.cpp)" = 93338dc4bc5a5bec5caa765b6676aa75fea6a246
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror tests/owner_lease_lifecycle_model_v1.cpp -o "$RUNNER_TEMP/owner-lease-model"
+          timeout 30s "$RUNNER_TEMP/owner-lease-model"
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -UNDEBUG -Isrc/main/cpp tests/inverted_owner_abi_llvm_emitter_test.cpp -o "$RUNNER_TEMP/emitter-test"
+          timeout 30s "$RUNNER_TEMP/emitter-test"
+          bash scripts/check_owner_lease_smt_v1.sh "$(command -v z3)"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  actual-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch immutable public candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git '0396a22d82df56c81d5d448b6615c6197d8f0102'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '0396a22d82df56c81d5d448b6615c6197d8f0102'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Build actual compiler and execute three owner-backed guest lanes
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential cmake clang llvm-18-dev clang-18 ninja-build
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config-18 --cmakedir)"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc oreslang-inverted-physical-owner-llvm-guest-v1-test oreslang-inverted-owner-abi-llvm-emitter-test --parallel 2
+          for case in inverted_physical_owner_llvm_guest_roundtrip_v1 inverted_owner_abi_mir_guest_roundtrip_v1 inverted_owner_abi_production_atto_source_guest_v1; do
+            ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error -R "^${case}$"
+          done
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
