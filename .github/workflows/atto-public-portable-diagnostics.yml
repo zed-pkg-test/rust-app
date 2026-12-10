@@ -1,0 +1,92 @@
+name: Public exact-head Atto portable diagnostic qualification
+on:
+  push:
+    branches: ['ci/atto-public-portable-diagnostics-20261210']
+permissions: {}
+jobs:
+  qualify:
+    name: qualify-${{ matrix.backend }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - backend: js
+            repo: atto-source.js
+            sha: 1f5ce15c2fd4acbec28b526869ce2716505062b3
+          - backend: rust
+            repo: atto-source.rs
+            sha: d6332f7528f3003c652969ae29308233c75e6f67
+          - backend: forge
+            repo: atto-source.forge
+            sha: b41755e75b6e6ce9e61757853bad707bc023d5e6
+          - backend: cranelift
+            repo: atto-source.cranelift
+            sha: 521525db5b7b87dbd3806e391f27cd9e5f6186b2
+          - backend: llvm
+            repo: atto-source.llvm
+            sha: 72272c6eea52b7df8cc555967114153cee5fdf28
+    steps:
+      - name: Fetch exact public source without checkout credentials
+        shell: bash
+        env:
+          SOURCE_REPO: ${{ matrix.repo }}
+          SOURCE_SHA: ${{ matrix.sha }}
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
+          [[ "$SOURCE_REPO" =~ ^atto-source\.(js|rs|forge|cranelift|llvm)$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git init source
+          cd source
+          git -c protocol.version=2 fetch --no-tags --depth=1 "https://github.com/atto-lang/$SOURCE_REPO.git" "$SOURCE_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          tree="$(git rev-parse HEAD^{tree})"
+          test "$(git write-tree)" = "$tree"
+          git fsck --no-dangling
+          test -z "$(git status --porcelain)"
+          printf 'EXACT_SOURCE_COMMIT=%s\nEXACT_SOURCE_TREE=%s\n' "$SOURCE_SHA" "$tree"
+      - name: Execute actual compiler diagnostic regressions
+        shell: bash
+        working-directory: source
+        env:
+          BACKEND: ${{ matrix.backend }}
+          CARGO_INCREMENTAL: '0'
+          CARGO_TERM_COLOR: never
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN
+          case "$BACKEND" in
+            js)
+              node --version
+              node --test tests/portable-diagnostics-v1.test.mjs tests/scalar-diagnostic-compat.test.mjs
+              ;;
+            rust|cranelift|llvm)
+              rustc --version
+              cargo --version
+              cargo test --locked --test portable_diagnostics_v1 -- --nocapture
+              ;;
+            forge)
+              cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+              cmake --build build --target forge_scalar --parallel 2
+              ctest --test-dir build --output-on-failure -R '^scalar_cli_diagnostics$' --no-tests=error
+              ;;
+            *) exit 2 ;;
+          esac
+          printf 'PORTABLE_DIAGNOSTICS_TESTS_PASSED backend=%s\n' "$BACKEND"
+      - name: Verify source identity after tests
+        shell: bash
+        working-directory: source
+        env:
+          SOURCE_SHA: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git diff --exit-code
+          git diff --cached --exit-code
