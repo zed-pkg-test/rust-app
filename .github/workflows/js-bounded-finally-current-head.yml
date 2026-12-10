@@ -27,6 +27,10 @@ jobs:
           test "$(git hash-object formal/bounded-finally-stdout.smt2)" = b42930d35ab1409b2613a342d9902a11349351f6
           test "$(git hash-object src/program-v2.mjs)" = 98fbdf3375b784683f3522585763919b2d43df67
           test "$(git hash-object tests/bounded-finally-stdout.test.mjs)" = b56921fc37a0c9143dad01494f837e8c84dd01a2
+          test "$(git hash-object formal/caught-arithmetic-type.smt2)" = dfa5d70d5cab680ac456f4a860ea052df9555fff
+          test "$(git hash-object tests/caught-arithmetic-type.test.mjs)" = d459f23289e217075673afbc00cff37db3c13c94
+          test "$(git hash-object tests/empty-throws-effect-bound.test.mjs)" = 34f7ef2be2a832dd8fb94866de910b2572e5e9bf
+          test "$(git hash-object tests/shared-numeric-trap-parity.test.mjs)" = 8bf29374f42a2e1ef6c1d3c72f026d2cc85baa52
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.16.0'
@@ -40,12 +44,15 @@ jobs:
           printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
           diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
           cat "$RUNNER_TEMP/actual"
+          timeout 60 z3 -smt2 formal/caught-arithmetic-type.smt2 > "$RUNNER_TEMP/caught.actual"
+          printf '%s\\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/caught.expected"
+          diff -u "$RUNNER_TEMP/caught.expected" "$RUNNER_TEMP/caught.actual"
       - name: Execute actual generated ESM and regression tests
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/source"
           node --version
-          node --test tests/bounded-finally-stdout.test.mjs tests/caught-arithmetic-type.test.mjs tests/typed-stdout-capability.test.mjs tests/closed-match-literal-defer.test.mjs tests/pending-return-cleanup.test.mjs tests/java-ordinary-catch-parity.test.mjs
+          node --test tests/bounded-finally-stdout.test.mjs tests/caught-arithmetic-type.test.mjs tests/typed-stdout-capability.test.mjs tests/closed-match-literal-defer.test.mjs tests/pending-return-cleanup.test.mjs tests/java-ordinary-catch-parity.test.mjs tests/empty-throws-effect-bound.test.mjs tests/shared-numeric-trap-parity.test.mjs
           node --jitless --test tests/bounded-finally-stdout.test.mjs
       - name: Verify source commit and worktree are unchanged
         run: |
