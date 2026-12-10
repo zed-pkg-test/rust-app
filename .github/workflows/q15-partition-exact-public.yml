@@ -1,0 +1,59 @@
+name: Q15 partition exact public reference
+on:
+  push:
+    branches: [ci/q15-partition-reference-20261210]
+  pull_request:
+    paths: ['.github/workflows/q15-partition-exact-public.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public candidate and reference without credentials
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euxo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 49ed5aa0f2cd7a3b31f0514acc1fc76097032e97
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 49ed5aa0f2cd7a3b31f0514acc1fc76097032e97
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 9e69f85cf004e293947599d568bdfe32648baa25
+          test "$(git -C source hash-object formal/Q15PartitionReduction.smt2)" = 189d74059fd4a2c6f0039e3e4362409c1d3aa64e
+          test "$(git -C source hash-object formal/Q15PartitionReference.c)" = 53fc4478f6b3896e219851ab446805a9f6c0ac5c
+          git init "$RUNNER_TEMP/reference"
+          git -C "$RUNNER_TEMP/reference" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 3ff4b5e20fdcde0e4dbfbead58861a50cb804d6c
+          git -C "$RUNNER_TEMP/reference" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/reference" rev-parse HEAD)" = 3ff4b5e20fdcde0e4dbfbead58861a50cb804d6c
+          test "$(git -C "$RUNNER_TEMP/reference" rev-parse 'HEAD^{tree}')" = ee57a87b15376c8d324c5176ae777ea22ed9cacd
+          test "$(git -C "$RUNNER_TEMP/reference" hash-object tests/q15-accumulator-reference.c)" = 69cdbd13303c74390f3d8def230ccf0d179bd393
+      - name: Run exact SMT transcript
+        working-directory: source
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3 gcc clang
+          z3 --version
+          timeout 30s z3 -smt2 formal/Q15PartitionReduction.smt2 | tee "$RUNNER_TEMP/results"
+          { echo sat; for i in $(seq 1 9); do echo unsat; done; for i in $(seq 1 4); do echo sat; done; } > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/results"
+      - name: Execute reference and independent wide oracle
+        working-directory: source
+        run: |
+          set -euxo pipefail
+          inc="$RUNNER_TEMP/reference/tests"
+          expected='Q15_PARTITION_REFERENCE_PASS triples=68922 accepted=3160 checks=393633'
+          for compiler in gcc clang; do
+            for opt in 0 2; do
+              "$compiler" -std=c11 -Wall -Wextra -Werror -O"$opt" -I"$inc" formal/Q15PartitionReference.c -o "$RUNNER_TEMP/check"
+              actual=$("$RUNNER_TEMP/check")
+              echo "$compiler O$opt $actual"
+              test "$actual" = "$expected"
+            done
+          done
+          clang -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$inc" formal/Q15PartitionReference.c -o "$RUNNER_TEMP/check"
+          actual=$("$RUNNER_TEMP/check")
+          echo "ASan UBSan $actual"
+          test "$actual" = "$expected"
