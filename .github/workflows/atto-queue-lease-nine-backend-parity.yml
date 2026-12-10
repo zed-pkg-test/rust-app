@@ -1,7 +1,7 @@
 name: Atto queue lease canonical bytes across nine backends
 on:
   push:
-    branches: [atto-queue-lease-nine-backend-parity-mirror-20261210]
+    branches: [atto-queue-lease-nine-backend-parity-checkout-20261210]
 permissions:
   contents: read
 jobs:
@@ -9,6 +9,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Confirm runner capacity
         run: |
           set -euo pipefail
