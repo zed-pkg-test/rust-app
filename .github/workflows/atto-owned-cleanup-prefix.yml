@@ -1,0 +1,44 @@
+name: Atto ownership cleanup prefix exact public model
+on:
+  push:
+    branches: [ci/atto-owned-cleanup-prefix-20261210]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Exact public checkout and root tree verification
+        working-directory: .
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 33e204775059a29d8f6ec2063d76fc70f47100e3
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 33e204775059a29d8f6ec2063d76fc70f47100e3
+          test "$(git -C source rev-parse HEAD^{tree})" = eab2b6377482e44c63915c0cdbd1246500e70ff0
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/owned-cleanup-prefix.yml)" = 8e097aef1bad073db04cb91ed9827c6dcbfe4e97
+          test -z "$(git -C source status --porcelain)"
+      - name: Replay solver and exhaustive ownership reference
+        env:
+          EXPECTED_HEAD: '33e204775059a29d8f6ec2063d76fc70f47100e3'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/owned-cleanup-prefix/model.smt2)" = bfefd14372ffef27ba4e24791b875d9077582cc0
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 formal/owned-cleanup-prefix/model.smt2 > "$RUNNER_TEMP/proof.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/proof.expected"
+          diff -u "$RUNNER_TEMP/proof.expected" "$RUNNER_TEMP/proof.actual"
+          echo 'OWNED_CLEANUP_MODEL_PASS unsat=7 sat=4'
+          python3 formal/owned-cleanup-prefix/reference.py
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
