@@ -1,0 +1,49 @@
+name: JS caught arithmetic parent actual ESM qualification
+on:
+  push:
+    branches: [ci/js-caught-arithmetic-parent-current-head-20261210]
+    paths: [.github/workflows/js-caught-arithmetic-parent-current-head.yml]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact parent PR head and verify files
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git 132c727d2b3c28e0db8800d8598941d460a96426
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 132c727d2b3c28e0db8800d8598941d460a96426
+          git fsck --full --strict
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/caught-arithmetic-type.smt2)" = dfa5d70d5cab680ac456f4a860ea052df9555fff
+          test "$(git hash-object tests/caught-arithmetic-type.test.mjs)" = d459f23289e217075673afbc00cff37db3c13c94
+          test "$(git hash-object src/program-v2.mjs)" = 132c727d2b3c28e0db8800d8598941d460a96426
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute arithmetic classification SMT
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 -smt2 formal/caught-arithmetic-type.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+      - name: Execute generated guest and compiler IR regressions
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --test tests/caught-arithmetic-type.test.mjs tests/java-ordinary-catch-parity.test.mjs tests/empty-throws-effect-bound.test.mjs tests/shared-numeric-trap-parity.test.mjs
+          node --jitless --test tests/caught-arithmetic-type.test.mjs
+          test "$(git rev-parse HEAD)" = 132c727d2b3c28e0db8800d8598941d460a96426
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
