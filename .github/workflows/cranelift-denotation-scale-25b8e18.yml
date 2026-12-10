@@ -13,8 +13,8 @@ jobs:
       matrix:
         gate: [formatting, formal, alias-line, wrapper, guarded-scale]
     env:
-      EXPECTED_HEAD: 4db5e4bb7cf9e937944090a4cece7e81ec8c83db
-      EXPECTED_TREE: 3cf5f064acd854e439a961d80709755bbc6fc952
+      EXPECTED_HEAD: 20cea8e39046d10e45e2e47dcdda10f4f86301e4
+      EXPECTED_TREE: 03878fd383f89b362178e3f2d4d65aae7c4e9d87
     steps:
       - name: Verify public exact source
         run: |
