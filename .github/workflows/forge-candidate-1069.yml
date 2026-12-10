@@ -1,4 +1,4 @@
-name: Forge candidate 1069 named-binding and cross-pool proof qualification
+name: Forge candidate 1069 named-binding and cross-pool proof qualification # rerun after newline-normalized Z3 check
 on:
   pull_request:
     branches: [main]
