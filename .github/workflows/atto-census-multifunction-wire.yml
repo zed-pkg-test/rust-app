@@ -1,0 +1,69 @@
+name: Actual selected function census Rust to JS wire
+on:
+  push:
+    branches: ['ci/atto-census-multifunction-wire-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Pin both public source trees
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
+          git init rust-src
+          git -C rust-src -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 7cdb17d69afe4adf5300b1d74692d44bd6636aa7
+          git -C rust-src checkout --detach FETCH_HEAD
+          test "$(git -C rust-src rev-parse HEAD)" = 7cdb17d69afe4adf5300b1d74692d44bd6636aa7
+          test "$(git -C rust-src write-tree)" = 4ea8f4f07726932696d2d00c25eb73e5b31fe2c8
+          git -C rust-src fsck --no-dangling
+          git init js-src
+          git -C js-src -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 131116b568b69a48870d1968482815c6a15db182
+          git -C js-src checkout --detach FETCH_HEAD
+          test "$(git -C js-src rev-parse HEAD)" = 131116b568b69a48870d1968482815c6a15db182
+          test "$(git -C js-src write-tree)" = a9e4ba8a3dcc45a5125952d3cc30dab74e39fd43
+          test "$(git -C js-src hash-object src/checked-census-reference-v1.mjs)" = cfe55d6230a80fae8b207517e95c93a697d3de11
+      - name: Compile real checked IR and export selected wires
+        working-directory: rust-src
+        run: |
+          set -euo pipefail
+          export ATTO_CENSUS_FIXTURE_DIR="$RUNNER_TEMP/census-fixtures"
+          export ATTO_CENSUS_TEST_COMPILER_SHA=7cdb17d69afe4adf5300b1d74692d44bd6636aa7
+          mkdir -p "$ATTO_CENSUS_FIXTURE_DIR"
+          cargo test --locked --test error_census_wire_v1 --test error_path_census -- --nocapture
+          test -f "$ATTO_CENSUS_FIXTURE_DIR/function-0.json"
+          test -f "$ATTO_CENSUS_FIXTURE_DIR/function-1.json"
+          git diff --exit-code
+          git diff --cached --exit-code
+      - name: Admit actual emitted wires with independent identities
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync as read} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import {admitCensusWire} from './js-src/src/checked-census-reference-v1.mjs';
+          const dir=process.env.RUNNER_TEMP+'/census-fixtures';
+          const sha=x=>createHash('sha256').update(x).digest('hex');
+          const source=read(dir+'/source.atto'),guest=read(dir+'/guest.wasm');
+          assert.ok(WebAssembly.validate(guest));
+          const pins=[0,1].map(function_index=>({producer:'RUST_CHECKED_CENSUS_V1',compiler:'7cdb17d69afe4adf5300b1d74692d44bd6636aa7',source:sha(source),guest:sha(guest),graph:'b'.repeat(64),generation:'7',unit:'src/main.atto',profile:'STRICT',function_index}));
+          const wires=pins.map(p=>read(dir+'/function-'+p.function_index+'.json','utf8'));
+          const out=pins.map((p,i)=>admitCensusWire(p,wires[i]));
+          assert.equal(out.reduce((n,r)=>n+r.events.length,0),1);
+          for(let i=0;i<2;i++){
+            const p=pins[i],w=wires[i],r=out[i];
+            assert.equal(r.pin.function_index,i);
+            assert.equal(r.complete,false);assert.equal(r.proof_available,false);assert.equal(r.unknown_remainder,true);
+            for(const e of r.events){assert.equal(e.site_key,null);assert.equal(e.occurrence_id,null);assert.equal(e.nominal_match,'UNKNOWN');assert.equal(e.activation,'UNKNOWN')}
+            assert.throws(()=>admitCensusWire(p,wires[1-i]),/snapshot mismatch/);
+            assert.throws(()=>admitCensusWire({...p,guest:sha(Buffer.concat([guest,Buffer.from([0])]))},w),/snapshot mismatch/);
+            assert.throws(()=>admitCensusWire(p,w.replace('"generation":"7"','"generation":"7","generation":"7"')),/noncanonical wire/);
+          }
+          console.log('ACTUAL_RUST_TO_JS_CENSUS_PASS wires=2 events=1 controls=6 guest_validated=true');
+          JS
+          git -C rust-src diff --exit-code
+          git -C js-src diff --exit-code
+          test "$(git -C rust-src write-tree)" = 4ea8f4f07726932696d2d00c25eb73e5b31fe2c8
+          test "$(git -C js-src write-tree)" = a9e4ba8a3dcc45a5125952d3cc30dab74e39fd43
