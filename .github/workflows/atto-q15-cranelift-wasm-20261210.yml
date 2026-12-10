@@ -1,0 +1,35 @@
+name: Atto Cranelift and Wasm public Q15 proof replay
+on:
+  push:
+    branches: [ci/atto-q15-six-backends-20261210]
+    paths: [.github/workflows/atto-q15-cranelift-wasm-20261210.yml]
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+      - name: Verify public exact-commit proof files and execute
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          while read -r backend sha; do
+            mkdir "$backend"
+            for file in formal/q15-finish-refinement.smt2 .github/workflows/q15-finish-refinement.yml; do
+              curl --fail --silent --show-error --location --max-time 40 "https://raw.githubusercontent.com/atto-lang/atto-source.$backend/$sha/$file" -o "$backend/$(basename "$file")"
+            done
+            test "$(git hash-object "$backend/q15-finish-refinement.smt2")" = 1585f8696b7fb5cf123813fb674cc952bb6d37a4
+            test "$(git hash-object "$backend/q15-finish-refinement.yml")" = d471682d5272201ec0a52ac49c172cf2895c89e7
+            expected=$(printf 'sat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n')
+            observed=$(timeout 30s z3 -smt2 "$backend/q15-finish-refinement.smt2")
+            test "$observed" = "$expected"
+            printf '%s %s: Q15_MATH_ONLY_PASS\n%s\n' "$backend" "$sha" "$observed"
+          done <<'CASES'
+          cranelift cd82261d1f4a55f20f795df05d2ff736d17f46b8
+          wasm 5fb173bc82603521b81eede2d5c62f8904430c85
+          CASES
