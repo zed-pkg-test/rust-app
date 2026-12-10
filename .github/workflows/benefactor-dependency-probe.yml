@@ -1,0 +1,33 @@
+name: Benefactor dependency compatibility probe
+on:
+  push:
+    branches: [qualification/benefactor-dependency-20261210]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22
+      - name: Inspect available dependency releases and test compatible candidate
+        run: |
+          set -euo pipefail
+          git clone --quiet https://github.com/ORESoftware/benefactor.cc.git site
+          cd site
+          git checkout --detach 27eeedf45da069f471f75fcdcff84ed1f5b7060f
+          test "$(git rev-parse HEAD)" = 27eeedf45da069f471f75fcdcff84ed1f5b7060f
+          npm view css-what version
+          npm view css-select version dependencies --json
+          npm view svgo version dependencies --json
+          npm view astro version dependencies.svgo --json
+          npm update --package-lock-only --ignore-scripts svgo css-select css-what
+          npm ci --ignore-scripts
+          npm audit --omit=dev
+          npm test
+          CUSTOM_DOMAIN=benefactor.cc npm run build
+          node tests/home-motion.browsercheck.mjs
+          node --test tests/site-discovery.buildcheck.mjs
+          git diff -- package-lock.json
