@@ -1,0 +1,251 @@
+name: Atto public lifecycle compatibility and Rust mutation replay
+on:
+  push:
+    branches: ['ci/atto-lifecycle-regression-cycle8-20261210']
+permissions:
+  contents: read
+jobs:
+  multi-pool-ledger-lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify lifecycle candidate and replay existing qualification
+        run: |
+          test "$(git hash-object src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp)" = 8e7f1e5ee4861956be209873ec30148e33d7581a
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          h=src/main/cpp/oreslang/runtime
+          t=tests/multi_pool_ledger_lifecycle_test.cpp
+          for p in "$h/MultiPoolReservationLedgerV1.hpp" "$t"; do
+            test "$(git hash-object --no-filters "$p")" = "$(git rev-parse "HEAD:$p")"
+          done
+          for opt in 0 2; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror -pthread -I"$h" "$t" -o "$RUNNER_TEMP/lifecycle-$opt"
+            timeout 30 "$RUNNER_TEMP/lifecycle-$opt" | tee "$RUNNER_TEMP/lifecycle-$opt.log"
+            grep -Ex 'LEDGER_LIFECYCLE_PASS rounds=512 admitted_before_seal=[0-9]+' "$RUNNER_TEMP/lifecycle-$opt.log"
+          done
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie -I"$h" "$t" -o "$RUNNER_TEMP/lifecycle-san"
+          timeout 30 "$RUNNER_TEMP/lifecycle-san" | tee "$RUNNER_TEMP/lifecycle-san.log"
+          grep -Ex 'LEDGER_LIFECYCLE_PASS rounds=512 admitted_before_seal=[0-9]+' "$RUNNER_TEMP/lifecycle-san.log"
+          ulimit -c 0
+          test "$(git hash-object tests/run_multi_pool_ledger_lifecycle.rs)" = 1d0b38df7b552a77d8747538bb79d828d2d9cf9d
+          rustc --edition=2021 -D warnings tests/run_multi_pool_ledger_lifecycle.rs -o "$RUNNER_TEMP/lifecycle-mutants"
+          "$RUNNER_TEMP/lifecycle-mutants" "$h/MultiPoolReservationLedgerV1.hpp" "$t" | tee "$RUNNER_TEMP/mutants.log"
+          grep -Fx 'LEDGER_LIFECYCLE_MUTATION_PASS mutants=3' "$RUNNER_TEMP/mutants.log"
+          git diff --exit-code HEAD --
+
+  two-slot-native-refinement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify lifecycle candidate and replay existing qualification
+        run: |
+          test "$(git hash-object src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp)" = 8e7f1e5ee4861956be209873ec30148e33d7581a
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          h=src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp
+          test "$(git hash-object --no-filters "$h")" = 8e7f1e5ee4861956be209873ec30148e33d7581a
+          for p in tests/two_slot_native_refinement.cpp tests/run_two_slot_native_refinement.py; do
+            test "$(git hash-object --no-filters "$p")" = "$(git rev-parse "HEAD:$p")"
+          done
+          python3 tests/run_two_slot_native_refinement.py "$h" tests/two_slot_native_refinement.cpp | tee "$RUNNER_TEMP/two-slot.log"
+          grep -Fx 'TWO_SLOT_NATIVE_MATRIX_PASS modes=3 mutants=5' "$RUNNER_TEMP/two-slot.log"
+          git diff --exit-code HEAD --
+
+  multi-pool-concurrent-receipts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify lifecycle candidate and replay existing qualification
+        run: |
+          test "$(git hash-object src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp)" = 8e7f1e5ee4861956be209873ec30148e33d7581a
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          h=src/main/cpp/oreslang/runtime
+          t=tests/multi_pool_concurrent_receipt_test.cpp
+          for p in "$h/MultiPoolReservationLedgerV1.hpp" "$t"; do
+            test "$(git hash-object --no-filters "$p")" = "$(git rev-parse "HEAD:$p")"
+          done
+          for opt in 0 2; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror -pthread -I"$h" "$t" -o "$RUNNER_TEMP/ledger-$opt"
+            timeout 30 "$RUNNER_TEMP/ledger-$opt" | tee "$RUNNER_TEMP/ledger-$opt.log"
+            grep -Fx 'MULTI_POOL_CONCURRENT_PASS rounds=256 reserve_attempts=2048 admissions=768 refund_attempts=1536 refunds=768' "$RUNNER_TEMP/ledger-$opt.log"
+          done
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -I"$h" "$t" -o "$RUNNER_TEMP/ledger-san"
+          timeout 30 "$RUNNER_TEMP/ledger-san" | tee "$RUNNER_TEMP/ledger-san.log"
+          grep -Fx 'MULTI_POOL_CONCURRENT_PASS rounds=256 reserve_attempts=2048 admissions=768 refund_attempts=1536 refunds=768' "$RUNNER_TEMP/ledger-san.log"
+          ulimit -c 0
+          python3 - "$h" "$t" <<'PY'
+          from pathlib import Path
+          import subprocess,sys,tempfile,shutil,signal
+          p=Path(sys.argv[1])/'MultiPoolReservationLedgerV1.hpp'
+          test=Path(sys.argv[2])
+          s=p.read_text()
+          mutants=[
+              ('stale-generation','if (!e.active || e.generation != r.generation_) return false;','if (!e.active) return false;'),
+              ('wrong-owner','if (r.owner_ != this || r.slot_ >= Slots) return false;','if (r.slot_ >= Slots) return false;'),
+              ('omit-second-capacity','if (*request[i] > cap_[i] - used_[i]) return std::nullopt;','if (i == 0 && *request[i] > cap_[i] - used_[i]) return std::nullopt;'),
+              ('missing-generation-advance','++e.generation;','(void)e.generation;')]
+          for name,old,new in mutants:
+              assert s.count(old)==1,name
+              with tempfile.TemporaryDirectory() as tmp:
+                  d=Path(tmp)
+                  (d/p.name).write_text(s.replace(old,new))
+                  shutil.copy(test,d)
+                  subprocess.run(['g++','-std=c++20','-O2','-Wall','-Wextra','-Werror','-pthread',test.name,'-o','test'],cwd=d,check=True,timeout=30)
+                  r=subprocess.run([str(d/'test')],cwd=d,capture_output=True,timeout=15)
+                  assert r.returncode==-signal.SIGABRT,(name,r.returncode)
+                  print('CONCURRENT_LEDGER_MUTANT_DETECTED',name)
+          print('CONCURRENT_LEDGER_MUTATION_PASS mutants=4')
+          PY
+          git diff --exit-code HEAD --
+
+  scoped-allocation-race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify lifecycle candidate and replay existing qualification
+        run: |
+          test "$(git hash-object src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp)" = 8e7f1e5ee4861956be209873ec30148e33d7581a
+          set -euo pipefail
+          inc=src/main/cpp/oreslang/runtime
+          src=verification/scoped_allocation_race.cpp
+          test "$(git hash-object "$inc/MultiPoolReservationLedgerV1.hpp")" = 8e7f1e5ee4861956be209873ec30148e33d7581a
+          test "$(git hash-object "$inc/MultiPoolScopedAllocationV1.hpp")" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          test "$(git hash-object "$src")" = 67e66ed20af85f4e05469c244e2731bc5e2c745f
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(git hash-object formal/ScopedAllocationPeerInterleave.smt2)" = fbb9a3955ae179e7318dfcbc9405d5b7e41e898d
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs';import assert from 'node:assert/strict';import {execFileSync} from 'node:child_process';
+          const s=fs.readFileSync('formal/ScopedAllocationPeerInterleave.smt2','utf8');
+          const solve=t=>execFileSync('z3',['-in'],{input:t,encoding:'utf8',timeout:60000}).trim().split(/\r?\n/);
+          assert.deepEqual(solve(s),[...Array(8).fill('unsat'),...Array(4).fill('sat')]);
+          for(const [old,replacement,q] of [['(<= cost (- cap used))','true',1],['(= op 5) (= phase 4)','(= op 5) (or (= phase 4) (= phase 3))',2],['(ite book (+ used cost) (ite refund','(ite book (+ used cost) (ite (or refund start_free)',3],['(ite choose_a y next_phase)','next_phase',5]]){
+            assert(s.includes(old));const r=solve(s.replace(old,replacement));assert.equal(r.length,12);assert.equal(r[q-1],'sat');console.log('DETECTED',q);
+          }
+          console.log('SCOPED_PEER_PROOF_PASS unsat=8 sat=4 mutations=4');
+          JS
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I"$inc" "$src" -o "$RUNNER_TEMP/race"
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I"$inc" "$src" -o "$RUNNER_TEMP/race-san"
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=thread -fno-sanitize-recover=all -pthread -I"$inc" "$src" -o "$RUNNER_TEMP/race-tsan"
+          export TSAN_OPTIONS=halt_on_error=1
+          for p in race race-san race-tsan; do
+            timeout 45 "$RUNNER_TEMP/$p" | tee "$RUNNER_TEMP/$p.log"
+            grep -Fx 'SCOPED_ALLOCATION_RACE_PASS rounds=256 rollback=128 success=128' "$RUNNER_TEMP/$p.log"
+          done
+          mkdir "$RUNNER_TEMP/mutant"
+          cp "$inc"/MultiPool*V1.hpp "$RUNNER_TEMP/mutant/"
+          node --input-type=module - "$RUNNER_TEMP/mutant/MultiPoolScopedAllocationV1.hpp" <<'JS'
+          import fs from 'node:fs';import assert from 'node:assert/strict';
+          const p=process.argv[2],s=fs.readFileSync(p,'utf8');
+          const a='        for (auto& p : ptrs_) if (p) backing_.release(std::exchange(p, nullptr));\n';
+          const b='        if (!ledger_.acknowledge_reclaim(*receipt_)) std::terminate();\n';
+          assert.equal(s.split(a).length,2);assert.equal(s.split(b).length,2);
+          fs.writeFileSync(p,s.replace(a,'').replace(b,b+a));
+          JS
+          cp "$src" "$RUNNER_TEMP/mutant/scoped_allocation_race.cpp"
+          test "$(git hash-object "$RUNNER_TEMP/mutant/scoped_allocation_race.cpp")" = 67e66ed20af85f4e05469c244e2731bc5e2c745f
+          test "$(git hash-object "$RUNNER_TEMP/mutant/MultiPoolScopedAllocationV1.hpp")" != ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I"$RUNNER_TEMP/mutant" "$RUNNER_TEMP/mutant/scoped_allocation_race.cpp" -o "$RUNNER_TEMP/bad"
+          ulimit -c 0
+          set +e
+          timeout 45 "$RUNNER_TEMP/bad" > "$RUNNER_TEMP/bad.log" 2>&1
+          rc=$?
+          set -e
+          test "$rc" -ne 0 && test "$rc" -ne 124
+          grep -F 'scope race mismatch' "$RUNNER_TEMP/bad.log"
+
+  slot-generation-retirement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify lifecycle candidate and replay existing qualification
+        run: |
+          test "$(git hash-object src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp)" = 8e7f1e5ee4861956be209873ec30148e33d7581a
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/slot-generation-retirement.smt2)" = "$(git rev-parse HEAD:formal/slot-generation-retirement.smt2)"
+          test "$(git hash-object src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp)" = 8e7f1e5ee4861956be209873ec30148e33d7581a
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s=Path('formal/slot-generation-retirement.smt2').read_text()
+          def solve(t):
+              p=subprocess.run(['z3','-in'],input=t,text=True,capture_output=True,check=True,timeout=30)
+              assert not p.stderr,p.stderr
+              out=p.stdout.split()
+              assert len(out)==12 and all(x in ('sat','unsat') for x in out),out
+              return out
+          assert solve(s)==['unsat']*8+['sat']*4
+          mutants=[
+              ('retired-reuse','(not active) (< g limit)','(not active) (<= g limit)',1),
+              ('stale-receipt','active (= rg g)))','active true))',3),
+              ('foreign-receipt','(and (= op 2) same-owner active (= rg g)))','(and (= op 2) true active (= rg g)))',3),
+              ('lost-generation','(ite refund (+ g 1) g)','g',5),
+              ('refund-blocked-last','same-owner active (= rg g)))','same-owner active (< (+ g 1) limit) (= rg g)))',4),
+              ('omit-second-capacity','(<= (+ pb rb) cb)','true',0),
+              ('retain-charge','(ite reserve ra (ite refund 0 a))','(ite reserve ra a)',5)]
+          for name,old,new,i in mutants:
+              assert s.count(old)==1,name
+              assert solve(s.replace(old,new))[i]=='sat',name
+              print('SLOT_GENERATION_MUTANT_DETECTED',name)
+          print('SLOT_GENERATION_PASS unsat=8 sat=4 mutants=7')
+          PY
+
+  multi-pool-slot-retirement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify lifecycle candidate and replay existing qualification
+        run: |
+          test "$(git hash-object src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp)" = 8e7f1e5ee4861956be209873ec30148e33d7581a
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/multi-pool-slot-retirement.smt2)" = "$(git rev-parse HEAD:formal/multi-pool-slot-retirement.smt2)"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s=Path('formal/multi-pool-slot-retirement.smt2').read_text()
+          def solve(t):
+              p=subprocess.run(['z3','-in'],input=t,text=True,capture_output=True,check=True,timeout=30)
+              assert not p.stderr,p.stderr
+              out=p.stdout.split()
+              assert len(out)==12 and all(x in ('sat','unsat') for x in out),out
+              return out
+          assert solve(s)==['unsat']*8+['sat']*4
+          for name,old,new,i in [
+              ('reuse-retired','(and (not a) (< g limit))','(not a)',2),
+              ('ignore-owner','(define-fun f0 () Bool (and (= op 2) owner','(define-fun f0 () Bool (and (= op 2) true',3),
+              ('ignore-generation','a0 (= receipt g0)))','a0 true))',3),
+              ('double-slot-reserve','(not (eligible g0 a0))','true',4),
+              ('lost-generation','(ite f0 (+ g0 1) g0)','g0',7)]:
+              assert s.count(old)==1,name
+              assert solve(s.replace(old,new))[i]=='sat',name
+              print('SLOT_RETIREMENT_MUTANT_DETECTED',name)
+          print('SLOT_RETIREMENT_PASS unsat=8 sat=4 mutants=5')
+          PY
