@@ -1,0 +1,130 @@
+name: Atto explicit rethrow shared nested recovery
+on:
+  push:
+    branches: [ci/atto-explicit-rethrow-corpus-20261210]
+permissions:
+  contents: read
+jobs:
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Exact public checkout and root tree verification
+        working-directory: .
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 32383d0fe5c68b00ead364285ddbd09ba212fe22
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 32383d0fe5c68b00ead364285ddbd09ba212fe22
+          test "$(git -C source rev-parse HEAD^{tree})" = 1920e87b43376cdeb8c19418feb4225a7411bf7c
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/typed-overflow-wasm-v1.yml)" = 46b0e688bb44d8413dcfa11b63d43f602c069f61
+          test -z "$(git -C source status --porcelain)"
+      - name: Build actual Rust compiler
+        env:
+          EXPECTED: '32383d0fe5c68b00ead364285ddbd09ba212fe22'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --version
+          cargo build --locked --release --bin attoc --target-dir "$RUNNER_TEMP/build"
+          sha256sum "$RUNNER_TEMP/build/release/attoc"
+      - name: Fetch public exact conformance fixture
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/fixture"
+          git -C "$RUNNER_TEMP/fixture" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9b092f4281961405e9e1a872f73b35101ca471c8
+          git -C "$RUNNER_TEMP/fixture" checkout --detach FETCH_HEAD
+      - name: Prove arithmetic guard formulas and reduced-width multiplication
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          test "$(git hash-object formal/typed_overflow_wasm_guard_v1.smt2)" = 13d5fc6e22a4b400c29d3e9c77331830801e0ac2
+          z3 -smt2 formal/typed_overflow_wasm_guard_v1.smt2 > "$RUNNER_TEMP/guard.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/guard.expected"
+          diff -u "$RUNNER_TEMP/guard.expected" "$RUNNER_TEMP/guard.actual"
+          echo 'RUST_GUARD_MODEL_PASS unsat=6 sat=4 mul_width=8'
+          test "$(git hash-object formal/typed_overflow_mul_fullwidth_v1.smt2)" = 55e32f13446a3dc0b26ccb8f555f615c8142def1
+          z3 -smt2 formal/typed_overflow_mul_fullwidth_v1.smt2 > "$RUNNER_TEMP/mul.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/mul.expected"
+          diff -u "$RUNNER_TEMP/mul.expected" "$RUNNER_TEMP/mul.actual"
+          echo 'RUST_MUL_REFINEMENT_LEMMAS_PASS unsat=6 sat=3 width=64'
+      - name: Execute Rust-generated Wasm and rejection controls
+        run: |
+          set -euo pipefail
+          bash tests/typed_overflow_wasm_v1.sh "$RUNNER_TEMP/build/release/attoc" "$RUNNER_TEMP/fixture/fixtures/nested-typed-recovery"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact public compiler and fixture checkout
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 215d7dfa19b8fc58279a082daa72dc509b5e1e5d
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 215d7dfa19b8fc58279a082daa72dc509b5e1e5d
+          test "$(git -C source rev-parse HEAD^{tree})" = 318f25f4bd80231214915062e810fe3ba04dde09
+          git -C source fsck --full
+          git init -q fixture
+          git -C fixture -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9b092f4281961405e9e1a872f73b35101ca471c8
+          git -C fixture checkout -q --detach FETCH_HEAD
+          test "$(git -C fixture rev-parse HEAD)" = 9b092f4281961405e9e1a872f73b35101ca471c8
+          test "$(git -C fixture rev-parse HEAD^{tree})" = 8aa11452d3605f98fa9153cb20237f71034b8357
+          git -C fixture fsck --full
+          test "$(git -C fixture hash-object fixtures/nested-typed-recovery/v3/nested.atto)" = b92d2d68301b6a492fbde9bcd9d902f2b43dc493
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute unchanged shared v3 sources using actual generated ESM
+        run: |
+          set -euo pipefail
+          cat > check.mjs <<'EOF'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {compileProgramV2,compileToProgramIRV2,compileProgramIRV2} from './source/src/program-v2.mjs';
+          const dir='fixture/fixtures/nested-typed-recovery/v3/';
+          const guest=async s=>{const esm=compileProgramV2(s);assert.equal(compileProgramIRV2(JSON.parse(JSON.stringify(compileToProgramIRV2(s)))),esm);return import('data:text/javascript;base64,'+Buffer.from(esm).toString('base64'));};
+          const g=await guest(readFileSync(dir+'nested.atto','utf8'));
+          const lo=-(1n<<63n),hi=(1n<<63n)-1n;
+          const edges=[lo,lo+1n,-3037000500n,-3037000499n,-2n,-1n,0n,1n,2n,3037000499n,3037000500n,hi-1n,hi];
+          const counts=[[0,0,0,0],[0,0,0,0]];
+          for(const a of edges)for(const b of edges)for(const c of edges)for(const d of edges){
+            const p=a*b,inner=Number(p<lo||p>hi),s=(inner?73n:p)+c;
+            if(s<lo||s>hi){assert.equal(g.main(a,b,c,d),-91n);counts[inner][1]++;}
+            else if(d===0n){assert.throws(()=>g.main(a,b,c,d),e=>e.code==='division_by_zero');counts[inner][2]++;}
+            else if(s===lo&&d===-1n){assert.equal(g.main(a,b,c,d),-91n);counts[inner][3]++;}
+            else{assert.equal(g.main(a,b,c,d),s/d);counts[inner][0]++;}
+          }
+          assert.deepEqual(counts,[[12937,2678,1081,35],[9240,1820,770,0]]);
+          let closed=0;
+          for(const line of readFileSync(dir+'expected.tsv','utf8').trim().split('\n').slice(1)){
+            const [name,category,want]=line.split('\t');const f=await guest(readFileSync(dir+name+'.atto','utf8'));
+            if(category==='ok')assert.equal(f.main(),BigInt(want));else assert.throws(()=>f.main(),e=>e.code==='division_by_zero');closed++;
+          }
+          assert.equal(closed,10);
+          // A nonmatching explicit return is NOT a propagation statement.
+          const explicit=await guest('pub fnc main():int{try{return 1/0;}catch(err){if err is type ArithmeticOverflowError{return 73;}else{return 99;}}finally{}}');
+          assert.equal(explicit.main(),99n);
+          console.log('JS_SHARED_V3_PASS dynamic=28561 closed=10 explicit_return=1');
+          EOF
+          node check.mjs | tee "$RUNNER_TEMP/js.normal"
+          node --jitless check.mjs | tee "$RUNNER_TEMP/js.jitless"
+          grep -Fx 'JS_SHARED_V3_PASS dynamic=28561 closed=10 explicit_return=1' "$RUNNER_TEMP/js.normal"
+          cmp "$RUNNER_TEMP/js.normal" "$RUNNER_TEMP/js.jitless"
+          test -z "$(git -C source status --porcelain)"
+          test -z "$(git -C fixture status --porcelain)"
+          git -C source log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          git -C fixture log -1 --format='EXECUTED_CORPUS_HEAD_TREE %H %T'
