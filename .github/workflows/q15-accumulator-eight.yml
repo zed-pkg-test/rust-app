@@ -1,0 +1,40 @@
+name: Q15 accumulator eight public backend proof receipts
+on:
+  push:
+    branches: [qualification/q15-accumulator-eight-20261210]
+permissions:
+  contents: read
+jobs:
+  solver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify eight exact public model blobs and run mathematical proof
+        run: |
+          set -euo pipefail
+          test "$(git hash-object qualification/q15-accumulator-induction.smt2)" = 4bde8800e4aee974c6f3f4448a3f8b8f1cddda30
+          while read -r backend sha; do
+            curl -fsSL --retry 2 --max-time 30 "https://raw.githubusercontent.com/atto-lang/atto-source.${backend}/${sha}/formal/q15-accumulator-induction.smt2" -o "/tmp/q15-${backend}.smt2"
+            cmp qualification/q15-accumulator-induction.smt2 "/tmp/q15-${backend}.smt2"
+            echo "EXACT_PUBLIC_MODEL ${backend} ${sha} $(git hash-object "/tmp/q15-${backend}.smt2")"
+          done <<'HEADS'
+          java 22cf3c0150ca8ef0fb97837b950e689f64d5c5cb
+          llvm 9c79b8ef13a610358cdbc5d9f019864acd919abc
+          rs e3a55ebb680e20e8efacca0731e0926577505949
+          js 068a2321dedb5d0f75cfe18a35d2504e84b4a7eb
+          wasm 3a1e756f55ba439dc9a88d224434ac1b88c3915f
+          net 7567319172e3040779cbe92a24f765b4ac9da340
+          cranelift 042c86a88732261d5aaa3901e6b2ee51f3ae2830
+          forge ad10cd6379dbb783e99791a6411ca110ac83cdc5
+          HEADS
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          expected="$(printf 'sat\nunsat\nsat\nsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n')"
+          observed="$(timeout 60s z3 -smt2 qualification/q15-accumulator-induction.smt2)"
+          printf '%s\n' "$observed"
+          test "$observed" = "$expected"
+          echo Q15_ACCUMULATOR_MATH_ONLY_PASS
