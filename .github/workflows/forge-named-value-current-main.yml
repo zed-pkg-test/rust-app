@@ -1,0 +1,52 @@
+name: Forge named-value current-main public replay
+on:
+  push:
+    branches: [ci/forge-named-value-current-main-20261210]
+    paths: [.github/workflows/forge-named-value-current-main.yml]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: g++
+            sanitizers: 'OFF'
+          - compiler: clang++
+            sanitizers: 'ON'
+    steps:
+      - name: Fetch exact public source and verify feature blobs
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git de868c3a8ebfbcd5405f9f44c5bd924d1ddb491a
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = de868c3a8ebfbcd5405f9f44c5bd924d1ddb491a
+          git fsck --full --strict
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object compiler/frontend.cpp)" = 249c871dac030911662dd094af580601ee79cf9b
+          test "$(git hash-object verification/native_asm_executable.py)" = 3804829066fa4e51d7a3ce94f0d07a72bc1494df
+          test "$(git hash-object CMakeLists.txt)" = 7baed1561030b5238bea5d508cc1b8ca945c46e4
+      - name: Build real compiler and run native named-call regression suite
+        env:
+          CXX: ${{ matrix.compiler }}
+          SAN: ${{ matrix.sanitizers }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake ninja-build libssl-dev libsqlite3-dev
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DBUILD_TESTING=ON -DCMAKE_CXX_COMPILER="$CXX" -DATTO_FORGE_SANITIZERS="$SAN" -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build "$RUNNER_TEMP/build" --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error -R '^(oresforge_named_value_call_guest_42|oresforge_native_asm_executable)$'
+          ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error
+          test "$(git rev-parse HEAD)" = de868c3a8ebfbcd5405f9f44c5bd924d1ddb491a
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
