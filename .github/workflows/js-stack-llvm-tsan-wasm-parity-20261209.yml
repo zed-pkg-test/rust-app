@@ -1,0 +1,197 @@
+name: Public stacked JS compiler qualification, LLVM TSan, delegated Wasm
+on:
+  push:
+    branches: [ci/js-stack-llvm-tsan-wasm-parity-20261209]
+permissions: {}
+jobs:
+  js-821:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch immutable public candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git '7091fedcc34e273e17ba4c9a965cdc7398ead9dd'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '7091fedcc34e273e17ba4c9a965cdc7398ead9dd'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact-head inherited and new regression gates
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --test tests/attached-explicit-make.test.mjs tests/attached-fixed-binding.test.mjs tests/attached-fixed-binding-differential.test.mjs tests/attached-binding-replacement.test.mjs tests/contextual-constructor-plan-exhaustive.test.mjs tests/attached-constructor-delegation.test.mjs tests/vrtl-scalar.test.mjs
+          node --jitless --test tests/vrtl-scalar.test.mjs
+
+          npm test
+          npm run check
+          npm run parity:js
+          npm run parity:numeric-js
+          test "$(git rev-parse HEAD)" = '7091fedcc34e273e17ba4c9a965cdc7398ead9dd'
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  js-959:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch immutable public candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git '140da0ce3938be5744f7604f53e7b4ec22096c9e'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '140da0ce3938be5744f7604f53e7b4ec22096c9e'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact-head inherited and new regression gates
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --test tests/attached-explicit-make.test.mjs tests/attached-fixed-binding.test.mjs tests/attached-fixed-binding-differential.test.mjs tests/attached-binding-replacement.test.mjs tests/contextual-constructor-plan-exhaustive.test.mjs tests/attached-constructor-delegation.test.mjs tests/vrtl-scalar.test.mjs
+          node --jitless --test tests/vrtl-scalar.test.mjs
+          test "$(git hash-object tests/dynamic-mul.mjs)" = 39421751025cccc0174f96298751a669c5e210f0
+          test "$(git hash-object tests/dynamic-mul-controls.mjs)" = 4e5a330cdd7db3a067637ec7797fbbc05a855136
+          node tests/dynamic-mul.mjs --inventory
+          node tests/dynamic-mul-controls.mjs
+          node --jitless tests/dynamic-mul-controls.mjs
+          node tests/dynamic-mul.mjs | tee "$RUNNER_TEMP/default.log"
+          node --jitless tests/dynamic-mul.mjs | tee "$RUNNER_TEMP/jitless.log"
+          grep -Fx 'JS_DYNAMIC_MUL_PASS cases=338 variants=2 values=198 overflows=140' "$RUNNER_TEMP/default.log"
+          cmp "$RUNNER_TEMP/default.log" "$RUNNER_TEMP/jitless.log"
+          npm test
+          npm run check
+          npm run parity:js
+          npm run parity:numeric-js
+          test "$(git rev-parse HEAD)" = '140da0ce3938be5744f7604f53e7b4ec22096c9e'
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  js-961:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch immutable public candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git '342bb38c64f79d47a14793af523bd7d01913c4c7'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '342bb38c64f79d47a14793af523bd7d01913c4c7'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact-head inherited and new regression gates
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --test tests/attached-explicit-make.test.mjs tests/attached-fixed-binding.test.mjs tests/attached-fixed-binding-differential.test.mjs tests/attached-binding-replacement.test.mjs tests/contextual-constructor-plan-exhaustive.test.mjs tests/attached-constructor-delegation.test.mjs tests/vrtl-scalar.test.mjs
+          node --jitless --test tests/vrtl-scalar.test.mjs
+          test "$(git hash-object tests/dynamic-mul.mjs)" = 39421751025cccc0174f96298751a669c5e210f0
+          test "$(git hash-object tests/dynamic-mul-controls.mjs)" = 4e5a330cdd7db3a067637ec7797fbbc05a855136
+          node tests/dynamic-mul.mjs --inventory
+          node tests/dynamic-mul-controls.mjs
+          node --jitless tests/dynamic-mul-controls.mjs
+          node tests/dynamic-mul.mjs | tee "$RUNNER_TEMP/default.log"
+          node --jitless tests/dynamic-mul.mjs | tee "$RUNNER_TEMP/jitless.log"
+          grep -Fx 'JS_DYNAMIC_MUL_PASS cases=338 variants=2 values=198 overflows=140' "$RUNNER_TEMP/default.log"
+          cmp "$RUNNER_TEMP/default.log" "$RUNNER_TEMP/jitless.log"
+          test "$(git hash-object tests/typed-mul-trap.mjs)" = 8f98921ac7d90cf066853f4feadba5c56f21e24d
+          node tests/typed-mul-trap.mjs | tee "$RUNNER_TEMP/typed.log"
+          node --jitless tests/typed-mul-trap.mjs | tee "$RUNNER_TEMP/typed-jitless.log"
+          grep -Fx 'JS_TYPED_MUL_TRAP_PASS calls=845 values=99 overflows=70 foreign=5 terminal=1 reuse=1' "$RUNNER_TEMP/typed.log"
+          cmp "$RUNNER_TEMP/typed.log" "$RUNNER_TEMP/typed-jitless.log"
+          npm test
+          npm run check
+          npm run parity:js
+          npm run parity:numeric-js
+          test "$(git rev-parse HEAD)" = '342bb38c64f79d47a14793af523bd7d01913c4c7'
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  llvm-tsan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch immutable public candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git '0396a22d82df56c81d5d448b6615c6197d8f0102'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '0396a22d82df56c81d5d448b6615c6197d8f0102'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute exact owner ABI concurrent TSan regression
+        env:
+          TSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object tests/inverted_physical_owner_lease_abi_v1_test.cpp)" = 7e23d5229c23172026ef705dc63d0e74a5f2e501
+          g++ -std=c++17 -pthread -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=thread -Isrc/main/cpp tests/inverted_physical_owner_lease_abi_v1_test.cpp -o "$RUNNER_TEMP/owner-tsan"
+          timeout 60s "$RUNNER_TEMP/owner-tsan"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo OWNER_RUNTIME_TSAN_PASS
+  wasm-bridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Fetch immutable public candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.wasm.git '92ce97058fb43b060e95a3e4042f662137c51bfb'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '92ce97058fb43b060e95a3e4042f662137c51bfb'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute pinned local oracle controls and build exact public LLVM
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object tests/dynamic-mul-bridge.mjs)" = 6825c07b08e35005fa38fb0ce1243d44f8417811
+          test "$(git hash-object tests/dynamic-mul-bridge-controls.mjs)" = 388ae777b37fce809a6a336b01373b92ceb1a045
+          node tests/dynamic-mul-bridge.mjs --inventory
+          node tests/dynamic-mul-bridge-controls.mjs
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/mul-llvm"
+          git -C "$RUNNER_TEMP/mul-llvm" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git d6294214ce76051de70b9c5381b389df0b72a152
+          git -C "$RUNNER_TEMP/mul-llvm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/mul-llvm" rev-parse HEAD)" = d6294214ce76051de70b9c5381b389df0b72a152
+          test "$(git -C "$RUNNER_TEMP/mul-llvm" rev-parse 'HEAD^{tree}')" = 82014c84456d3ddd69e0ff210b7767614e4b0abf
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang llvm-dev lld cmake ninja-build
+          cmake -G Ninja -S "$RUNNER_TEMP/mul-llvm" -B "$RUNNER_TEMP/mul-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$RUNNER_TEMP/mul-build" --target oreslang-llvmc --parallel 2
+          sha256sum "$RUNNER_TEMP/mul-build/oreslang-llvmc"
+      - name: Execute exact production Wasm bridge against shared arithmetic cases
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node tests/dynamic-mul-bridge.mjs "$RUNNER_TEMP/mul-build/oreslang-llvmc" | tee "$RUNNER_TEMP/dynamic-mul.log"
+          grep -Fx 'WASM_DYNAMIC_MUL_PASS cases=169 values=99 overflows=70' "$RUNNER_TEMP/dynamic-mul.log"
+          test "$(git rev-parse HEAD)" = '92ce97058fb43b060e95a3e4042f662137c51bfb'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git -C "$RUNNER_TEMP/mul-llvm" diff --exit-code HEAD --
+          git -C "$RUNNER_TEMP/mul-llvm" log -1 --format='LLVM_SOURCE_HEAD_TREE_AFTER %H %T'
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
