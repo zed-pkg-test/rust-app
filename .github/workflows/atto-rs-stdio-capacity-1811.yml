@@ -1,0 +1,43 @@
+name: Atto shared stdio capacity production crate
+on:
+  push:
+    branches: [ci/atto-rs-stdio-capacity-1811-20261210]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [debug, optimized]
+    env:
+      EXPECTED_HEAD: e12d871360305077674122e95ec45accb4db3bfb
+      EXPECTED_TREE: ef374c9ed3f49c1b875eef9ee6fbcf682d889045
+      MODE: ${{ matrix.mode }}
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Verify exact source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+      - name: Pinned Rust
+        run: rustup toolchain install 1.85.1 --profile minimal --component clippy
+      - name: Execute shared production stdio corpus
+        working-directory: source
+        run: |
+          set -euo pipefail
+          flags=()
+          if test "$MODE" = optimized; then flags+=(--release); else test "$MODE" = debug; fi
+          RUSTFLAGS="-C overflow-checks=yes" cargo +1.85.1 test --locked "${flags[@]}" --test buffered_stdio_shared_capacity -- --exact shared_immediate_capacity_and_fifo --nocapture | tee "$RUNNER_TEMP/shared-capacity.log"
+          grep -Fx 'SHARED_STDIO_CAPACITY_PASS histories=8232 transitions=24696 accepted=11087 pressure=6112 oversized=7497' "$RUNNER_TEMP/shared-capacity.log"
+          test -z "$(git status --porcelain)"
+      - name: Strict test lint
+        if: matrix.mode == 'debug'
+        working-directory: source
+        run: cargo +1.85.1 clippy --locked --test buffered_stdio_shared_capacity -- -D warnings
