@@ -1,0 +1,42 @@
+name: Public exact Java Director ticket qualification
+on:
+  push:
+    branches: ['probe/director-public-java-ticket-8c395b78']
+    paths: ['.github/workflows/director-public-java-ticket-8c395b78.yml']
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch public source at exact commit and tree (no credential)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir "$RUNNER_TEMP/director-source"
+          cd "$RUNNER_TEMP/director-source"
+          git init -q
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 8c395b78a0ea082774d745a80748586765ad7fc1
+          git -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 8c395b78a0ea082774d745a80748586765ad7fc1
+          test "$(git rev-parse HEAD^{tree})" = 72ec4c87734b34bc8d0454aee1dd987a4458cb03
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Execute public exact-head production runtime qualification
+        shell: bash
+        env:
+          EXPECTED_HEAD: 8c395b78a0ea082774d745a80748586765ad7fc1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/director-source"
+          bash scripts/verify-supervisor-escrow-runtime-bridge-v1.sh
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = 72ec4c87734b34bc8d0454aee1dd987a4458cb03
+          git diff --exit-code
+          git diff --cached --exit-code
+          echo "PUBLIC_DIRECTOR_RUNTIME_QUALIFIED=$EXPECTED_HEAD"
