@@ -10,8 +10,8 @@ jobs:
     timeout-minutes: 30
     env:
       GIT_TERMINAL_PROMPT: '0'
-      SOURCE_SHA: b50f433ad57c2abf2c9255ddcdc7c4f953245e95
-      SOURCE_TREE: 17b96bb933e3457eb8c79b3f98e4b7c7ff62af9d
+      SOURCE_SHA: 9be5bd5176d8e0fa8f691bd05e8bb617ee8f7437
+      SOURCE_TREE: 12743fce48cd9b4e2eec7e21e6e5e2ba54fb572d
     steps:
       - name: Verify immutable public source
         run: |
@@ -24,10 +24,17 @@ jobs:
           test "$(git -C source hash-object tests/scalar_alias_admission.rs)" = 10bda0c8cb1eb9c1f1ca9967fcb82de0e594acab
           test "$(git -C source hash-object src/frontend/scalar_denotation.rs)" = 64e7cf2cb9a514c82f3d19748b094a2d0e0b0e18
           test "$(git -C source hash-object tests/scalar_denotation_native.rs)" = 2f362ef7645ad63b5a672aec45248f6421416aa5
+          test "$(git -C source hash-object tests/scalar_denotation_aot.rs)" = dc2529e83a6539d1ea3471f0a05b913143ccf206
       - name: Execute native compiler admission and scalar guest controls
         working-directory: source
         run: |
           set -euo pipefail
           rustc --version
           cargo test --locked --test scalar_alias_admission --test portable_scalar_pinned_guest --test scalar_denotation_native
+          git diff --exit-code
+      - name: Link and execute scalar alias AOT objects
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test scalar_denotation_aot -- --nocapture
           git diff --exit-code
