@@ -1,0 +1,80 @@
+name: Atto public JS graph and drain qualification
+on:
+  push:
+    branches: [ci/atto-js-graph-drain-20261210-4d5cfcf]
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Source-free runner canary
+        run: |
+          set -euo pipefail
+          node --version
+          node -e 'const a=require("node:assert/strict");a.equal(2n**63n-1n,9223372036854775807n);a.equal([1,2,3].reduce((a,b)=>a+b,0),6);console.log("SOURCE_FREE_CANARY PASS")'
+  graph:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Exact public source tree and compiler execution
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 4d5cfcf5532cc54cdcd5d889aab04a799ff7e6f5
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4d5cfcf5532cc54cdcd5d889aab04a799ff7e6f5
+          test "$(git rev-parse HEAD^{tree})" = a93a3eb965bf4edd2a349c5c92895ddecfd77ac8
+          git fsck --full
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/scalar-denotation-graph-parity.test.mjs tests/denote-scalar-types-v2.test.mjs tests/primitive-boolean-alias-program-v2.test.mjs
+          node --jitless --test tests/scalar-denotation-graph-parity.test.mjs
+          test -z "$(git status --porcelain)"
+  drain:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Exact public reducer and formal models
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git b448cd431fd73b2f8cefd0de1e26952a42664840
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = b448cd431fd73b2f8cefd0de1e26952a42664840
+          test "$(git rev-parse HEAD^{tree})" = d87f172f41da16e575d66f295c07a0185787a0af
+          git fsck --full
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/terminal-drain-product.test.mjs | tee "$RUNNER_TEMP/product.txt"
+          grep -Fxq '# PASS PRODUCT schedules=14406 steps=28812 commutations=4802' "$RUNNER_TEMP/product.txt"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          printf '%s\n' unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/expected.txt"
+          for name in product n-lane; do
+            z3 "formal/terminal-drain-$name.smt2" > "$RUNNER_TEMP/$name.txt"
+            diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/$name.txt"
+            cat "$RUNNER_TEMP/$name.txt"
+          done
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/gen-expected.txt"
+          z3 formal/terminal-drain-generation.smt2 > "$RUNNER_TEMP/gen.txt"
+          diff -u "$RUNNER_TEMP/gen-expected.txt" "$RUNNER_TEMP/gen.txt"
+          cat "$RUNNER_TEMP/gen.txt"
+          test -z "$(git status --porcelain)"
