@@ -1,0 +1,48 @@
+name: Public Wasm32 scalar alias guests
+on:
+  push:
+    branches: [ci/public-wasm-alias-1d07f51]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      SOURCE_SHA: 1d07f518f5c110dcca9bdc9363a3cd14e6cacddb
+      SOURCE_TREE: 6121e3397814ace420f87a3065d1502702c97569
+      ORESLANG_LLVM_SOURCE_SHA: 2ee106098de6024d35c26893fd24cbc517206cc1
+      ORESLANG_LLVM_SOURCE_TREE: 2778815031a9e616eb630af0555acdf8b7de28ae
+    steps:
+      - name: Verify immutable public sources
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.wasm.git "$SOURCE_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test "$(git -C source hash-object tests/scalar-alias-wasm32.test.mjs)" = 358bc7fe164db351ab81b25b85657d4f047f40aa
+          git init llvm
+          git -C llvm -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$ORESLANG_LLVM_SOURCE_SHA"
+          git -C llvm checkout --detach FETCH_HEAD
+          test "$(git -C llvm rev-parse HEAD)" = "$ORESLANG_LLVM_SOURCE_SHA"
+          test "$(git -C llvm rev-parse 'HEAD^{tree}')" = "$ORESLANG_LLVM_SOURCE_TREE"
+      - name: Build pinned LLVM compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq llvm-18-dev clang-18 lld-18 libzstd-dev libssl-dev cmake
+          cmake -S llvm -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm
+          cmake --build build --target oreslang-llvmc --parallel 2
+      - name: Execute real Wasm32 guests and rejection controls
+        working-directory: source
+        run: |
+          set -euo pipefail
+          export PATH="/usr/lib/llvm-18/bin:$PATH"
+          export ORESLANG_LLVM_COMPILER="$GITHUB_WORKSPACE/build/oreslang-llvmc"
+          export ORESLANG_LLVM_COMPILER_SHA256="$(sha256sum "$ORESLANG_LLVM_COMPILER" | cut -d ' ' -f 1)"
+          export ATTO_SCALAR_ALIAS_WASM_REQUIRED=1
+          node --test tests/scalar-alias-wasm32.test.mjs
+          git diff --exit-code
