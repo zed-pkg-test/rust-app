@@ -1,0 +1,33 @@
+name: Rust constructor and state alias promotion
+on:
+  push:
+    branches: [ci/atto-constructor-state-alias-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact source and tree
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git -c credential.helper= fetch --depth=1 origin caf39d81d4a920c396e3f269b83f2e643875fbc1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = caf39d81d4a920c396e3f269b83f2e643875fbc1
+          test "$(git rev-parse HEAD^{tree})" = 9c0ebf15eb0c7b8b19a0a4bc3b44a2e849ec9755
+      - name: Compiler tests and actual guest execution
+        working-directory: source
+        run: |
+          cargo test --locked --all-targets
+          cargo build --locked --release --bin attoc
+          ATTOC=target/release/attoc node tests/struct_with_value_guest.mjs
+          ATTOC=target/release/attoc ATTO_STRUCT_TARGET=js node tests/struct_with_value_guest.mjs
+          ATTOC=target/release/attoc node tests/constructor-alias-parity.mjs
+          ATTOC=target/release/attoc node tests/typed-braced-return-match-guest.mjs
+          ATTOC=target/release/attoc node tests/typed-switch-guest.mjs
+          ATTOC=target/release/attoc node tests/hardware-mailbox-predicate-guest.mjs
