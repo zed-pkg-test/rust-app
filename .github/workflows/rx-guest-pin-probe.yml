@@ -1,0 +1,62 @@
+name: Rx guest current compiler pin probe (not source CI)
+on:
+  push:
+    branches: ['ci/rx-guest-pin-probe-20261210-r1']
+permissions: {}
+jobs:
+  guests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        rx:
+          - {pr: 10, sha: 42286e1b8b7721a9bbd61c874c351dcfe7127226}
+          - {pr: 11, sha: 334ae893a1237b49b0cb8ff5ab10847c3bebeebd}
+          - {pr: 13, sha: f4ad0218ec75226165588521d093a56b9b310515}
+    steps:
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Fetch public Rx and compiler exact commits
+        shell: bash
+        env:
+          RX_HEAD: ${{ matrix.rx.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git init -q rx
+          git -C rx -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-rx-channels.git "$RX_HEAD"
+          git -C rx checkout --detach FETCH_HEAD
+          test "$(git -C rx rev-parse HEAD)" = "$RX_HEAD"
+          git -C rx rev-parse HEAD HEAD^{tree}
+          test -z "$(git -C rx status --porcelain)"
+          test ! -e rx/.work
+          mkdir rx/.work
+          git init -q rx/.work/oreslang-source.java
+          git -C rx/.work/oreslang-source.java -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 8a9da5479baca00b98de9ab672335e9da5cc6f05
+          git -C rx/.work/oreslang-source.java checkout --detach FETCH_HEAD
+          test "$(git -C rx/.work/oreslang-source.java rev-parse HEAD)" = '8a9da5479baca00b98de9ab672335e9da5cc6f05'
+          test "$(git -C rx/.work/oreslang-source.java rev-parse HEAD^{tree})" = 'ca1d7fffa4e8de98709665f7e1699a3f40b49219'
+          test -z "$(git -C rx/.work/oreslang-source.java status --porcelain)"
+          git -C rx/.work/oreslang-source.java rev-parse HEAD HEAD^{tree}
+          printf '%s\n' '8a9da5479baca00b98de9ab672335e9da5cc6f05' > rx/compiler.lock
+          printf '%s\n' 'ca1d7fffa4e8de98709665f7e1699a3f40b49219' > rx/compiler-tree.txt
+          git -C rx diff --stat
+      - name: Build candidate compiler
+        working-directory: rx
+        run: python3 scripts/setup.py
+      - name: Run bounded queue dependency regression
+        working-directory: rx
+        run: mvn -q -f .work/oreslang-source.java/pom.xml -Dtest=BoundedQueueSourceSurfaceTest test
+      - name: Run real Rx guest suite despite dependency regression failures
+        if: ${{ !cancelled() }}
+        working-directory: rx
+        run: |
+          set -euo pipefail
+          test -f .work/env.sh
+          source .work/env.sh
+          python3 scripts/test.py
+          git diff --exit-code HEAD -- . ':!compiler.lock' ':!compiler-tree.txt'
+          echo RX_GUEST_PIN_PROBE_PASS
