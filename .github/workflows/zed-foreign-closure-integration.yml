@@ -1,0 +1,47 @@
+name: Zed foreign closure and canonical interface qualification
+on:
+  push:
+    branches: ['ci/zed-foreign-closure-integration-20261210']
+permissions: {}
+jobs:
+  closure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public interfaces revision
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/zed-pkg/zed-interfaces.git 8c8280e135825e3f986f31006c4c6fb57b40e482
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD^{tree})" = 31ff9441d46cf5ca2e39eb1ba921c3a8ff07b776
+          test "$(git -C source hash-object src/rust/foreign_dependency.rs)" = be6a866024ee302c2ee0b952025f303da8089f1f
+      - name: Execute actual graph and pin tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.98.1 --profile minimal --component rustfmt
+          cargo +1.98.1 test --locked -p zed-interfaces foreign_dependency -- --nocapture
+          cargo +1.98.1 fmt --all -- --check
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact public resolver integration
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/zed-pkg/zed-lib-core.git 4837203af9f42efea3bebe911afa50f81b275935
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD^{tree})" = d4be6ba93302387f9d9b7940c085bec93d8611db
+      - name: Verify one canonical interface and execute resolver regression
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.98.1 --profile minimal
+          cargo +1.98.1 metadata --locked --format-version 1 > "$RUNNER_TEMP/metadata.json"
+          jq -e '[.packages[] | select(.name=="zed-interfaces")] | length==1' "$RUNNER_TEMP/metadata.json"
+          cargo +1.98.1 test --locked -p zed-lib foreign_selection -- --nocapture
+          cargo +1.98.1 check --locked --workspace
