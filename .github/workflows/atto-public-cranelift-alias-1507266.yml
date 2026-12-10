@@ -10,8 +10,8 @@ jobs:
     timeout-minutes: 30
     env:
       GIT_TERMINAL_PROMPT: '0'
-      SOURCE_SHA: 9be5bd5176d8e0fa8f691bd05e8bb617ee8f7437
-      SOURCE_TREE: 12743fce48cd9b4e2eec7e21e6e5e2ba54fb572d
+      SOURCE_SHA: 5917ff7f808d829672c4932841bc2445c9d60444
+      SOURCE_TREE: 7a72d33e6f9c2defa4ae3516dfc182def47179c2
     steps:
       - name: Verify immutable public source
         run: |
@@ -22,7 +22,7 @@ jobs:
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
           test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
           test "$(git -C source hash-object tests/scalar_alias_admission.rs)" = 10bda0c8cb1eb9c1f1ca9967fcb82de0e594acab
-          test "$(git -C source hash-object src/frontend/scalar_denotation.rs)" = 64e7cf2cb9a514c82f3d19748b094a2d0e0b0e18
+          test "$(git -C source hash-object src/frontend/scalar_denotation.rs)" = be5e0cdb937a91ea36e84f07b773ca0650c13de9
           test "$(git -C source hash-object tests/scalar_denotation_native.rs)" = 2f362ef7645ad63b5a672aec45248f6421416aa5
           test "$(git -C source hash-object tests/scalar_denotation_aot.rs)" = dc2529e83a6539d1ea3471f0a05b913143ccf206
       - name: Execute native compiler admission and scalar guest controls
