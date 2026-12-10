@@ -1,0 +1,42 @@
+name: Public Java critical state component qualification
+on:
+  push:
+    branches: [ci/public-java-critical-state-4fd0412]
+permissions:
+  contents: read
+jobs:
+  critical-state:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public Java candidate
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 4fd0412754e5d69426cf0908d9e18bfb04b9c4b6
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = 4fd0412754e5d69426cf0908d9e18bfb04b9c4b6
+          test "$(git -C src rev-parse HEAD^{tree})" = 3b4d09075b2f3f80e629a852125061990aff7e51
+          test "$(git -C src rev-parse HEAD:src/test/java/dev/oreslang/runtime/ActorCriticalStateRegionV1Test.java)" = f133622be7a6a72f0d68268edbe8782fc9ba91c0
+          test "$(git -C src rev-parse HEAD:src/main/java/dev/oreslang/compiler/ActorCriticalStateMirV3.java)" = f77c7fe3d03787c45fa7c648d69eb500769bb05b
+      - name: Install GraalVM JDK 25
+        uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+      - name: Real compiler and region JUnit suites
+        working-directory: src
+        run: |
+          set -euo pipefail
+          java -version
+          mvn -version
+          mvn -B -ntp -Dtest=ActorCriticalStateSyntaxV2Test,ActorCriticalStateRegionV1Test,DeclaredActorNativeGuestV1Test,DeclaredActorCompilerManifestGateTest -DfailIfNoTests=true test
+          for suite in ActorCriticalStateSyntaxV2Test ActorCriticalStateRegionV1Test DeclaredActorNativeGuestV1Test DeclaredActorCompilerManifestGateTest; do
+            report=$(find target/surefire-reports -name "TEST-*.$suite.xml" -print)
+            test -s "$report"
+            grep -q '<testcase ' "$report"
+            grep -Eq '<testsuite[^>]*tests="[1-9][0-9]*"' "$report"
+            if grep -Eq '(errors|failures|skipped)="[1-9][0-9]*"' "$report"; then exit 1; fi
+          done
+          git diff --exit-code HEAD --
+          echo JAVA_STATE_COMPONENT_QUALIFICATION_PASS
