@@ -22,21 +22,21 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: ${{ runner.temp }}/rust-source
+        working-directory: rust-source
     env:
       SOURCE_HEAD: c50af85d2ca818addfafe0ed8b36fc013b8963d8
       SOURCE_TREE: 880491bed8b43e21c51d6acf5c91cb6cf05fa445
       GIT_TERMINAL_PROMPT: '0'
       GIT_CONFIG_NOSYSTEM: '1'
       GIT_CONFIG_GLOBAL: /dev/null
-      CARGO_TARGET_DIR: ${{ runner.temp }}/rust-target
     steps:
       - name: Verify immutable public source without credentials
-        working-directory: ${{ runner.temp }}
+        working-directory: .
         run: |
           set -euo pipefail
-          mkdir "$RUNNER_TEMP/rust-source"
-          cd "$RUNNER_TEMP/rust-source"
+          mkdir "$GITHUB_WORKSPACE/rust-source"
+          cd "$GITHUB_WORKSPACE/rust-source"
+          printf 'CARGO_TARGET_DIR=%s/rust-target\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
           git init -q
           git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git "$SOURCE_HEAD"
           git checkout --detach FETCH_HEAD
