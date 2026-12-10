@@ -1,0 +1,98 @@
+name: Forge 45 integrated main native qualification
+on:
+  push:
+    branches: [atto-forge45-integrated-895479e-20261210]
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Source-free runner capacity
+        run: |
+          set -eu
+          echo SOURCE_FREE_CAPACITY_EXECUTED
+          g++ --version
+          clang++ --version
+          python3 --version
+          node --version
+  integrated:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: forge-source
+    env:
+      SOURCE_HEAD: 895479ea01080b878bfb25c9643ccab626ac8746
+      SOURCE_TREE: 93020683450ade0dc299f1ea712be51b9658a0d8
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Verify exact integrated public tree without credentials
+        working-directory: .
+        run: |
+          set -euo pipefail
+          mkdir "$GITHUB_WORKSPACE/forge-source"
+          cd "$GITHUB_WORKSPACE/forge-source"
+          git init -q
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git "$SOURCE_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git hash-object runtime/OwnerCompletionPump.hpp)" = b8e10785736562b3d584dafd02ac7955b4446383
+          test "$(git hash-object verification/owner_completion_pump_test.cpp)" = fb3eb92a9d6dab64df79691d2d87e48d916a2957
+          test "$(git hash-object shared/oreslang/runtime/NativeSelectContinuationFence.hpp)" = b32c6f198d00cdcb1e40df40cb3829fcc2dc814c
+          test "$(git hash-object verification/actor_stack_domain_test.cpp)" = ecbf4f64b3dfd6ee2a9f1b210ebf841f76d83cc9
+          test "$(git hash-object tests/test_integration_manifest.py)" = 00a316c677a168e37db4efb04cacbe13a833aa12
+          test "$(git hash-object scripts/verify_integration_manifest.py)" = c3232b2553cdf04f3c1c50888ecc94fbdf99bb93
+          test "$(git hash-object .oreslang/integration.json)" = 217370752e76997be4a1a87493fe2fa5f66b1034
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute completion pump and external lease native suites
+        run: |
+          set -euo pipefail
+          for opt in -O0 -O2 -O3; do
+            g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime verification/owner_completion_pump_test.cpp -o "$RUNNER_TEMP/pump"
+            timeout 90 "$RUNNER_TEMP/pump" | tee "$RUNNER_TEMP/pump-$opt.out"
+            grep -F 'OWNER_PUMP_PASS 20000 completions; 256 cancel/complete races' "$RUNNER_TEMP/pump-$opt.out"
+          done
+          for cxx in g++ clang++; do
+            for mode in optimized sanitized; do
+              flags=(-O2)
+              if [ "$mode" = sanitized ]; then flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all); fi
+              "$cxx" -std=c++20 -pthread -Wall -Wextra -Wpedantic -Werror "${flags[@]}" -Ishared tests/native_continuation_external_lease.cpp -o "$RUNNER_TEMP/lease"
+              timeout 90 "$RUNNER_TEMP/lease" | tee "$RUNNER_TEMP/lease-$cxx-$mode.out"
+              grep -Fx 'EXTERNAL_LEASE_DIRECTED_PASS cases=5' "$RUNNER_TEMP/lease-$cxx-$mode.out"
+            done
+          done
+      - name: Execute physical actor stack isolation
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -pthread -Wall -Wextra -Wpedantic -Werror -I. verification/actor_stack_domain_test.cpp -o "$RUNNER_TEMP/actor-stack"
+          timeout 90 "$RUNNER_TEMP/actor-stack"
+          echo ACTOR_STACK_DOMAIN_GCC_EXECUTED
+          clang++ -std=c++20 -O1 -g -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Wpedantic -Werror -I. verification/actor_stack_domain_test.cpp -o "$RUNNER_TEMP/actor-stack-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/actor-stack-san"
+          echo ACTOR_STACK_DOMAIN_CLANG_ASAN_UBSAN_EXECUTED
+      - name: Execute integration manifest security and identity contracts
+        run: |
+          set -euo pipefail
+          python3 tests/test_integration_manifest.py -v 2>&1 | tee "$RUNNER_TEMP/manifest-python.out"
+          grep -E '^Ran [0-9]+ tests' "$RUNNER_TEMP/manifest-python.out"
+          grep -F 'OK' "$RUNNER_TEMP/manifest-python.out"
+          node --test tests/ecosystem-member-identity-gate-20261105.test.mjs
+          python3 scripts/verify_integration_manifest.py --repository-root "$PWD"
+      - name: Replay external lease SMT proof and mutation controls
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 verification/formal/replay_external_lease_accounting.py | tee "$RUNNER_TEMP/external-lease-smt.out"
+          grep -Fx 'EXTERNAL_LEASE_MODEL_PASS unsat=8 sat=4 mutants=5' "$RUNNER_TEMP/external-lease-smt.out"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo FORGE45_INTEGRATED_MAIN_NATIVE_EXECUTED
