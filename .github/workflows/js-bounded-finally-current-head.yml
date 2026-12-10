@@ -18,9 +18,9 @@ jobs:
           cd "$RUNNER_TEMP"
           git init source
           cd source
-          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git 215d7dfa19b8fc58279a082daa72dc509b5e1e5d
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git c4679aa0f0857a1defb70223305c721e178a63cf
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 215d7dfa19b8fc58279a082daa72dc509b5e1e5d
+          test "$(git rev-parse HEAD)" = c4679aa0f0857a1defb70223305c721e178a63cf
           git fsck --full --strict
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object .github/workflows/bounded-finally-stdout.yml)" = 944f47f31d7b84a0770f10d4b81157bc8148b9a0
@@ -58,6 +58,6 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/source"
-          test "$(git rev-parse HEAD)" = 215d7dfa19b8fc58279a082daa72dc509b5e1e5d
+          test "$(git rev-parse HEAD)" = c4679aa0f0857a1defb70223305c721e178a63cf
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
