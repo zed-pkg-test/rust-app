@@ -1,0 +1,31 @@
+name: Atto public settlement ticket solver batch
+on:
+  push:
+    branches: [ci/atto-public-settlement-ticket-proofs-20261210]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact three public models and solver transcripts
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          check() {
+            local model="$1" sha="$2" u="$3" s="$4"
+            test "$(git hash-object "$model")" = "$sha"
+            timeout 60s z3 "$model" > "$RUNNER_TEMP/result" 2> "$RUNNER_TEMP/err"
+            test ! -s "$RUNNER_TEMP/err"
+            { for ((i=0;i<u;i++)); do echo unsat; done; for ((i=0;i<s;i++)); do echo sat; done; } | diff - "$RUNNER_TEMP/result"
+            echo "PROOF_PASS $model UNSAT=$u SAT=$s"
+          }
+          check formal/owner-ticket-generation-u64.smt2 ca1910456372fb1ff9fdbc9157df013d3244b36f 8 5
+          check formal/owner-value-ticket-settlement.smt2 fcfac3d2e352a9690bde4095604c9f167b45e125 7 4
+          check formal/external-receipt-induction.smt2 e04c32a3c943793a42ec5ee94384f9b06ffc59d2 14 5
+          git log -1 --format='CARRIER_HEAD_TREE %H %T'
