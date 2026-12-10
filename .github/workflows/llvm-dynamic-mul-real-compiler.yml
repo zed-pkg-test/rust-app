@@ -1,0 +1,42 @@
+name: LLVM dynamic multiplication actual native compiler
+on:
+  push:
+    branches: [ci/llvm-dynamic-mul-real-compiler-20261210]
+    paths: [.github/workflows/llvm-dynamic-mul-real-compiler.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      CARGO_NET_OFFLINE: 'true'
+    steps:
+      - name: Verify exact public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 10d70b6736fa137e651dfba7eeb234ccf1bf4ede
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 10d70b6736fa137e651dfba7eeb234ccf1bf4ede
+          git fsck --full --strict
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/checked_i64_dynamic_mul.py)" = 3550e88cc4e31a6e55231b4552fc0ccbecd7b912
+          test "$(git hash-object tests/atto_i64_original_guest_probe.c)" = 5ed4fc46e1f18d0d188d9b1d65dd34a70ecce83d
+      - name: Build actual compiler and execute native guests
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          cd "$RUNNER_TEMP/source"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/llvm-target"
+          cargo build --locked --offline --release --bin atto-llvm
+          python3 tests/checked_i64_dynamic_mul.py --compiler "$CARGO_TARGET_DIR/release/atto-llvm" --clang clang --objcopy objcopy --probe "$PWD/tests/atto_i64_original_guest_probe.c" --source-dir "$PWD" --expected-head 10d70b6736fa137e651dfba7eeb234ccf1bf4ede > "$RUNNER_TEMP/receipt.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["execution"]=="NATIVE_HARNESS_EXECUTED" and r["guest_processes"]==338 and r["wrong_oracle_controls"]==198 and len(r["results"])==169; print("PASS 169 cases, 338 primary executions, 198 wrong-oracle controls")' "$RUNNER_TEMP/receipt.json"
+          test "$(git rev-parse HEAD)" = 10d70b6736fa137e651dfba7eeb234ccf1bf4ede
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
