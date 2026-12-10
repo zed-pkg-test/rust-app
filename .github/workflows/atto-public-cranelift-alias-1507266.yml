@@ -1,0 +1,31 @@
+name: Public Cranelift alias admission
+on:
+  push:
+    branches: [ci/public-cranelift-alias-1507266]
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      SOURCE_SHA: 150726678b1866f3121da4908555166de2370d57
+      SOURCE_TREE: 85ebb4e82acfb44d33ff4df6409bf86b149b1893
+    steps:
+      - name: Verify immutable public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$SOURCE_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test "$(git -C source hash-object tests/scalar_alias_admission.rs)" = 7c01ee27bf01223227b71407a74ade75793407a7
+      - name: Execute native compiler admission and scalar guest controls
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo test --locked --test scalar_alias_admission --test portable_scalar_pinned_guest
+          git diff --exit-code
