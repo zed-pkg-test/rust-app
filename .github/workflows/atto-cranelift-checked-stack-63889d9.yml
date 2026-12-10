@@ -1,0 +1,96 @@
+name: Cranelift public exact checked scalar integration
+on:
+  push:
+    branches: [ci/atto-cranelift-checked-stack-63889d9]
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/atto-cranelift-checked-stack-63889d9.yml']
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [formal, native, formatting]
+    env:
+      EXPECTED_HEAD: 63889d91de5e3599bbcf2f59891f597830888e9b
+      EXPECTED_TREE: 72fc8f1ee0cc095dc13bfa88a7448d660e55b410
+    steps:
+      - name: Fetch public source without credentials and verify exact Git tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Install formal and native tools
+        if: matrix.gate != 'formatting'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang binutils libclang-rt-dev z3 python3-yaml
+      - name: Install formatting component
+        if: matrix.gate == 'formatting'
+        working-directory: source
+        run: rustup component add rustfmt
+      - name: Exact formatting
+        if: matrix.gate == 'formatting'
+        working-directory: source
+        run: cargo fmt --all -- --check
+      - name: Replay original proof and control steps
+        if: matrix.gate == 'formal'
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          export EXPECTED="$EXPECTED_HEAD"
+          /usr/bin/python3 - <<'PY'
+          import yaml, subprocess
+          from pathlib import Path
+          for file, job, step in [
+              ("named-integer-normalization.yml", "proof", "Verify immutable source and replay all obligations"),
+              ("checked-sequence-status.yml", "native", "Validate oracle and formal obligations"),
+          ]:
+              doc = yaml.safe_load((Path(".github/workflows") / file).read_text())
+              matches = [s["run"] for s in doc["jobs"][job]["steps"] if s.get("name") == step]
+              assert len(matches) == 1
+              subprocess.run(["bash", "-euo", "pipefail", "-c", matches[0]], check=True)
+          PY
+      - name: Build and run exact native tests and compiled objects
+        if: matrix.gate == 'native'
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/atto-cranelift-build"
+          export GITHUB_WORKSPACE="$PWD"
+          cargo build --locked --release --bin orescranelift
+          cargo test --locked --release --test named_integer_helper_native
+          ln -s "$CARGO_TARGET_DIR" "$RUNNER_TEMP/atto-cranelift-sequence-build"
+          /usr/bin/python3 - <<'PY'
+          import yaml, subprocess
+          from pathlib import Path
+          for file, step in [
+              ("dynamic-checked-i64-mul.yml", "Execute runtime-parameter checked multiplication through real linked objects"),
+              ("checked-sequence-status.yml", "Execute compiled direct and named helper guests"),
+          ]:
+              doc = yaml.safe_load((Path(".github/workflows") / file).read_text())
+              matches = [s["run"] for s in doc["jobs"]["native"]["steps"] if s.get("name") == step]
+              assert len(matches) == 1
+              subprocess.run(["bash", "-euo", "pipefail", "-c", matches[0]], check=True)
+          PY
+          bash verification/federated-scalar-v1.sh "$CARGO_TARGET_DIR/release/orescranelift"
+      - name: Verify source unchanged
+        if: always()
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='FINAL_SOURCE_HEAD_TREE %H %T'
