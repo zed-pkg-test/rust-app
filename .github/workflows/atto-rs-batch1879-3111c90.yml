@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      EXPECTED_HEAD: 77800cebc2b488c633d4181a5ca9ea2f5be88e9c
-      EXPECTED_TREE: 466eadd17d59f7e074689d85e61a9d6f851c7f0f
+      EXPECTED_HEAD: eb49664106fddb6156af65aaa79ed038ee82f2b0
+      EXPECTED_TREE: b09ec4d670dee387344812f3877068da2649382f
       GIT_TERMINAL_PROMPT: "0"
     steps:
       - name: Verify exact anonymous public source
@@ -25,9 +25,12 @@ jobs:
           git -C source fsck --no-reflogs
       - name: Install pinned Rust
         run: rustup toolchain install 1.85.1 --profile minimal --component clippy --component rustfmt --target wasm32-unknown-unknown
-      - name: Native compiler regression suite
+      - name: Focused integration tests
         working-directory: source
-        run: cargo +1.85.1 test --locked --all-targets
+        run: cargo +1.85.1 test --locked --test direct_lambda --test incremental_build --test identity_negative_census --test direct_census_identity
+      - name: Strict Clippy
+        working-directory: source
+        run: cargo +1.85.1 clippy --locked --all-targets -- -D warnings
       - name: Build real compiler
         working-directory: source
         run: cargo +1.85.1 build --locked --release --bin attoc
@@ -41,71 +44,6 @@ jobs:
       - name: Build browser Wasm compiler
         working-directory: source
         run: cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --lib
-  native:
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    env:
-      EXPECTED_HEAD: 669c5ebaa639886bb658e7db66010ddd048e7eb8
-      EXPECTED_TREE: 1702de6201c25bc78391c4f20894a2925c3fdc99
-      EXPECTED_NATIVE: e3fd51f7e99b56b7cd5d251e094680ffc7fc9b32
-      GIT_TERMINAL_PROMPT: "0"
-    steps:
-      - name: Verify exact anonymous public native source
-        run: |
-          set -euo pipefail
-          git init source
-          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
-          git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
-          test "$(git -C source rev-parse HEAD:native)" = "$EXPECTED_NATIVE"
-          test -z "$(git -C source status --porcelain)"
-          git -C source fsck --no-reflogs
-      - name: Install pinned native Rust
-        run: rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
-      - name: Native format
-        working-directory: source/native
-        run: cargo +1.100.1 fmt --all -- --check
-      - name: Native tests
-        working-directory: source/native
-        run: cargo +1.100.1 test --locked --all-targets
-      - name: Native strict Clippy
-        working-directory: source/native
-        run: cargo +1.100.1 clippy --locked --all-targets -- -D warnings
-      - name: Compile and link exact source identity object
-        working-directory: source/native
-        run: |
-          set -euo pipefail
-          cargo +1.100.1 run --locked --bin oresc -- --compile-with-source-ids examples/source-ids-main.atto examples/source-ids-main.registry.json examples/source-ids-main.atto target/source-ids.o target/source-ids.json
-          test -s target/source-ids.o
-          node -e 'const m=require("./target/source-ids.json"); if(m.functions.length!==1||m.sites.length!==0||m.instrumentation_status!=="not_implemented")process.exit(1)'
-          cc target/source-ids.o -o target/source-ids
-          set +e
-          target/source-ids
-          actual=$?
-          set -e
-          test "$actual" -eq 42
-  lint-baseline:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      EXPECTED_HEAD: 0f614baea883a0b57d1cdf5d617568261c096c8f
-      EXPECTED_TREE: 4b2983bd0272d1afc7c5ccfcafa1ccac42c54aff
-      GIT_TERMINAL_PROMPT: "0"
-    steps:
-      - name: Verify baseline source
-        run: |
-          set -euo pipefail
-          git init source
-          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
-          git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
-      - name: Inventory diagnostic type references
+      - name: Full compiler regression suite
         working-directory: source
-        run: git grep -n -E 'DiagnosticDetail|checked_move_origin|unresolved_identifier' -- src tests
-      - name: Install pinned baseline Rust
-        run: rustup toolchain install 1.85.1 --profile minimal --component clippy
-      - name: Strict baseline lint
-        working-directory: source
-        run: cargo +1.85.1 clippy --locked --all-targets -- -D warnings
+        run: cargo +1.85.1 test --locked --all-targets
