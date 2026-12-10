@@ -13,8 +13,8 @@ jobs:
       matrix:
         gate: [formatting, formal, recovery, portable, metadata, helper, clippy, full-regression]
     env:
-      EXPECTED_HEAD: d4988c71a5debe49ab765f09983795f588e4ba81
-      EXPECTED_TREE: 500eeda08c59681f4ab65cb7c53750d0149bf473
+      EXPECTED_HEAD: 2d4127a82e3babf21843725f59bb1797607669ea
+      EXPECTED_TREE: 21790a21e22787985a19b1a0284f8918d768c3ed
     steps:
       - name: Exact public source
         run: |
