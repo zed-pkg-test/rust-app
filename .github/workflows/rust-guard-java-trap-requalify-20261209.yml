@@ -1,0 +1,94 @@
+name: Public Rust guard proof and Java typed recovery requalification
+on:
+  push:
+    branches: [ci/rust-guard-java-trap-requalify-20261209]
+permissions: {}
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch immutable public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 'f8e90e1fe19884d7348ed5c9f63b0c1ea17e4e41'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 'f8e90e1fe19884d7348ed5c9f63b0c1ea17e4e41'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Replay arithmetic guards and build actual compiler
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object src/typed_overflow_wasm_v1.rs)" = fd49f17aca2da738892e645be1b4331a95611b6c
+          test "$(git hash-object tests/typed_overflow_wasm_v1.sh)" = 89d4acff182e5af0a006c06cd3b1a06dc4836e5c
+          test "$(git hash-object formal/typed_overflow_wasm_guard_v1.smt2)" = 13d5fc6e22a4b400c29d3e9c77331830801e0ac2
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 -smt2 formal/typed_overflow_wasm_guard_v1.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          echo 'RUST_GUARD_MODEL_PASS unsat=6 sat=4 mul_width=8'
+          cargo build --locked --release --bin attoc --target-dir "$RUNNER_TEMP/build"
+      - name: Fetch exact public corpus and execute guest regression
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/fixture"
+          git -C "$RUNNER_TEMP/fixture" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 397adb1457bcc24df855b91bc0f7965f1d8057c5
+          git -C "$RUNNER_TEMP/fixture" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          bash tests/typed_overflow_wasm_v1.sh "$RUNNER_TEMP/build/release/attoc" "$RUNNER_TEMP/fixture/fixtures/nested-typed-recovery"
+          test "$(git rev-parse HEAD)" = 'f8e90e1fe19884d7348ed5c9f63b0c1ea17e4e41'
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Fetch immutable public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git '9249c7a3766b14de723ff3f74f05ba416d3d1738'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '9249c7a3766b14de723ff3f74f05ba416d3d1738'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Verify exact repair and execute both actual suites
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object src/test/java/dev/oreslang/tool/ToolManifestV1Test.java)" = fbb4a8cca7c66b5d70df29000463412542632ebf
+          test "$(git hash-object src/test/java/dev/oreslang/TypedMulTrapPlan.java)" = 108fa45c3e82583b36cbe35f45fff83337ca7fe6
+          test "$(git hash-object src/test/java/dev/oreslang/TypedMulTrapMatrixTest.java)" = b8f50fe151d67b6bae84f42cb04157de95240d31
+          mkdir "$RUNNER_TEMP/typed-plan"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/typed-plan" src/test/java/dev/oreslang/TypedMulTrapPlan.java
+          java -cp "$RUNNER_TEMP/typed-plan" dev.oreslang.TypedMulTrapPlan
+          java -Xint -cp "$RUNNER_TEMP/typed-plan" dev.oreslang.TypedMulTrapPlan
+          rm -f target/surefire-reports/TEST-dev.oreslang.TypedMulTrapMatrixTest.xml target/surefire-reports/TEST-dev.oreslang.tool.ToolManifestV1Test.xml
+          mvn -B -ntp -Dtest=TypedMulTrapMatrixTest,ToolManifestV1Test -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test | tee "$RUNNER_TEMP/typed-mul.log"
+          grep -Fx 'JAVA_TYPED_MUL_TRAP_PASS spelling=trap values=99 overflows=70' "$RUNNER_TEMP/typed-mul.log"
+          grep -Fx 'JAVA_TYPED_MUL_TRAP_PASS spelling=trap! values=99 overflows=70' "$RUNNER_TEMP/typed-mul.log"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          r = ET.parse('target/surefire-reports/TEST-dev.oreslang.TypedMulTrapMatrixTest.xml').getroot()
+          assert (r.get('tests'), r.get('failures'), r.get('errors'), r.get('skipped')) == ('3','0','0','0')
+          assert {x.get('name') for x in r.findall('testcase')} == {'ordinaryTrap','bangTrap','panicRemainsTerminal'}
+          m = ET.parse('target/surefire-reports/TEST-dev.oreslang.tool.ToolManifestV1Test.xml').getroot()
+          assert (m.get('tests'),m.get('failures'),m.get('errors'),m.get('skipped')) == ('6','0','0','0')
+          assert 'rejectsMalformedUnicodeAndInvalidParameterIdentifiers' in {x.get('name') for x in m.findall('testcase')}
+          PY
+          test "$(git rev-parse HEAD)" = '9249c7a3766b14de723ff3f74f05ba416d3d1738'
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'JAVA_TYPED_MUL_TRAP_GUEST_PASS cases=338 terminal_control=1 manifest_tests=6 NativeAOT=NOT_EXECUTED'
