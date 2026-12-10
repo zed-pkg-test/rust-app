@@ -10,8 +10,8 @@ jobs:
     timeout-minutes: 15
     env:
       GIT_TERMINAL_PROMPT: '0'
-      SOURCE_SHA: b9ee415bac4c0328a20e16b49cf5e906cf80bef9
-      SOURCE_TREE: da0b0abfa8c0379812d2db4ef7237657eb897436
+      SOURCE_SHA: 63a8bbfda3fdf175a75473b566fce43b46d84387
+      SOURCE_TREE: 7dc245f73dbcb097ab473e2cc62a606f574f7f4e
     steps:
       - name: Verify public immutable source
         run: |
@@ -31,7 +31,7 @@ jobs:
           for name in alias_model alias_five_renaming alias_monotonic alias_permutation; do
             python3 "verification/scalar-alias-graph/$name.py"
           done
-          for name in alias_update typed_scalar_lowering; do
+          for name in alias_update typed_scalar_lowering alias_fuel; do
             z3 "verification/scalar-alias-graph/$name.smt2" > "$RUNNER_TEMP/$name.out"
             diff -u "verification/scalar-alias-graph/${name}_expected.txt" "$RUNNER_TEMP/$name.out"
           done
