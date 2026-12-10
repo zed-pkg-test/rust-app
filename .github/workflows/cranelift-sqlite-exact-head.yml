@@ -1,0 +1,103 @@
+name: Public Cranelift SQLite host exact-head qualification
+on:
+  push:
+    branches: ['atto-cranelift-sqlite-940']
+permissions:
+  contents: read
+jobs:
+  sqlite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Fetch exact public Cranelift source
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source remote add origin https://github.com/atto-lang/atto-source.cranelift.git
+          git -C source fetch --no-tags --depth=1 origin f036f709e6eb5a2a1534bc2aeff0dfec0d73aaeb
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = f036f709e6eb5a2a1534bc2aeff0dfec0d73aaeb
+          test "$(git -C source rev-parse HEAD^{tree})" = e8fe7c091cca271ea5628ce908135cd5e84c132a
+          test "$(git -C source hash-object src/sqlite_fenced_host_v1.rs)" = 3ff118cd2f94097863ce8fccc993260f0273f949
+          test "$(git -C source hash-object Cargo.toml)" = 3c8b45a2e7d7e3ebd6f8ec0d0aa
+          git -C source log -1 --format='SQLITE_SOURCE_HEAD_TREE %H %T'
+      - name: Fetch and verify immutable public SQLite providers
+        env:
+          ADAPTIVE: cb0d919a291380395c781f456be76a212dcd5dca
+          RESTORE: 26254a4a75ea3f082391ad575b9308cc73413050
+          DURABILITY: df2737db98158e09b475301062a955ef1a26f426
+          ISOLATED: aa46a763308aa7612175de88b0d648f076733251
+          SNAPSHOT: bbab2b6c67ec2ab95d6d483c3c755c4161e47487
+          FENCED: 72a78b82f57f25788572b9ed740622c277ff281b
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          for item in "adaptive:$ADAPTIVE" "restore:$RESTORE" "durability:$DURABILITY" "isolated:$ISOLATED" "snapshot:$SNAPSHOT" "fenced:$FENCED"; do
+            name="${item%%:*}"; ref="${item#*:}"
+            git init "provider-$name"
+            git -C "provider-$name" remote add origin https://github.com/atto-lang/atto-db.git
+            git -C "provider-$name" fetch --no-tags --depth=1 origin "$ref"
+            git -C "provider-$name" checkout --detach FETCH_HEAD
+            test "$(git -C "provider-$name" rev-parse HEAD)" = "$ref"
+          done
+      - name: Adaptive capture witness
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iprovider-adaptive/native -c provider-adaptive/native/sqlite_local_store.c -o adaptive-store.o
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iprovider-adaptive/native -c provider-adaptive/native/sqlite_scheduled_snapshot.c -o adaptive-driver.o
+          rustc --edition=2024 -D warnings --test source/verification/sqlite_adaptive_capture_v1.rs -C link-arg=adaptive-store.o -C link-arg=adaptive-driver.o -l sqlite3 -o adaptive-witness
+          ./adaptive-witness
+      - name: Bounded restore witness
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iprovider-restore/native -c provider-restore/native/sqlite_local_store.c -o restore-store.o
+          rustc --edition=2024 -D warnings --test source/verification/sqlite_bounded_restore_v1.rs -C link-arg=restore-store.o -l sqlite3 -o restore-witness
+          ./restore-witness
+      - name: Durability ticket witness
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iprovider-durability/native -c provider-durability/native/sqlite_local_store.c -o durability-store.o
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iprovider-durability/native -c provider-durability/native/sqlite_scheduled_snapshot.c -o durability-driver.o
+          rustc --edition=2024 -D warnings --test source/verification/sqlite_durability_ticket_v1.rs -C link-arg=durability-store.o -C link-arg=durability-driver.o -l sqlite3 -o durability-witness
+          ./durability-witness
+      - name: Isolated capture witness
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iprovider-isolated/native -c provider-isolated/native/sqlite_local_store.c -o isolated-store.o
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iprovider-isolated/native -c provider-isolated/native/sqlite_scheduled_snapshot.c -o isolated-driver.o
+          rustc --edition=2024 -D warnings --test source/verification/sqlite_isolated_capture_v1.rs -C link-arg=isolated-store.o -C link-arg=isolated-driver.o -l sqlite3 -o isolated-witness
+          ./isolated-witness
+      - name: Snapshot drain witness
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iprovider-snapshot/native -c provider-snapshot/native/sqlite_local_store.c -o snapshot-store.o
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iprovider-snapshot/native -c provider-snapshot/native/sqlite_scheduled_snapshot.c -o snapshot-driver.o
+          rustc --edition=2024 -D warnings --test source/verification/sqlite_snapshot_drain_v1.rs -C link-arg=snapshot-store.o -C link-arg=snapshot-driver.o -l sqlite3 -o snapshot-witness
+          ./snapshot-witness
+      - name: Build fenced host provider and run opt-in module tests
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/fenced"; mkdir -p "$d"
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iprovider-fenced/native -c provider-fenced/native/sqlite_local_store.c -o "$d/store.o"
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iprovider-fenced/native -c provider-fenced/native/sqlite_owned_gate.c -o "$d/gate.o"
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iprovider-fenced/native -c provider-fenced/native/sqlite_receipt_auth.c -o "$d/auth.o"
+          ar rcs "$d/libatto_sqlite_host.a" "$d/store.o" "$d/gate.o" "$d/auth.o"
+          rustc --edition=2024 -D warnings --test source/src/sqlite_fenced_host_v1.rs -L native="$d" -o "$d/fenced-tests"
+          "$d/fenced-tests"
+          cd source
+          RUSTFLAGS="-L native=$d" cargo test --locked --test lock_policy
+          RUSTFLAGS="-L native=$d" cargo check --locked --features sqlite-native-host-v1 --lib
+          RUSTFLAGS="-L native=$d" cargo test --locked --features sqlite-native-host-v1 --lib sqlite_fenced_host_v1
+      - name: Confirm source remains immutable
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='QUALIFIED_SQLITE_HEAD_TREE %H %T'
