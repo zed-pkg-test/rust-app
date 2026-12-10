@@ -20,10 +20,10 @@ jobs:
           unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
           git init source
           cd source
-          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git ebf5c99d273bbc3e85ba171a58074fb24b586c81
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git bd6add4819356bc48d21f5686a22674dcf424cd6
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = ebf5c99d273bbc3e85ba171a58074fb24b586c81
-          test "$(git write-tree)" = 3b3a1a6f1971fb25bf83daab9efd36252e3bf804
+          test "$(git rev-parse HEAD)" = bd6add4819356bc48d21f5686a22674dcf424cd6
+          test "$(git write-tree)" = 524c751d421490b7747fa077ca2daba8c563e48e
           git fsck --no-dangling
           test -z "$(git status --porcelain)"
       - name: Compile actual checked census exporter and execute focused regressions
@@ -32,7 +32,8 @@ jobs:
         run: |
           set -euo pipefail
           cargo test --locked --test error_census_wire_v1 --test error_path_census -- --nocapture
+          cargo test --locked --lib actor_stack_bound::tests -- --nocapture
           git diff --exit-code
           git diff --cached --exit-code
-          test "$(git rev-parse HEAD)" = ebf5c99d273bbc3e85ba171a58074fb24b586c81
-          test "$(git write-tree)" = 3b3a1a6f1971fb25bf83daab9efd36252e3bf804
+          test "$(git rev-parse HEAD)" = bd6add4819356bc48d21f5686a22674dcf424cd6
+          test "$(git write-tree)" = 524c751d421490b7747fa077ca2daba8c563e48e
