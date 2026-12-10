@@ -1,0 +1,31 @@
+name: Rust constructor and braced-match promotion
+on:
+  push:
+    branches: [ci/atto-rust-constructor-promotion-round4-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source and tree
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git -c credential.helper= fetch --depth=1 origin 042e30aa502e55caaa034c5451f69409c9cfca79
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 042e30aa502e55caaa034c5451f69409c9cfca79
+          test "$(git rev-parse HEAD^{tree})" = d46559ee0556386f1c353aa7ec1f7359c52be80b
+      - name: Compiler all targets and compiled guest qualification
+        working-directory: source
+        run: |
+          cargo test --locked --all-targets
+          cargo build --locked --release --bin attoc
+          ATTOC=target/release/attoc node tests/struct_with_value_guest.mjs
+          ATTOC=target/release/attoc ATTO_STRUCT_TARGET=js node tests/struct_with_value_guest.mjs
+          ATTOC=target/release/attoc node tests/constructor-alias-parity.mjs
+          ATTOC=target/release/attoc node tests/typed-braced-return-match-guest.mjs
