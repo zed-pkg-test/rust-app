@@ -1,0 +1,35 @@
+name: Exact public Cranelift declaration Unicode census
+on:
+  push:
+    branches: ['ci/atto-cranelift-unicode-census-20261210-460c37a']
+permissions:
+  contents: read
+jobs:
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public tree and execute production encoder test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          source_dir="$RUNNER_TEMP/atto-cranelift-source"
+          git init -q "$source_dir"
+          cd "$source_dir"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 460c37ab078e19d380e4222f2c9bebcc63e5a97a
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 460c37ab078e19d380e4222f2c9bebcc63e5a97a
+          test "$(git rev-parse 'HEAD^{tree}')" = 406ded453ade64f5a2ded50527ed5766126e75ef
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters tests/identity_unicode_census.rs)" = ea3db64ff21384cae2114f57a00e2a834a44be18
+          test "$(git hash-object --no-filters src/incremental_declaration_id.rs)" = d7d203487aaf853db58cb655f348e11388bcde92
+          rustc --version
+          rustc --edition=2021 --test -O tests/identity_unicode_census.rs -o "$RUNNER_TEMP/identity_unicode_census"
+          "$RUNNER_TEMP/identity_unicode_census" --list | grep -Fx 'every_unicode_scalar_name: test'
+          "$RUNNER_TEMP/identity_unicode_census" --exact every_unicode_scalar_name --nocapture | tee "$RUNNER_TEMP/identity_unicode_census.log"
+          grep -Fx 'DECL_ID_UNICODE accepted=1112031 controls=33 invalid_scalars=2048 widths=[95, 1920, 61440, 1048576]' "$RUNNER_TEMP/identity_unicode_census.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = 460c37ab078e19d380e4222f2c9bebcc63e5a97a
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
