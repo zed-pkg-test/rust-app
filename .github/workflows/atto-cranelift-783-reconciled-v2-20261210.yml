@@ -1,0 +1,94 @@
+name: Cranelift 783 exact integrated candidate v2
+on:
+  push:
+    branches: [ci/atto-cranelift-783-reconciled-v2-20261210]
+    paths: [.github/workflows/atto-cranelift-783-reconciled-v2-20261210.yml]
+permissions: {}
+jobs:
+  integrated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Retrieve public exact commit and verify tree
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 4bc6a83f407d75bf05b8e4e9f67eee77989ae0ed
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4bc6a83f407d75bf05b8e4e9f67eee77989ae0ed
+          test "$(git rev-parse HEAD^{tree})" = e8024d2e4000ccf5259568fb78352b01226d60ca
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Install solver and verify Rust toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3 clang
+          rustc --version
+          cargo --version
+          z3 --version
+      - name: Production dependency graph and actual native corpus
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib production_order_refinement:: -- --nocapture | tee "$RUNNER_TEMP/order.log"
+          grep -E '^PRODUCTION_ORDER_REFINEMENT cases=65536 accepted=[0-9]+ fallback=[0-9]+ rejected=[0-9]+$' "$RUNNER_TEMP/order.log"
+          cargo test --locked --release --lib production_order_five_vertices:: -- --nocapture | tee "$RUNNER_TEMP/five.log"
+          grep -E '^PRODUCTION_ORDER_FIVE cases=1048576 admitted=[0-9]+ fallback=[0-9]+ denied=[0-9]+$' "$RUNNER_TEMP/five.log"
+          cargo test --locked --lib shared_scalar_call_order_native_incremental -- --nocapture | tee "$RUNNER_TEMP/corpus.log"
+          grep -Fx 'CRANELIFT_SHARED_SCALAR_PASS cases=48 invocations=144 rollback=48' "$RUNNER_TEMP/corpus.log"
+      - name: Queue guest and negative controls
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin orescranelift
+          python3 contracts/queue-delivery-v1/run.py "$PWD/target/debug/orescranelift"
+      - name: Metadata census and wire proofs
+        working-directory: source
+        run: |
+          set -euo pipefail
+          bash tests/identity_census.sh
+          bash tests/run_identity_negative_census.sh
+          cargo check --locked --lib
+          bash verification/formal/run-identity-wire-framing.sh
+          timeout 60 z3 -smt2 verification/formal/identity-sequence-framing.smt2 > "$RUNNER_TEMP/sequence.out"
+          printf '%s\n' unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/sequence.out"
+      - name: Normalization solver replay
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/NamedIntegerNormalization.smt2)" = ae8b4b17414d1592501e8493c68a764a320ef004
+          test "$(git hash-object formal/NamedIntegerNormalizationBV.smt2)" = b0be94e45b7e552e857744b63890ab810fee1ada
+          timeout 60 z3 -smt2 formal/NamedIntegerNormalization.smt2 > "$RUNNER_TEMP/int.out"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/int.out"
+          timeout 60 z3 -smt2 formal/NamedIntegerNormalizationBV.smt2 > "$RUNNER_TEMP/bv.out"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/bv.out"
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          cases = [
+              ("NamedIntegerNormalization.smt2", "(ite (< r 0) (ite (> d 0) (+ r d) (- r d)) r)", 8,
+               [("no-adjustment", "r", 0), ("always-add", "(ite (< r 0) (+ r d) r)", 0), ("adjust-positive", "(+ r mag)", 3)]),
+              ("NamedIntegerNormalizationBV.smt2", "(ite (bvslt r zero) (ite (bvsgt d zero) (bvadd r d) (bvsub r d)) r)", 7,
+               [("no-adjustment", "r", 0), ("always-add", "(ite (bvslt r zero) (bvadd r d) r)", 0), ("adjust-positive", "(bvadd r ((_ extract 63 0) mag))", 2)]),
+          ]
+          for name, original, count, mutants in cases:
+              model = (Path("formal") / name).read_text()
+              if model.count(original) != 1:
+                  raise SystemExit("mutation target is not unique: " + name)
+              for tag, replacement, query in mutants:
+                  run = subprocess.run(["z3", "-in", "-smt2"], input=model.replace(original, replacement, 1),
+                                       text=True, capture_output=True, timeout=60, check=True)
+                  out = run.stdout.splitlines()
+                  if run.stderr or len(out) != count or any(x not in ("sat", "unsat") for x in out) or out[query] != "sat":
+                      raise SystemExit(f"undetected or invalid mutation: {name} {tag}: {out}")
+                  print(f"NORMALIZATION_MUTANT_DETECTED {name} {tag} query={query+1}")
+          PY
+      - name: Recheck immutable tracked source
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 4bc6a83f407d75bf05b8e4e9f67eee77989ae0ed
+          git diff --exit-code
+          git diff --cached --exit-code
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
