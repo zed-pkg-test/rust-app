@@ -1,0 +1,73 @@
+name: Public integrated ownership diagnostics
+on:
+  push:
+    branches: ['ci/atto-ownership-diagnostic-reconcile-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: rust
+            repo: atto-source.rs
+            sha: bcb6664507db1726b9f700bdf0fcf7f7e55dd8cd
+            tree: 7adc0951825dc9a605d4c42f5de9c7375e1996fe
+          - backend: llvm
+            repo: atto-source.llvm
+            sha: 7b47b86dbd9a74d912c0813af57b5359a4a7664f
+            tree: 8eabafd475b4fbc88067a900530d580987ffe978
+    steps:
+      - name: Verify pinned public Git tree
+        shell: bash
+        env:
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+          TREE: ${{ matrix.tree }}
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
+          git init source
+          cd source
+          git fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git write-tree)" = "$TREE"
+          git fsck --no-dangling
+          test -z "$(git status --porcelain)"
+          git log -1 --format='EXACT_SOURCE %H %T'
+      - name: Rust actual compiler ownership and diagnostic regression
+        if: matrix.backend == 'rust'
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test disjoint_field_loan_guest --test agent_diagnostics --test portable_diagnostics_v1 -- --nocapture
+      - name: Install LLVM native build prerequisites
+        if: matrix.backend == 'llvm'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends llvm-18-dev clang-18 ninja-build
+      - name: Build native LLVM compiler and execute ownership checks
+        if: matrix.backend == 'llvm'
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -G Ninja -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm
+          cmake --build build --target oreslang-llvmc --parallel 2
+          ctest --test-dir build --output-on-failure -R '^(native_ownership_bang_use_after_move_reject|class_reject_overlapping_borrows|native_loan_read_ir|native_loan_exclusive_ir)$' --no-tests=error
+      - name: Recheck tracked source identity
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          git diff --exit-code
+          git diff --cached --exit-code
