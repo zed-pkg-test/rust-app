@@ -1,0 +1,60 @@
+name: Atto constructor delegated Wasm ABI and .NET NativeAOT
+on:
+  push:
+    branches: [ci/atto-constructor-net-wasm-20261210]
+permissions:
+  contents: read
+jobs:
+  net:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Exact public source tree
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.net.git
+          git -c credential.helper= fetch --depth=1 origin e43e14f784203ce0e25174f7bafda3fdc68e150d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = e43e14f784203ce0e25174f7bafda3fdc68e150d
+          test "$(git rev-parse HEAD^{tree})" = 9096925fc0cec99cc58ccf04c6097c9b28d80cf0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute actual NativeAOT fixtures and exact diagnostic gates
+        working-directory: source
+        run: bash verification/assert-linux-attached-struct-native.sh
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public compiler and host source trees
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init compiler
+          git -C compiler remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git -C compiler -c credential.helper= fetch --depth=1 origin caf39d81d4a920c396e3f269b83f2e643875fbc1
+          git -C compiler checkout --detach FETCH_HEAD
+          test "$(git -C compiler rev-parse HEAD)" = caf39d81d4a920c396e3f269b83f2e643875fbc1
+          test "$(git -C compiler rev-parse HEAD^{tree})" = 9c0ebf15eb0c7b8b19a0a4bc3b44a2e849ec9755
+          git init source
+          git -C source remote add origin https://github.com/atto-lang/atto-source.wasm.git
+          git -C source -c credential.helper= fetch --depth=1 origin 1708675c5612568849590a51d2bf1ddf2a81dd13
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 1708675c5612568849590a51d2bf1ddf2a81dd13
+          test "$(git -C source rev-parse HEAD^{tree})" = 99927e8c3b6b58301d42dd8d7dbca67cf838b04d
+      - name: Build pinned real Wasm compiler
+        working-directory: compiler
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          cargo +1.85.1 rustc --locked --release --lib --target wasm32-unknown-unknown --crate-type cdylib -- -C link-arg=--max-memory=67108864
+      - name: Execute both generated guest targets
+        working-directory: source
+        run: |
+          export ATTO_BROWSER_SOURCE_ROOT="$(realpath ../compiler)"
+          export ATTO_BROWSER_COMPILER="$ATTO_BROWSER_SOURCE_ROOT/target/wasm32-unknown-unknown/release/atto_compiler.wasm"
+          export ATTO_BROWSER_COMPILER_SHA256="$(sha256sum "$ATTO_BROWSER_COMPILER" | cut -d' ' -f1)"
+          ATTO_DELEGATION_BROWSER_REQUIRED=1 node --test tests/constructor-delegation-browser-compiler.test.mjs
