@@ -11,10 +11,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gate: [formatting, formal, recovery, portable, metadata, helper, clippy]
+        gate: [formatting, formal, recovery, portable, metadata, helper, clippy, full-regression]
     env:
-      EXPECTED_HEAD: 0bae7dc24157ba71d672014b0f9900b37f5c0505
-      EXPECTED_TREE: 0a9aa83cadacc9804c58b69f14da053c5f63a2b1
+      EXPECTED_HEAD: d4988c71a5debe49ab765f09983795f588e4ba81
+      EXPECTED_TREE: 500eeda08c59681f4ab65cb7c53750d0149bf473
     steps:
       - name: Exact public source
         run: |
@@ -42,6 +42,7 @@ jobs:
           case "$GATE" in
             formatting) cargo fmt --all -- --check ;;
             clippy) cargo clippy --locked --all-targets -- -D warnings ;;
+            full-regression) cargo test --locked --all-targets --no-fail-fast ;;
             formal)
               z3 -smt2 formal/linked_arity_profile.smt2 > "$RUNNER_TEMP/arity.out"
               printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\n' | diff - "$RUNNER_TEMP/arity.out"
