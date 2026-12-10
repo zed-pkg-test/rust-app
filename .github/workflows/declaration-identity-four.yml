@@ -1,0 +1,81 @@
+name: Declaration identity production codec qualification
+on:
+  push:
+    branches: [qualification/declaration-identity-four-20261210]
+permissions:
+  contents: read
+jobs:
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: java
+            head: 25947dd9d67901c95d1339f903deae80c04ab9e8
+            base: 921616c8c17efd41449fb6377b4dd8e8b5d86cb8
+          - lane: net
+            head: b63a8c05d00d271986657e76751a37f9e3b14d1a
+            base: 072758f54447a8088a03d17763d215a202faf165
+          - lane: js
+            head: cc869a8be2880e8ca622394fbcc7974d39e433cc
+            base: f40d2d8394c8821ce18afaf768d95541a8dd00a1
+          - lane: cranelift
+            head: aca9fe180704ab112b5f905a9baa1e1d7e644e1c
+            base: bb7a77259cca953a424cd3f5e1a72832d5ab0bb4
+    steps:
+      - name: Fetch exact public source and materialize integration tree
+        env:
+          LANE: ${{ matrix.lane }}
+          HEAD_SHA: ${{ matrix.head }}
+          BASE_SHA: ${{ matrix.base }}
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --no-tags "https://github.com/atto-lang/atto-source.$LANE.git" "$BASE_SHA" "$HEAD_SHA"
+          git checkout --detach "$BASE_SHA"
+          git config user.name qualification
+          git config user.email qualification@example.invalid
+          git merge --no-commit --no-ff "$HEAD_SHA"
+          echo "QUALIFIED_BASE $BASE_SHA HEAD $HEAD_SHA TREE $(git write-tree)"
+      - name: Execute production codec and independent census
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          cd source
+          case "$LANE" in
+            java)
+              classes="$(mktemp -d)"
+              java_home="${JAVA_HOME_21_X64:?}"
+              "$java_home/bin/javac" --release 21 -encoding UTF-8 -Xlint:all -Werror -d "$classes" src/main/java/dev/oreslang/compiler/IncrementalDeclarationId.java src/test/java/dev/oreslang/compiler/IncrementalDeclarationIdSelfTest.java src/test/java/dev/oreslang/compiler/DeclarationIdentityCensus.java src/test/java/dev/oreslang/compiler/DeclarationIdentityUnicodeCensus.java
+              "$java_home/bin/java" -cp "$classes" dev.oreslang.compiler.IncrementalDeclarationIdSelfTest
+              "$java_home/bin/java" -cp "$classes" dev.oreslang.compiler.DeclarationIdentityCensus | tee "$RUNNER_TEMP/result"
+              grep -Fx 'vectors=6720 bytes=894304 sha256=1ef719c495e56107c7d0179c7b9cb530d566a7feca1d4ac1850cb227addf19ff' "$RUNNER_TEMP/result"
+              "$java_home/bin/java" -Xmx256m -cp "$classes" dev.oreslang.compiler.DeclarationIdentityUnicodeCensus | tee "$RUNNER_TEMP/unicode"
+              grep -Fx 'accepted=1112031 rejected=2081 bytes=101129256 sha256=48d3ca9725519d0ec772e9551257892cf12bfd3c75e4b9114b124a42abb82c8c' "$RUNNER_TEMP/unicode"
+              ;;
+            net)
+              dotnet --list-sdks
+              dotnet run --project verification/IdentityCensus/IdentityCensus.csproj -c Release
+              ;;
+            js)
+              node --version
+              node tests/identity-census.mjs
+              node --test tests/incremental-declaration-id.test.mjs tests/incremental-declaration-id-bounds.test.mjs tests/incremental-declaration-parity.test.mjs tests/identity-negative-census.test.mjs tests/declaration-identity-framing-model.test.mjs tests/declaration-identity-unicode-census.test.mjs
+              ;;
+            cranelift)
+              rustc --version
+              bash tests/identity_census.sh
+              bash tests/run_identity_negative_census.sh
+              cargo check --locked --lib
+              sudo apt-get update -qq
+              sudo apt-get install -y z3
+              z3 verification/formal/identity-sequence-framing.smt2 > "$RUNNER_TEMP/out"
+              cat "$RUNNER_TEMP/out"
+              printf '%s\n' unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/out"
+              ;;
+          esac
+          echo "PRODUCTION_HOST_CODEC_PASS $LANE"
