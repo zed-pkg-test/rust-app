@@ -1,0 +1,105 @@
+name: Rust Q31 refreshed three-level stack exact-head replay
+on:
+  push:
+    branches: ['ci/q31-rust-current-stack-replay-20261210']
+    paths: ['.github/workflows/q31-rust-current-stack-replay.yml']
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - role: parent
+            source_head: 4b775073130622c25d5fdec4ac5f2dfd9b15854e
+          - role: machine-child
+            source_head: abc286c0819070ae9099d66a3d85492c58a5eb5d
+          - role: full-width-child
+            source_head: 7e127b90e691de4408ef0f833868e3d1141ac714
+    env:
+      ROLE: ${{ matrix.role }}
+      SOURCE_HEAD: ${{ matrix.source_head }}
+    steps:
+      - name: Install solver and C compilers
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 build-essential clang
+          z3 -version
+          gcc --version
+          clang --version
+      - name: Fetch exact public Rust source head and verify tree
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/q31-$ROLE"
+          cd "$RUNNER_TEMP/q31-$ROLE"
+          git init -q
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$SOURCE_HEAD"
+          git checkout --detach -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Verify exact blob pins and run SMT models
+        working-directory: ${{ runner.temp }}/q31-${{ matrix.role }}
+        run: |
+          set -euo pipefail
+          pin() { test "$(git hash-object "$1")" = "$2"; }
+          proof() {
+            local file="$1" expected="$2" observed
+            observed="$(timeout 90s z3 -smt2 "$file")"
+            printf '%s\n' "$observed"
+            test "$observed" = "$expected"
+          }
+          pin formal/q31-chunk-admission.smt2 d73f550b62d78dc236f77ce2b51c811357e60f19
+          pin formal/q31-finish-order.smt2 f9ff4aa6e1d244138da5ba471ea9c22ffe519a9f
+          pin tests/q31-chunk-merge-invalid.c 354f661def6c5e3f35bf0c28c7ee5bf5e16238c6
+          pin tests/q31-chunk-merge-reference.c 5b2707979d6d5259075ccbdfc605ad1bf27ba4cd
+          pin .github/workflows/q31-chunk-admission.yml e302d607e8ff1cd16326052b2babd1f661068d26
+          proof formal/q31-chunk-admission.smt2 "$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat)"
+          proof formal/q31-finish-order.smt2 "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+          if [ "$ROLE" != parent ]; then
+            pin formal/q31-finish-machine.smt2 8635eb5d69ba9c01b544049fae237d584cff4e79
+            pin formal/q31-merge-machine.smt2 756496973b8ebb7878558e316d5b7e178d2a3c29
+            pin .github/workflows/q31-finish-machine.yml f4b7590d9071e74fd176b7eeb2935df54a44110d
+            proof formal/q31-finish-machine.smt2 "$(printf '%s\n' unsat unsat unsat unsat sat sat sat)"
+            proof formal/q31-merge-machine.smt2 "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat)"
+          fi
+          if [ "$ROLE" = full-width-child ]; then
+            pin formal/q31-admission-machine.smt2 7345cb37460cc15afc9a2d8cff4676b06326b44d
+            pin tests/q31-full-width-admission.c 21a396e92cd50efb0d17389c8dbb59222902405c
+            pin .github/workflows/q31-finish-machine.yml eebf410d8701d04e6cc402e403554c5f60041f86
+            proof formal/q31-admission-machine.smt2 "$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat)"
+          fi
+      - name: Run original C reference corpus with GCC, Clang and sanitizers
+        working-directory: ${{ runner.temp }}/q31-${{ matrix.role }}
+        run: |
+          set -euo pipefail
+          for mode in gcc clang san; do
+            case "$mode" in
+              gcc) cc=gcc; flags=(-O2);;
+              clang) cc=clang; flags=(-O2);;
+              san) cc=clang; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+            esac
+            "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-chunk-merge-invalid.c -o "$RUNNER_TEMP/q31-invalid-$ROLE-$mode"
+            out="$("$RUNNER_TEMP/q31-invalid-$ROLE-$mode")"
+            printf '%s\n' "$out"
+            test "$out" = 'Q31_INVALID_STATE_PASS states=1573 valid=199 pairs=2474329 admitted=16805 denied=2457524 alias_checks=4948658'
+            "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-chunk-merge-reference.c -o "$RUNNER_TEMP/q31-ref-$ROLE-$mode"
+            "$RUNNER_TEMP/q31-ref-$ROLE-$mode"
+            if [ "$ROLE" = full-width-child ]; then
+              "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-full-width-admission.c -o "$RUNNER_TEMP/q31-full-$mode"
+              out="$("$RUNNER_TEMP/q31-full-$mode")"
+              printf '%s\n' "$out"
+              test "$out" = 'Q31_FULL_WIDTH_PASS states=400000 pairs=200000 admitted=50277 rejected=149723 aliases=400000'
+            fi
+          done
+      - name: Reconfirm source identity and clean tree
+        working-directory: ${{ runner.temp }}/q31-${{ matrix.role }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          printf 'Q31_RUST_STACK_EXACT_HEAD_PASS %s %s\n' "$ROLE" "$SOURCE_HEAD"
