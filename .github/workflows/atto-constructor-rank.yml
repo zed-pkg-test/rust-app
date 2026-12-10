@@ -1,0 +1,52 @@
+name: Exact public Atto constructor delegation
+on:
+  push:
+    branches: [ci/atto-constructor-rank-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            sha: b4d5257f1f5ea3238dc8ba0ecdae5311be7407ba
+          - repo: atto-source.llvm
+            sha: 77eb975ba3dc3e096cf29d0d23f09e7eeb77f5f0
+          - repo: atto-source.js
+            sha: 7091fedcc34e273e17ba4c9a965cdc7398ead9dd
+    steps:
+      - name: Checkout exact public source without credentials
+        env:
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          cd source
+          git remote add origin "https://github.com/atto-lang/$REPO.git"
+          git -c credential.helper= fetch --depth=1 origin "$SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          git rev-parse HEAD HEAD^{tree}
+      - name: Rust and browser frontend checks
+        if: matrix.repo != 'atto-source.js'
+        working-directory: source
+        env:
+          REPO: ${{ matrix.repo }}
+        run: |
+          if [ "$REPO" = atto-source.llvm ]; then cd frontend; fi
+          rustc --version
+          cargo test --locked --lib constructor_delegation_rank -- --nocapture
+          cargo build --locked --release --bin attoc
+          ATTOC=target/release/attoc node tests/struct_with_value_guest.mjs
+          if [ "$REPO" = atto-source.rs ]; then ATTOC=target/release/attoc ATTO_STRUCT_TARGET=js node tests/struct_with_value_guest.mjs; fi
+      - name: JavaScript exact-head delegation guests
+        if: matrix.repo == 'atto-source.js'
+        working-directory: source
+        run: |
+          node --version
+          node --test tests/attached-constructor-delegation.test.mjs
