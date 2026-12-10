@@ -10,8 +10,8 @@ jobs:
     timeout-minutes: 25
     env:
       GIT_TERMINAL_PROMPT: '0'
-      SOURCE_SHA: c84382608bc2698bb56f8de159d6d5dd1f63eed3
-      SOURCE_TREE: 3c40f4a1c1d211c4ec125003b2bb954fd5c4bbb7
+      SOURCE_SHA: 6a2bf7cd8167fa1fc58a7b619bc6734cf50587b4
+      SOURCE_TREE: 59ff8c39e3368cf6b118a6326552a4f96b372551
     steps:
       - name: Fetch and verify immutable public source
         run: |
@@ -22,10 +22,18 @@ jobs:
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
           test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
           test "$(git -C source hash-object tests/scalar_denotation_parity.rs)" = d76335cf1ab2d0d788d61427646209f1d212d41d
+          test "$(git -C source hash-object tests/scalar_denotation_wasm_guest.rs)" = 06ace78490904117b5f6af12fc8ff0bc4b9683b6
       - name: Run Rust compiler scalar alias suites
         working-directory: source
         run: |
           set -euo pipefail
           rustc --version
           cargo test --locked --test scalar_denotation_parity --test denote_scalar_types --test type_declarations
+          git diff --exit-code
+      - name: Execute emitted Wasm guests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --version
+          cargo test --locked --test scalar_denotation_wasm_guest -- --ignored --nocapture
           git diff --exit-code
