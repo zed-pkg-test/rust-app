@@ -1,0 +1,116 @@
+name: Rust 1736 exact public compiler and Wasm witness
+on:
+  push:
+    branches: [atto-rust1736-public-witness-c50af85-20261210]
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Source-free runner capacity
+        run: |
+          set -eu
+          printf 'SOURCE_FREE_CAPACITY_EXECUTED\n'
+          rustc --version
+          cargo --version
+          node --version
+  reference:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ runner.temp }}/rust-source
+    env:
+      SOURCE_HEAD: c50af85d2ca818addfafe0ed8b36fc013b8963d8
+      SOURCE_TREE: 880491bed8b43e21c51d6acf5c91cb6cf05fa445
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+      CARGO_TARGET_DIR: ${{ runner.temp }}/rust-target
+    steps:
+      - name: Verify immutable public source without credentials
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/rust-source"
+          cd "$RUNNER_TEMP/rust-source"
+          git init -q
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git "$SOURCE_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git hash-object .github/workflows/scoped-shallow-copy-witness.yml)" = a0794c03cb6c8f0ff5df74ce8033fec8fe983e9b
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Install SMT solver
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Execute exact-head standalone Rust witness tests
+        env:
+          EXPECTED_HEAD: c50af85d2ca818addfafe0ed8b36fc013b8963d8
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --version
+          test "$(git hash-object src/copy_graph_v1.rs)" = c167fe483abed0d38d5c8a25777e529d705ba48c
+          git hash-object formal/scoped-shallow-copy-candidate-v1.rs
+          for mode in debug release; do
+            opts=()
+            if [ "$mode" = release ]; then opts+=(-O); fi
+            rustc --edition=2021 --test "${opts[@]}" formal/scoped-shallow-copy-candidate-v1.rs -o "$RUNNER_TEMP/witness"
+            timeout 30 "$RUNNER_TEMP/witness" --nocapture
+          done
+      - name: Execute actual frontend descriptor producer regressions
+        run: |
+          set -euo pipefail
+          git hash-object src/check.rs
+          git hash-object src/scoped_copy_inventory.rs
+          export ATTO_COPY_SOURCE_FIXTURES="$RUNNER_TEMP/atto-copy-source-fixtures"
+          mkdir -p "$ATTO_COPY_SOURCE_FIXTURES"
+          rm -f "$ATTO_COPY_SOURCE_FIXTURES/scalar.wasm" "$ATTO_COPY_SOURCE_FIXTURES/nested.wasm"
+          cargo test --locked --lib compiler_copy_descriptor_tests -- --nocapture
+          for fixture in scalar nested; do
+            test -s "$ATTO_COPY_SOURCE_FIXTURES/$fixture.wasm"
+            sha256sum "$ATTO_COPY_SOURCE_FIXTURES/$fixture.wasm"
+          done
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          for (const [name, expected] of [['scalar',20n],['nested',42n]]) {
+            const bytes=readFileSync(join(process.env.ATTO_COPY_SOURCE_FIXTURES,name+'.wasm'));
+            const module=new WebAssembly.Module(bytes);
+            assert.deepEqual(WebAssembly.Module.imports(module),[]);
+            const {exports}=new WebAssembly.Instance(module);
+            for(let i=0;i<128;i++) {
+              assert.equal(exports.main(),expected);
+              assert.equal(exports.panic_code.value,0);
+            }
+            console.log('SOURCE_COPY_GUEST_PASS',name,'invocations=128');
+          }
+          JS
+      - name: Verify actual emitted Wasm copy and execute fixture
+        run: |
+          set -euo pipefail
+          git hash-object src/wasm.rs
+          export ATTO_COPY_WASM_FIXTURE="$RUNNER_TEMP/copy-fixture.wasm"
+          rm -f "$ATTO_COPY_WASM_FIXTURE"
+          cargo test --locked --lib generated_copy_wasm_tests -- --nocapture
+          test -s "$ATTO_COPY_WASM_FIXTURE"
+          sha256sum "$ATTO_COPY_WASM_FIXTURE"
+          node formal/scoped-shallow-copy-wasm-probe-v1.mjs "$ATTO_COPY_WASM_FIXTURE"
+      - name: Replay bounded models and 64-bit identity proof
+        run: |
+          set -euo pipefail
+          for f in formal/scoped-shallow-copy-{transition,inventory-domain,root-occupancy,edge-congruence}-v1.mjs; do
+            git hash-object "$f"
+            timeout 30 node "$f"
+          done
+          z3 -version
+          test "$(z3 formal/scoped-shallow-copy-snapshot-identity-v1.smt2 | paste -sd ' ' -)" = "unsat unsat unsat unsat unsat sat sat sat"
+          test "$(git hash-object formal/scoped-shallow-copy-flat-layout-v1.smt2)" = 3922b6eec213207953ad2c5f02202257d9b07566
+          test "$(z3 formal/scoped-shallow-copy-flat-layout-v1.smt2 | paste -sd ' ' -)" = "unsat unsat unsat unsat unsat sat sat sat"
+          test -z "$(git status --porcelain --untracked-files=all)"
