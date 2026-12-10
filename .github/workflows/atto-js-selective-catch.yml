@@ -1,0 +1,41 @@
+name: Atto JS selective arithmetic catch
+on:
+  push:
+    branches: [ci/atto-js-selective-catch-20261210]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Exact public checkout and root tree verification
+        working-directory: .
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 5ad6d116ea767007f3ce7454efb5e4299de4a8eb
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 5ad6d116ea767007f3ce7454efb5e4299de4a8eb
+          test "$(git -C source rev-parse HEAD^{tree})" = 106fee38908ee3cf197fa7c6beb448a46af9ad24
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/caught-arithmetic-type.yml)" = 62fc7ddf1daeb013e976380eabb3b488caf42f9b
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute selective recovery and adjacent regression tests
+        env:
+          EXPECTED_HEAD: '5ad6d116ea767007f3ce7454efb5e4299de4a8eb'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/caught-arithmetic-type.test.mjs tests/java-ordinary-catch-parity.test.mjs tests/empty-throws-effect-bound.test.mjs tests/shared-numeric-trap-parity.test.mjs
+          node --jitless --test tests/caught-arithmetic-type.test.mjs
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
