@@ -22,7 +22,7 @@ jobs:
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
           test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
           test "$(git -C source hash-object src/test/java/dev/oreslang/ScalarAliasLocalParityTest.java)" = 9c6442f4495d02c10dbf045e21396f1ea878e8b3
-          test "$(git -C source hash-object src/test/java/dev/oreslang/tool/ToolManifestV1Test.java)" = fbb4a8cca7c66b5d70df29000463412542632ebf
+          test "$(git -C source hash-object src/test/java/dev/oreslang/tool/ToolManifestV1Test.java)" = 5b7e818e3d5ff0d50faa0dabb4dd2915a96d93ea
           printf 'SOURCE_SHA=%s\nSOURCE_TREE=%s\n' "$SOURCE_SHA" "$SOURCE_TREE"
       - name: Set up GraalVM
         uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
