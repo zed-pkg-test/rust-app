@@ -1,0 +1,69 @@
+name: Atto public lifecycle header backward compatibility
+on:
+  push:
+    branches: ['ci/atto-native-new-header-cycle8-20261210']
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [history,ledger,observer,scoped,model]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact input checks and replay
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object old/MultiPoolReservationLedgerV1.hpp)" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object new/MultiPoolReservationLedgerV1.hpp)" = 8e7f1e5ee4861956be209873ec30148e33d7581a
+          test "$(git hash-object new/MultiPoolScopedAllocationV1.hpp)" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          test "$(git hash-object tests/history.cpp)" = 85e226c02b3aee66a42bd7d0c06e5a7b9f17f04f
+          test "$(git hash-object tests/ledger.cpp)" = d25502192a2a88a7e0075c2660ef07c79e6cc624
+          test "$(git hash-object tests/observer.cpp)" = 86cf58eaa66bd07d70066b808cc81f9168632208
+          test "$(git hash-object tests/scoped.cpp)" = e8cd1c1bf8e7b42bd695f2e0a4d361a2bced6bc4
+          test "$(git hash-object formal/ScopedAllocationCharge.smt2)" = d76a08d1676eebf0b3791b3dc87d137df9b2a0d8
+          test "$(git hash-object formal/three-claims.mjs)" = 0bd3976eaa71a6dd07e9c1b0dcbe6626320e3caf
+          case "$LANE" in
+            history)
+              for h in old new; do
+                g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I"$h" tests/history.cpp -o "$RUNNER_TEMP/hist"
+                "$RUNNER_TEMP/hist" | grep -Fx 'LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+                clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I"$h" tests/history.cpp -o "$RUNNER_TEMP/hist"
+                "$RUNNER_TEMP/hist" | grep -Fx 'LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+              done
+              ;;
+            ledger|observer)
+              for cxx in g++ clang++; do
+                for opt in 0 2; do
+                  "$cxx" -std=c++20 -O"$opt" -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie -Inew tests/"$LANE".cpp -o "$RUNNER_TEMP/probe"
+                  timeout 90 "$RUNNER_TEMP/probe" | tee "$RUNNER_TEMP/result"
+                  if test "$LANE" = ledger; then
+                    grep -Fx 'MULTI_POOL_LEDGER_PASS 128 concurrent rounds; 128 stale reuse rounds' "$RUNNER_TEMP/result"
+                  else
+                    grep -Fx 'MULTI_POOL_OBSERVER_PASS rounds=20000' "$RUNNER_TEMP/result"
+                  fi
+                done
+              done
+              ;;
+            scoped)
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends z3
+              timeout 60 z3 -smt2 formal/ScopedAllocationCharge.smt2 > "$RUNNER_TEMP/actual"
+              printf '%s\n' unsat unsat unsat unsat sat sat | diff -u - "$RUNNER_TEMP/actual"
+              for cxx in g++ clang++; do
+                "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -no-pie -Inew tests/scoped.cpp -o "$RUNNER_TEMP/probe"
+                timeout 60 "$RUNNER_TEMP/probe" | grep -Fx 'SCOPED_ALLOC_PASS cases=756 success=432 rollback=324 freed=810 denials=2'
+              done
+              ;;
+            model)
+              node formal/three-claims.mjs | tee "$RUNNER_TEMP/results"
+              grep -Fx 'configurations=1024 reachable_state_instances=48184 transitions=1156416 violations=0 controls=3' "$RUNNER_TEMP/results"
+              ;;
+          esac
