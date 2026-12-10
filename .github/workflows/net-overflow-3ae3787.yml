@@ -1,0 +1,167 @@
+name: NET combined foreign Math overflow exact public qualification
+on:
+  push:
+    branches: ['ci/net-overflow-3ae3787-20261210']
+    paths: ['.github/workflows/net-overflow-3ae3787.yml']
+permissions:
+  contents: read
+env:
+  EXPECTED: '3ae378755eb5e25bc5252cb7f12fdc2d31bdf29d'
+  EXPECTED_HEAD: '3ae378755eb5e25bc5252cb7f12fdc2d31bdf29d'
+  EXPECTED_TREE: 'b129eb2683f80a14ae82fec82505c8306bd5dfee'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public source checkout (no credentials)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 3ae378755eb5e25bc5252cb7f12fdc2d31bdf29d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 3ae378755eb5e25bc5252cb7f12fdc2d31bdf29d
+          test "$(git rev-parse HEAD^{tree})" = b129eb2683f80a14ae82fec82505c8306bd5dfee
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Replay source-owned proof and four real formula mutations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/structured_overflow_region_v1.smt2)" = 2a9475e7cd701fcffaab9db83e16609c55e0e3ec
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 -I - <<'PY'
+          from pathlib import Path
+          import subprocess
+          model = Path("formal/structured_overflow_region_v1.smt2").read_text()
+          def solve(source):
+              run = subprocess.run(["z3", "-in", "-smt2"], input=source, text=True, capture_output=True, timeout=60, check=True)
+              out = run.stdout.splitlines()
+              if run.stderr or len(out) != 7 or any(x not in ("sat", "unsat") for x in out):
+                  raise RuntimeError("invalid solver transcript: " + repr((out, run.stderr)))
+              return out
+          expected = ["unsat"] * 5 + ["sat"] * 2
+          if solve(model) != expected:
+              raise RuntimeError("baseline mismatch")
+          mutations = [
+              ("no-overflow", "(= x min64)", "false", 0),
+              ("identity-abs", "(ite (bvslt x zero64) (bvneg x) x)", "x", 1),
+              ("catch-all", "(= kind #b01)", "(distinct kind #b00)", 3),
+              ("wrong-join", "(ite normal normalValue fallback)", "normalValue", 4),
+          ]
+          for name, old, new, index in mutations:
+              if model.count(old) != 1 or expected[index] != "unsat":
+                  raise RuntimeError("invalid mutation " + name)
+              if solve(model.replace(old, new, 1))[index] != "sat":
+                  raise RuntimeError("undetected mutation " + name)
+              print("STRUCTURED_OVERFLOW_MUTANT_DETECTED", name)
+          print("STRUCTURED_OVERFLOW_MODEL_PASS 5 UNSAT 2 SAT 4 MUTANTS ABSTRACT_ONLY")
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  overflow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Exact public source checkout (no credentials)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 3ae378755eb5e25bc5252cb7f12fdc2d31bdf29d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 3ae378755eb5e25bc5252cb7f12fdc2d31bdf29d
+          test "$(git rev-parse HEAD^{tree})" = b129eb2683f80a14ae82fec82505c8306bd5dfee
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Run source-owned managed and NativeAOT suite
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git hash-object .github/workflows/foreign-overflow-exact-head.yml)" = 6afda44330bc37d109f86856cd70fadf81dd5119
+          bash verification/qualify-foreign-overflow-linux.sh "$EXPECTED_HEAD" "$EXPECTED_TREE" | tee "$RUNNER_TEMP/foreign-overflow.log"
+          grep -Fx "NET_FOREIGN_OVERFLOW_NATIVE_PASS count=11 head=$EXPECTED_HEAD tree=$EXPECTED_TREE" "$RUNNER_TEMP/foreign-overflow.log"
+          grep -Fx 'NET_STRUCTURED_OVERFLOW_DIFFERENTIAL_PASS cases=108' "$RUNNER_TEMP/foreign-overflow.log"
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public source checkout (no credentials)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 3ae378755eb5e25bc5252cb7f12fdc2d31bdf29d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 3ae378755eb5e25bc5252cb7f12fdc2d31bdf29d
+          test "$(git rev-parse HEAD^{tree})" = b129eb2683f80a14ae82fec82505c8306bd5dfee
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - name: Run source-owned foreign metadata reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          root=verification/ForeignMetadataReference
+          dotnet build "$root/Fixture/Fixture.csproj" -c Release
+          fixture="$root/Fixture/bin/Release/net10.0/Fixture.dll"
+          pin="$(sha256sum "$fixture" | cut -d' ' -f1)"
+          dotnet run --project "$root/Reader/Reader.csproj" -c Release -- "$fixture" "$pin"
+  math:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Exact public source checkout (no credentials)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 3ae378755eb5e25bc5252cb7f12fdc2d31bdf29d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 3ae378755eb5e25bc5252cb7f12fdc2d31bdf29d
+          test "$(git rev-parse HEAD^{tree})" = b129eb2683f80a14ae82fec82505c8306bd5dfee
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Run source-owned foreign math guest suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          expressions=('Math.Max(Math.Abs(-42), 10)' 'Math.Max(Math.Abs(-7), 19)' 'Math.Max(Math.Abs(0), -1)' 'Math.Max(Math.Min(42, 70), Math.Abs(-9))' 'Math.Min(-9223372036854775808, 9223372036854775807)')
+          expected=(42 19 0 42 -9223372036854775808)
+          for i in 0 1 2 3 4; do
+            printf 'import dotnet "System.Math" as Math;\npub fnc main() -> int { return %s; }\n' "${expressions[$i]}" > "$work/case.atto"
+            out="artifacts/foreign-math-case-$i"
+            test ! -e "$out"
+            bash scripts/publish-linux.sh "$work/case.atto" "$out" --dotnet-math
+            app="$out/linux-x64/oreslang-app"
+            bash verification/assert-linux-native-release.sh "$app"
+            printf '%s\n' "${expected[$i]}" > "$work/expected"
+            "$app" > "$work/actual" 2> "$work/stderr"
+            cmp "$work/expected" "$work/actual"
+            test ! -s "$work/stderr"
+            sha256sum "$work/case.atto" "$app"
+          done
+          echo 'FOREIGN_MATH_NATIVE_PARITY_PASS positive=5'
