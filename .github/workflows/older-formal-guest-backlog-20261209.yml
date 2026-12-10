@@ -1,0 +1,137 @@
+name: Public older compiler formal and generated guest backlog
+on:
+  push:
+    branches: [ci/older-formal-guest-backlog-20261209]
+permissions: {}
+jobs:
+  llvm-stop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EXPECTED_HEAD: '44036a0bf3b4c560c9cc3207653fc31c81d72b89'
+    steps:
+      - name: Fetch exact immutable public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git '44036a0bf3b4c560c9cc3207653fc31c81d72b89'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '44036a0bf3b4c560c9cc3207653fc31c81d72b89'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute existing STOP ranking and actual mutation checks
+        run: |
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/CarrierStopQuiescenceRank.smt2)" = 780a90fbeaf71d6d138df4c206ff361797d2989d
+          z3 -version
+          timeout 60s z3 -smt2 formal/CarrierStopQuiescenceRank.smt2 > "$RUNNER_TEMP/stop-rank.log" 2> "$RUNNER_TEMP/stop-rank.err"
+          test ! -s "$RUNNER_TEMP/stop-rank.err"
+          cat "$RUNNER_TEMP/stop-rank.log"
+          { for i in {1..10}; do echo unsat; done; for i in {1..7}; do echo sat; done; } | diff - "$RUNNER_TEMP/stop-rank.log"
+          test "$(git hash-object verification/carrier_stop_rank_mutations.rs)" = 69da05cec2e504e50a4eeebd56a4ae1fae83c5a6
+          rustc --edition=2021 -D warnings -C opt-level=0 verification/carrier_stop_rank_mutations.rs -o "$RUNNER_TEMP/stop-rank-debug"
+          "$RUNNER_TEMP/stop-rank-debug"
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/carrier_stop_rank_mutations.rs -o "$RUNNER_TEMP/stop-rank-release"
+          "$RUNNER_TEMP/stop-rank-release"
+          test "$(git hash-object verification/bounded_stop.rs)" = c27a9d45beb40020c22b80b7311589d2b597b4d4
+          rustc --edition=2021 -D warnings -C opt-level=0 verification/bounded_stop.rs -o "$RUNNER_TEMP/stop-bounded-debug"
+          "$RUNNER_TEMP/stop-bounded-debug"
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/bounded_stop.rs -o "$RUNNER_TEMP/stop-bounded-release"
+          "$RUNNER_TEMP/stop-bounded-release"
+          test "$(git hash-object formal/CarrierStopExactLength.smt2)" = 02084952b8f2c4ab2fb78623ccaa054f929b5147
+          timeout 60s z3 -smt2 formal/CarrierStopExactLength.smt2 > "$RUNNER_TEMP/stop-length.log" 2> "$RUNNER_TEMP/stop-length.err"
+          test ! -s "$RUNNER_TEMP/stop-length.err"
+          cat "$RUNNER_TEMP/stop-length.log"
+          { for i in {1..6}; do echo unsat; done; for i in {1..2}; do echo sat; done; } | diff - "$RUNNER_TEMP/stop-length.log"
+          test "$(git hash-object verification/carrier_stop_exact_length_mutations.rs)" = ebc50b801ff18ecf73611c58f7e1b5507480253a
+          rustc --edition=2021 -D warnings -C opt-level=0 verification/carrier_stop_exact_length_mutations.rs -o "$RUNNER_TEMP/stop-length-debug"
+          "$RUNNER_TEMP/stop-length-debug"
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/carrier_stop_exact_length_mutations.rs -o "$RUNNER_TEMP/stop-length-release"
+          "$RUNNER_TEMP/stop-length-release"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'LLVM_STOP_FORMAL_PASS unsat=16 sat=9'
+  rust-trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HEAD_SHA: '22744bcf7a70c7c8f296f3661b57b95c2508bca0'
+    steps:
+      - name: Fetch exact immutable public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git '22744bcf7a70c7c8f296f3661b57b95c2508bca0'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '22744bcf7a70c7c8f296f3661b57b95c2508bca0'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute exact trace reference model and contract tool
+        run: |
+          cd "$RUNNER_TEMP/source"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git hash-object contracts/actor-trace-v2.json)" = "732cf613c10a49bc75280f31ecfe6559614d4702"
+          rustc --version
+          model_dir="$(mktemp -d)"
+          trap 'rm -rf "$model_dir"' EXIT
+          rustc --edition=2021 --test tests/actor_trace_evidence_model.rs -o "$model_dir/evidence-debug"
+          "$model_dir/evidence-debug" --nocapture
+          rustc --edition=2021 --test -C opt-level=3 tests/actor_trace_evidence_model.rs -o "$model_dir/evidence-optimized"
+          "$model_dir/evidence-optimized" --nocapture
+          rustc --edition=2021 --test tests/actor_trace_typed_lifecycle_model.rs -o "$model_dir/lifecycle-debug"
+          "$model_dir/lifecycle-debug" --nocapture
+          rustc --edition=2021 --test -C opt-level=3 tests/actor_trace_typed_lifecycle_model.rs -o "$model_dir/lifecycle-optimized"
+          "$model_dir/lifecycle-optimized" --nocapture
+          cargo test --locked --manifest-path tools/actor-trace-v2/Cargo.toml -- --nocapture
+          cargo test --release --locked --manifest-path tools/actor-trace-v2/Cargo.toml -- --nocapture
+          echo "ACTOR_TRACE_CONTRACT_REFERENCE_PASS"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  javascript:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact immutable public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git '1349095496d224041433ad1e216fe690632004cb'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '1349095496d224041433ad1e216fe690632004cb'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute constructor and virtual scalar generated guests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object tests/vrtl-scalar/restart.atto)" = 78c5a8202cbd360bbd18959bf86bcc47a47097f3
+          test "$(git hash-object tests/vrtl-scalar/clock.atto)" = 283459214b3d0dfcf4ebfed7972693de96736bd5
+          test "$(git hash-object tests/vrtl-scalar/dsp.atto)" = b1f809623e4528d4ae74c43dcd365b2e8ccac244
+          test "$(git hash-object tests/vrtl-scalar/compute.atto)" = 41d2d2996afd7da02b57ddccb6c80ab5baf4b462
+          node --test tests/attached-explicit-make.test.mjs tests/attached-fixed-binding.test.mjs tests/attached-fixed-binding-differential.test.mjs tests/attached-binding-replacement.test.mjs tests/contextual-constructor-plan-exhaustive.test.mjs tests/attached-constructor-delegation.test.mjs tests/vrtl-scalar.test.mjs
+          node --jitless --test tests/vrtl-scalar.test.mjs
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: Execute full JS regression and parity reports
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          npm test
+          npm run check
+          npm run parity:js
+          npm run parity:numeric-js
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_FULL_SOURCE_HEAD_TREE %H %T'
