@@ -1,0 +1,72 @@
+name: Reconciled Cranelift scalar admission and native denotation
+on:
+  push:
+    branches: [ci/cranelift-reconciled-denotation-20261210]
+  pull_request:
+    paths: ['.github/workflows/cranelift-reconciled-denotation-20261210.yml']
+permissions: {}
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public source without credentials
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euxo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 80c7181cd245294ef4b2429461f6f987b60ad127
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 80c7181cd245294ef4b2429461f6f987b60ad127
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 315af109050ea69361f87df66e331106762f2392
+      - name: Build and execute actual native compiler and guest controls
+        working-directory: source
+        run: |
+          set -euxo pipefail
+          rustc --version
+          cargo --version
+          cargo test --locked --test scalar_alias_admission --test portable_scalar_pinned_guest -- --nocapture
+          git diff --exit-code HEAD --
+  denotation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public source without credentials
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euxo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 5917ff7f808d829672c4932841bc2445c9d60444
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 5917ff7f808d829672c4932841bc2445c9d60444
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 7a72d33e6f9c2defa4ae3516dfc182def47179c2
+      - name: Build and execute actual native compiler and guest controls
+        working-directory: source
+        run: |
+          set -euxo pipefail
+          rustc --version
+          cargo --version
+          cargo test --locked --test scalar_alias_admission --test portable_scalar_pinned_guest --test scalar_denotation_native --test scalar_denotation_aot -- --nocapture
+          git diff --exit-code HEAD --
+      - name: Execute actual resolver exhaustive census and 64-alias limits
+        working-directory: source
+        run: |
+          set -euxo pipefail
+          test "$(git hash-object src/frontend/scalar_denotation.rs)" = be5e0cdb937a91ea36e84f07b773ca0650c13de9
+          cargo test --locked --bin orescranelift resolver_census -- --nocapture | tee "$RUNNER_TEMP/census"
+          grep -Fx 'ALIAS_GRAPH_CENSUS_PASS graphs=35414 roots=174146 counts=[37955, 37955, 60281, 37955]' "$RUNNER_TEMP/census"
+          grep -F '2 passed; 0 failed;' "$RUNNER_TEMP/census"
+      - name: Replay exact abstract visited-set proof
+        working-directory: source
+        run: |
+          set -euxo pipefail
+          test "$(git hash-object formal/scalar-alias-visited-rank.smt2)" = cacd8ef3d190061ab576f0c852d7626d8fbd2b80
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          timeout 60 z3 -smt2 formal/scalar-alias-visited-rank.smt2 | tee "$RUNNER_TEMP/actual"
+          { echo sat; for i in $(seq 1 8); do echo unsat; done; for i in $(seq 1 3); do echo sat; done; } > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --
