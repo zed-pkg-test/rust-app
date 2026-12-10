@@ -1,0 +1,40 @@
+name: Rust constructor and whole-owner loan qualification
+on:
+  push:
+    branches: [ci/atto-constructor-whole-owner-loan-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Verify exact public source and tree
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          git -C source remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git -C source -c credential.helper= fetch --depth=1 origin 15ac8a005369d6a96054b293df2354b98204f43a
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 15ac8a005369d6a96054b293df2354b98204f43a
+          test "$(git -C source rev-parse HEAD^{tree})" = d3dfcaf6d95fc32ef77c303c3cbfda29986819ad
+      - name: Execute compiler suite and actual guests
+        working-directory: source
+        env:
+          RUST_MIN_STACK: '16777216'
+        run: |
+          cargo test --locked --all-targets
+          cargo build --locked --release --bin attoc
+          export ATTOC=target/release/attoc
+          node tests/struct_with_value_guest.mjs
+          ATTO_STRUCT_TARGET=js node tests/struct_with_value_guest.mjs
+          node tests/constructor-alias-parity.mjs
+          node tests/typed-braced-return-match-guest.mjs
+          node tests/typed-switch-guest.mjs
+          node tests/hardware-mailbox-predicate-guest.mjs
+          node tests/nominal-typed-dispatch-guest.mjs
+          node tests/callable-match-completion-guest.mjs
+          node tests/callable_metadata_wasm_shape_v1.cjs --self-test
+          node tests/callable_metadata_esm_gate_v1.cjs --self-test
+          cargo test --locked --test callable_metadata_closed_guest_v1 -- --ignored --nocapture
