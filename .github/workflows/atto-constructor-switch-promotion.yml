@@ -1,0 +1,32 @@
+name: Rust constructor and switch promotion
+on:
+  push:
+    branches: [ci/atto-constructor-switch-promotion-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source and tree
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git -c credential.helper= fetch --depth=1 origin 7ee99c0f1d6f8828a3971bee8dbbfb9f554d9d6e
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 7ee99c0f1d6f8828a3971bee8dbbfb9f554d9d6e
+          test "$(git rev-parse HEAD^{tree})" = 7b0ddaca00fd2239f18bd49929a7c7225afbf469
+      - name: Compiler tests and actual guest execution
+        working-directory: source
+        run: |
+          cargo test --locked --all-targets
+          cargo build --locked --release --bin attoc
+          ATTOC=target/release/attoc node tests/struct_with_value_guest.mjs
+          ATTOC=target/release/attoc ATTO_STRUCT_TARGET=js node tests/struct_with_value_guest.mjs
+          ATTOC=target/release/attoc node tests/constructor-alias-parity.mjs
+          ATTOC=target/release/attoc node tests/typed-braced-return-match-guest.mjs
+          ATTOC=target/release/attoc node tests/typed-switch-guest.mjs
