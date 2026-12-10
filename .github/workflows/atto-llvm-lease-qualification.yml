@@ -1,0 +1,72 @@
+name: Exact public LLVM lease guest after identifier correction
+on:
+  push:
+    branches: ['ci/atto-llvm-lease-rename-20261210-09a9fba']
+permissions:
+  contents: read
+jobs:
+  llvm_guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify exact public LLVM tree and replay model
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/atto-source"
+          git init -q "$dir"
+          cd "$dir"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 09a9fbacc70194bb57d3a7cb74d85493a31b429c
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 09a9fbacc70194bb57d3a7cb74d85493a31b429c
+          test "$(git rev-parse 'HEAD^{tree}')" = da9c4d66296285f267c5f24905af2b9aa7439b38
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 build-essential cmake clang llvm-dev
+          check() {
+            local path="$1" blob="$2" u="$3" s="$4"
+            test "$(git hash-object --no-filters "$path")" = "$blob"
+            { for ((i=0;i<u;i++)); do echo unsat; done; for ((i=0;i<s;i++)); do echo sat; done; } > "$RUNNER_TEMP/expected"
+            timeout 120s z3 -smt2 "$path" > "$RUNNER_TEMP/actual"
+            diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+            printf 'MODEL_PASS %s unsat=%s sat=%s\n' "$path" "$u" "$s"
+          }
+          check contracts/queue-delivery-v1/lease-guard-partition-v1.smt2 08de16f8455a9446615aa27b25c47725afe90a8c 7 5
+      - name: Build native production compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-source"
+          cmake -S . -B "$RUNNER_TEMP/atto-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build "$RUNNER_TEMP/atto-build" --parallel 2 --target oreslang-llvmc
+          sha256sum "$RUNNER_TEMP/atto-build/oreslang-llvmc"
+      - name: Execute compiled baseline and five mutants at both optimization levels
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-source"
+          test "$(git hash-object --no-filters contracts/queue-delivery-v1/lease-guards.atto)" = 912360048b91f52b02c8f1d82584fb8f69a6b513
+          test "$(git hash-object --no-filters contracts/queue-delivery-v1/generate.mjs)" = 25b0b75ee28f5d08b97eb09277d16ac8495e2c63
+          node contracts/queue-delivery-v1/generate.mjs "$RUNNER_TEMP/queue-guests"
+          shopt -s nullglob
+          inputs=("$RUNNER_TEMP/queue-guests/"*.atto)
+          test "${#inputs[@]}" = 6
+          for input in "${inputs[@]}"; do
+            expected=1
+            [[ "$(basename "$input")" != baseline.atto ]] || expected=42
+            "$RUNNER_TEMP/atto-build/oreslang-llvmc" "$input" > "$RUNNER_TEMP/queue.ll"
+            test -s "$RUNNER_TEMP/queue.ll"
+            for opt in O0 O2; do
+              clang "-$opt" -Werror -Wno-override-module -x ir "$RUNNER_TEMP/queue.ll" -o "$RUNNER_TEMP/queue"
+              code=0
+              timeout 10 "$RUNNER_TEMP/queue" || code=$?
+              printf 'GUEST_RESULT %s %s actual=%s expected=%s\n' "$(basename "$input")" "$opt" "$code" "$expected"
+              test "$code" -eq "$expected"
+              printf 'GUEST_PASS %s %s exit=%s\n' "$(basename "$input")" "$opt" "$code"
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo 'QUEUE_DELIVERY_SCALAR_PASS cases=27 mutants=5 opt=O0,O2'
