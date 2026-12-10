@@ -1,0 +1,32 @@
+name: Settlement aggregate proof and transactional crash reference
+on:
+  push:
+    branches: [ci/atto-public-settlement-crash-20261210]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact source, solver and process-crash tests
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/SettlementCreditConservation.smt2)" = ee25c9a2d80141b6a2285fd78d8f4fa79e34d6b8
+          test "$(git hash-object verification/settlement_sqlite_crash.py)" = 404c964050599053e37ef9c5e4eff690453ae715
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 formal/SettlementCreditConservation.smt2 > "$RUNNER_TEMP/settlement-proof.txt"
+          { for ((i=0;i<8;i++)); do echo unsat; done; for ((i=0;i<3;i++)); do echo sat; done; } | diff - "$RUNNER_TEMP/settlement-proof.txt"
+          timeout 180s python3 verification/settlement_sqlite_crash.py | tee "$RUNNER_TEMP/settlement-normal.txt"
+          grep -Fx 'SETTLEMENT_SQLITE_PASS cases=27' "$RUNNER_TEMP/settlement-normal.txt"
+          timeout 180s python3 -O verification/settlement_sqlite_crash.py | tee "$RUNNER_TEMP/settlement-optimized.txt"
+          grep -Fx 'SETTLEMENT_SQLITE_PASS cases=27' "$RUNNER_TEMP/settlement-optimized.txt"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
