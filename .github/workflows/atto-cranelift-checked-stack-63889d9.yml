@@ -16,8 +16,8 @@ jobs:
       matrix:
         gate: [formal, native, formatting, smoke]
     env:
-      EXPECTED_HEAD: 1f109908dcd834ef61910600cdb974622fcd60b5
-      EXPECTED_TREE: 397da6ea425563b6d18639cfbfa2abaebee0a001
+      EXPECTED_HEAD: f7a7d92e3b433cdbff0f3dc59f16b0e0ced13bd4
+      EXPECTED_TREE: aafd6545ef6923c93dff8b3787cbd4413c497ae5
     steps:
       - name: Fetch public source without credentials and verify exact Git tree
         shell: bash
@@ -71,7 +71,7 @@ jobs:
           export CARGO_TARGET_DIR="$RUNNER_TEMP/atto-cranelift-build"
           export GITHUB_WORKSPACE="$PWD"
           cargo build --locked --release --bin orescranelift
-          cargo test --locked --release --test named_integer_helper_native --test checked_i64_shared_corpus
+          cargo test --locked --release --test named_integer_helper_native --test checked_i64_shared_corpus --test closed_public_helper_aot
           ln -s "$CARGO_TARGET_DIR" "$RUNNER_TEMP/atto-cranelift-sequence-build"
           /usr/bin/python3 - <<'PY'
           import yaml, subprocess
@@ -103,7 +103,10 @@ jobs:
               for s in doc["jobs"][job]["steps"]:
                   if "run" in s:
                       print("REPLAY_STEP", s.get("name"), flush=True)
-                      subprocess.run(["bash", "-euo", "pipefail", "-c", s["run"]], check=True)
+                      command = s["run"]
+                      if s.get("name") == "Compile and execute locked native JIT tests":
+                          command = command.replace("--all-targets", "--all-targets --no-fail-fast")
+                      subprocess.run(["bash", "-euo", "pipefail", "-c", command], check=True)
           PY
       - name: Verify source unchanged
         if: always()
