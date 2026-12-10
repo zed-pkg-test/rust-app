@@ -1,0 +1,1 @@
+Exact-source final run: Forge PR #1072 head 0b79edf0a60df6cc0678a690fb6b60b499f22f93 tree ab4509a7db4fe972a7e42377169788e70b9a2be1. Cross-pool empty request corrected to all-nullopt Request{}; zero-charge selected requests remain accepted.
