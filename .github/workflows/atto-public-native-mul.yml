@@ -1,0 +1,196 @@
+name: Atto public native multiplication matrix exact-tree replay
+on:
+  push:
+    branches: [ci/atto-public-native-mul-matrix-20261210-v1]
+permissions:
+  contents: read
+jobs:
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED_HEAD: '2a75ef57e3ff909b286beecdd31b2557adfb13cf'
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Exact public checkout and root tree verification
+        working-directory: .
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 2a75ef57e3ff909b286beecdd31b2557adfb13cf
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 2a75ef57e3ff909b286beecdd31b2557adfb13cf
+          test "$(git -C source rev-parse HEAD^{tree})" = 5196be14a138e7600c20379b0d5e0ef2cb104933
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/dynamic-checked-i64-mul.yml)" = 638f683590e7e29231ea9b73831d1a71c6fc7e23
+          test -z "$(git -C source status --porcelain)"
+      - name: Admit exact source and tools
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/fixtures/checked_dynamic_mul_host.c)" = d007456a7034c36b307ce0e0450c2ac567bbd0bd
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang binutils libclang-rt-dev
+      - name: Build actual Cranelift compiler
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/atto-cranelift-build"
+          cargo build --locked --release --bin orescranelift
+          test -x "$CARGO_TARGET_DIR/release/orescranelift"
+          sha256sum "$CARGO_TARGET_DIR/release/orescranelift"
+      - name: Execute runtime-parameter checked multiplication through real linked objects
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          compiler="$RUNNER_TEMP/atto-cranelift-build/release/orescranelift"
+          oracle="$PWD/tests/fixtures/checked_dynamic_mul_host.c"
+          before=$(sha256sum "$compiler" "$oracle")
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          cd "$work"
+          printf '%s\n' 'pub fnc main(a:int,b:int):int{return a*b;}' > direct.atto
+          printf '%s\n' 'fnc multiply(int a,int b):int{return a*b;}' 'pub fnc main(a:int,b:int):int{return multiply(a,b);}' > named.atto
+          for variant in direct named; do
+            timeout 30 "$compiler" emit-object "$variant.atto" > "$variant.o" 2> compiler.stderr
+            test ! -s compiler.stderr
+            test -s "$variant.o"
+            readelf -h "$variant.o" > elf.txt
+            grep -q 'Type:.*REL' elf.txt
+            sha256sum "$variant.atto" "$variant.o"
+            for opt in 0 2; do
+              clang -O"$opt" -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all "$oracle" "$variant.o" -o guest
+              timeout 20 ./guest > guest.stdout 2> guest.stderr
+              test ! -s guest.stderr
+              grep -Fx 'DYNAMIC_MUL_NATIVE_ORACLE_OK values=99 overflows=70' guest.stdout
+              echo "EXECUTED variant=$variant host_opt=O$opt pairs=169"
+            done
+          done
+          test "$before" = "$(sha256sum "$compiler" "$oracle")"
+          cd "$GITHUB_WORKSPACE/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo '676 native guest ABI calls; direct and named objects; host oracle O0/O2 (not two backend optimization modes)'
+  rs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED_HEAD: 'b0b13b2aece47228a95d774a344c5cd746e89c28'
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Exact public checkout and root tree verification
+        working-directory: .
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git b0b13b2aece47228a95d774a344c5cd746e89c28
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = b0b13b2aece47228a95d774a344c5cd746e89c28
+          test "$(git -C source rev-parse HEAD^{tree})" = 178964f1be691f8420b06800d8087d562ecd1dec
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/dynamic-checked-i64-mul.yml)" = 848aa3368af54d3374a013a3d4de7462f7f602c3
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify source and host controls
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object tests/dynamic-mul.mjs)" = 26f29682ee15f2e4edda6550f55efe5aa8b73854
+          test "$(git hash-object tests/dynamic-mul-controls.mjs)" = 22597ad5247a5f0d98f035d93c1445ba0712e2fa
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node tests/dynamic-mul.mjs --inventory
+          node tests/dynamic-mul-controls.mjs
+      - name: Build native Rust compiler
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/atto-mul-build"
+          cargo +1.85.1 build --locked --offline --release --bin attoc
+          test -x "$CARGO_TARGET_DIR/release/attoc"
+          sha256sum "$CARGO_TARGET_DIR/release/attoc"
+      - name: Execute all compiler-generated Wasm guests
+        run: |
+          set -euo pipefail
+          node tests/dynamic-mul.mjs "$RUNNER_TEMP/atto-mul-build/release/attoc" | tee "$RUNNER_TEMP/dynamic-mul.log"
+          grep -Fx 'DYNAMIC_MUL_RUST_WASM_PASS cases=169 values=99 overflows=70' "$RUNNER_TEMP/dynamic-mul.log"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'Native Rust compiler to Wasm guest only; browser compiler distribution qualification remains separate.'
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      EXPECTED_HEAD: 'b94009a5ff85d69444f399bf6f141c227f1724cf'
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Exact public checkout and root tree verification
+        working-directory: .
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git b94009a5ff85d69444f399bf6f141c227f1724cf
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = b94009a5ff85d69444f399bf6f141c227f1724cf
+          test "$(git -C source rev-parse HEAD^{tree})" = 8f60bf364321ee4304a22fe05d65bc10ff5b51ff
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/dynamic-checked-i64-mul.yml)" = a88bbba09f510617fd0ed1d0289c1beac5a8c1e1
+          test -z "$(git -C source status --porcelain)"
+      - name: Admit exact source and install compiler toolchain
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/checked_i64_dynamic_mul.py)" = 78b87ac7e6af28c212a33a0284c2e7919a9674e5
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang llvm-dev binutils cmake ninja-build python3
+          llvm-config --version
+          clang --version
+      - name: Build exact-head real LLVM compiler
+        run: |
+          set -euo pipefail
+          cmake -G Ninja -S . -B "$RUNNER_TEMP/atto-mul-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$RUNNER_TEMP/atto-mul-build" --target oreslang-llvmc --parallel 2
+          test -x "$RUNNER_TEMP/atto-mul-build/oreslang-llvmc"
+          sha256sum "$RUNNER_TEMP/atto-mul-build/oreslang-llvmc"
+      - name: Execute full-width guests and wrong-expectation controls at O0 and O2
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          python3 tests/checked_i64_dynamic_mul.py
+          python3 tests/checked_i64_dynamic_mul.py --source-dir "$PWD" --expected-head "$EXPECTED_HEAD" --compiler "$RUNNER_TEMP/atto-mul-build/oreslang-llvmc" --clang clang --objcopy objcopy --probe "$PWD/tests/atto_i64_original_guest_probe.c" > "$RUNNER_TEMP/dynamic-mul.json"
+          python3 - "$RUNNER_TEMP/dynamic-mul.json" <<'PY'
+          import json, os, sys, hashlib, pathlib
+          r = json.load(open(sys.argv[1]))
+          assert r["execution"] == "NATIVE_HARNESS_EXECUTED"
+          assert r["source_head"] == os.environ["EXPECTED_HEAD"]
+          assert (r["cases"], r["values"], r["overflows"], r["guest_processes"], r["wrong_oracle_controls"]) == (169, 99, 70, 338, 198)
+          assert len(r["results"]) == 169
+          assert len({row["source_sha256"] for row in r["results"]}) == 169
+          for row in r["results"]:
+              assert set(row["modes"]) == {"-O0", "-O2"}
+              for v in row["modes"].values():
+                  assert v == ({"exit": -4} if row["expected"] is None else {"exit": 42, "wrong_oracle_exit": 43})
+          compiler = pathlib.Path(os.environ["RUNNER_TEMP"]) / "atto-mul-build/oreslang-llvmc"
+          with compiler.open("rb") as f:
+              assert r["tool_sha256"]["compiler"] == hashlib.file_digest(f, "sha256").hexdigest()
+          print("Executed native guest cases: 338; wrong-oracle controls: 198; exact head:", r["source_head"])
+          PY
+          cat "$RUNNER_TEMP/dynamic-mul.json"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
