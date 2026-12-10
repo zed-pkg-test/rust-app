@@ -1,0 +1,47 @@
+name: Atto JS ordered arithmetic and trap exact tree
+on:
+  push:
+    branches: [ci/atto-js-sequence-trap-20261210]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EXPECTED_HEAD: '6c292cdff6a7415052219a20e9280d1807e38875'
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Exact public checkout and root tree verification
+        working-directory: .
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 6c292cdff6a7415052219a20e9280d1807e38875
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 6c292cdff6a7415052219a20e9280d1807e38875
+          test "$(git -C source rev-parse HEAD^{tree})" = f616610edc48e2f46d6c04090e5daf2d2f682223
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/typed-mul-trap.yml)" = 194b039b4e60e2508a5a368fdc8a582520cc8961
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Verify exact source and execute typed multiplication recovery
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/typed-mul-trap.mjs)" = ef3feb6d61414fe7eb7f1fb446418cf674d44ddc
+          node tests/typed-mul-trap.mjs | tee "$RUNNER_TEMP/typed-mul.log"
+          node --jitless tests/typed-mul-trap.mjs | tee "$RUNNER_TEMP/typed-mul-jitless.log"
+          grep -Fx 'JS_TYPED_MUL_TRAP_PASS calls=845 values=99 overflows=70 foreign=5 terminal=1 reuse=1' "$RUNNER_TEMP/typed-mul.log"
+          grep -Fx 'JS_CHECKED_SEQUENCE_TRAP_PASS calls=6591 triples=2197' "$RUNNER_TEMP/typed-mul.log"
+          cmp "$RUNNER_TEMP/typed-mul.log" "$RUNNER_TEMP/typed-mul-jitless.log"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
