@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - name: Fetch public exact source commit without credentials
         env:
-          SOURCE_SHA: 488f0fd93435b40cea815b90113c7f44200c2c4b
+          SOURCE_SHA: 7d1004e8535bea2fc5fc5a161a4f35053742ccc9
         run: |
           set -euo pipefail
           git clone --filter=blob:none --no-checkout https://github.com/atto-lang/atto-source.rs.git "$RUNNER_TEMP/atto-source.rs"
@@ -40,5 +40,5 @@ jobs:
           timeout 15m cargo test --locked --test named_integer_remainder -- --nocapture
           timeout 15m cargo test --locked --test named_integer_remainder_guest -- --nocapture
           git diff --exit-code HEAD --
-          test "$(git rev-parse HEAD)" = 488f0fd93435b40cea815b90113c7f44200c2c4b
+          test "$(git rev-parse HEAD)" = 7d1004e8535bea2fc5fc5a161a4f35053742ccc9
           echo ATTO_RUST_NAMED_REMAINDER_EXACT_HEAD_PASS
