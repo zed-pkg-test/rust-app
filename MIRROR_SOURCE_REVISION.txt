@@ -1,0 +1,4 @@
+source_repository=atto-lang/atto-source.js
+source_commit=29c1970aa446b50f9bcc76c9be81e5d8d61f3ec8
+source_tree=5245708d75fab63c4fee64c74547074d21aaadc6
+mirror_method=public git fetch at immutable commit; no cross-organization credentials
