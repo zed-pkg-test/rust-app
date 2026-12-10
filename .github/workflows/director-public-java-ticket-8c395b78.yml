@@ -18,10 +18,10 @@ jobs:
           mkdir "$RUNNER_TEMP/director-source"
           cd "$RUNNER_TEMP/director-source"
           git init -q
-          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git c94fdbb31b59e650d671ec72a7d08f63c092b99d
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git eb2c351deab5fdecdd72d22af266512d9d8a2c33
           git -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = c94fdbb31b59e650d671ec72a7d08f63c092b99d
-          test "$(git rev-parse HEAD^{tree})" = 236ba7b325a5b76e680c689bcc29980f9a0f11bf
+          test "$(git rev-parse HEAD)" = eb2c351deab5fdecdd72d22af266512d9d8a2c33
+          test "$(git rev-parse HEAD^{tree})" = 07fcf182d895663ddd06081c59441781f55f49ac
           test -z "$(git status --porcelain --untracked-files=all)"
       - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
         with:
@@ -30,13 +30,13 @@ jobs:
       - name: Execute public exact-head production runtime qualification
         shell: bash
         env:
-          EXPECTED_HEAD: c94fdbb31b59e650d671ec72a7d08f63c092b99d
+          EXPECTED_HEAD: eb2c351deab5fdecdd72d22af266512d9d8a2c33
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/director-source"
           bash scripts/verify-supervisor-escrow-runtime-bridge-v1.sh
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test "$(git rev-parse HEAD^{tree})" = 236ba7b325a5b76e680c689bcc29980f9a0f11bf
+          test "$(git rev-parse HEAD^{tree})" = 07fcf182d895663ddd06081c59441781f55f49ac
           git diff --exit-code
           git diff --cached --exit-code
           echo "PUBLIC_DIRECTOR_RUNTIME_QUALIFIED=$EXPECTED_HEAD"
