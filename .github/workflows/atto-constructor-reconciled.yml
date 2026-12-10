@@ -1,0 +1,65 @@
+name: Reconciled Atto constructor qualification
+on:
+  push:
+    branches: [ci/atto-constructor-reconciled-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            sha: e88b520d7820c3c4fed203e9dc52aed8b26fca9d
+            kind: binding
+          - repo: atto-source.rs
+            sha: 04bce11d741dc6fb840bba321e46af1c03d475c2
+            kind: rank
+          - repo: atto-source.llvm
+            sha: ebdfa2e78af7a2c442d30fe99fa0f5cd81dc9256
+            kind: rank
+          - repo: atto-source.js
+            sha: 904a7d4a4ccf8d00ec97b0b062a59140afdef7f6
+            kind: rank
+    steps:
+      - name: Checkout public exact head
+        env:
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          cd source
+          git remote add origin "https://github.com/atto-lang/$REPO.git"
+          git -c credential.helper= fetch --depth=1 origin "$SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          git rev-parse HEAD HEAD^{tree}
+      - name: Full Rust frontend tests and compiled guests
+        if: matrix.repo != 'atto-source.js'
+        working-directory: source
+        env:
+          REPO: ${{ matrix.repo }}
+        run: |
+          if [ "$REPO" = atto-source.llvm ]; then cd frontend; fi
+          cargo test --locked --all-targets
+          cargo build --locked --release --bin attoc
+          ATTOC=target/release/attoc node tests/struct_with_value_guest.mjs
+          if [ "$REPO" = atto-source.rs ]; then
+            ATTOC=target/release/attoc ATTO_STRUCT_TARGET=js node tests/struct_with_value_guest.mjs
+            ATTOC=target/release/attoc node tests/constructor-alias-parity.mjs
+          fi
+      - name: Full JS compiler suite
+        if: matrix.repo == 'atto-source.js'
+        working-directory: source
+        run: |
+          node --version
+          npm test
+          npm run check
+      - name: Focused JS delegation regression
+        if: matrix.repo == 'atto-source.js'
+        working-directory: source
+        run: node --test tests/attached-constructor-delegation.test.mjs
