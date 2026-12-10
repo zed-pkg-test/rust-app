@@ -1,0 +1,64 @@
+name: Cranelift parameterized entry regression baseline and fix
+on:
+  push:
+    branches: ['ci/cranelift-933-baseline-fix-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: baseline
+            head: cd4b253a2e1baee6fc25e821a93ee51f0a5a58ef
+            tree: 766abec327011084fa421b349d4a80d864f2af00
+          - lane: fix
+            head: 28fce5412b9eb7ac3e01a1061965e50660a8b8f6
+            tree: 94532bd7748e3ea1a3d25573f8e12d208c285d53
+    steps:
+      - name: Verify exact public source
+        env:
+          HEAD: ${{ matrix.head }}
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git fsck --full
+          test -z "$(git status --porcelain)"
+      - name: Reproduce baseline failure, require precise diagnostic
+        if: matrix.lane == 'baseline'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --test checked_i64_shared_corpus exact_shared_checked_i64_corpus_executes_as_native_jit_guests -- --exact > "$RUNNER_TEMP/baseline.log" 2>&1 && { cat "$RUNNER_TEMP/baseline.log"; exit 1; }
+          cat "$RUNNER_TEMP/baseline.log"
+          grep -F 'safe-min-rem IR: orescranelift: E_LINK_MAIN_ARITY' "$RUNNER_TEMP/baseline.log"
+      - name: Verify corrected entry, original corpus and helper controls
+        if: matrix.lane == 'fix'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --test parameterized_integer_entry_native -- --nocapture
+          cargo test --locked --test checked_i64_shared_corpus -- --nocapture
+          cargo test --locked --test named_integer_helper_native
+      - name: Full regression suite on fixed candidate
+        if: matrix.lane == 'fix'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --all-targets
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Verify source immutable
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          git diff --exit-code HEAD
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
