@@ -10,8 +10,8 @@ jobs:
     timeout-minutes: 40
     env:
       GIT_TERMINAL_PROMPT: '0'
-      SOURCE_SHA: fd2a81f1255c0442480ef2357e695d1f7abbee64
-      SOURCE_TREE: ea79787274502e87b41e1b14371a63cff9f083dc
+      SOURCE_SHA: 2ee106098de6024d35c26893fd24cbc517206cc1
+      SOURCE_TREE: 2778815031a9e616eb630af0555acdf8b7de28ae
     steps:
       - name: Fetch immutable public source without credentials
         run: |
