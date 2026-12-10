@@ -1,7 +1,7 @@
 name: Public direct CIL diagnostic check qualification
 on:
   push:
-    branches: ['ci/atto-net-portable-diagnostics-20261210']
+    branches: ['ci/atto-net-portable-diagnostics-retest-20261210']
 permissions: {}
 jobs:
   qualify:
@@ -19,10 +19,10 @@ jobs:
           unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
           git init source
           cd source
-          git fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 085b7a80548fe8b0e69490b53840330ca89f1e50
+          git fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git ee0776ea8a843610e09acae183eb2cde969ba777
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 085b7a80548fe8b0e69490b53840330ca89f1e50
-          test "$(git write-tree)" = 711e43dd0d2b22d69774986468750d939bc6bc7e
+          test "$(git rev-parse HEAD)" = ee0776ea8a843610e09acae183eb2cde969ba777
+          test "$(git write-tree)" = ee03c7cf080970122c999966653c0fabaa0a2c19
           git fsck --no-dangling
           test -z "$(git status --porcelain)"
       - name: Install required SDKs and target runtime
