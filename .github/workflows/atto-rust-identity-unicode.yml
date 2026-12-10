@@ -1,0 +1,61 @@
+name: Exact public Rust declaration identity Unicode and proofs
+on:
+  push:
+    branches: ['ci/atto-rust-identity-unicode-20261210-c3e7c0f']
+permissions:
+  contents: read
+jobs:
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public tree and execute production encoder tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          source_dir="$RUNNER_TEMP/atto-rust-source"
+          git init -q "$source_dir"
+          cd "$source_dir"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git c3e7c0f2794e192ff4764536b33928c49ccd473b
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = c3e7c0f2794e192ff4764536b33928c49ccd473b
+          test "$(git rev-parse 'HEAD^{tree}')" = 3116be0799e62cf5b9507f1f869c3dc517b72694
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters tests/identity_unicode_census.rs)" = ea3db64ff21384cae2114f57a00e2a834a44be18
+          test "$(git hash-object --no-filters src/incremental_declaration_id.rs)" = 89de5e7fecc60217bc7f71123d559a2cdb95a026
+          rustc --version
+          rustc --edition=2021 --test -O tests/identity_unicode_census.rs -o "$RUNNER_TEMP/identity_unicode_census"
+          "$RUNNER_TEMP/identity_unicode_census" --list | grep -Fx 'every_unicode_scalar_name: test'
+          "$RUNNER_TEMP/identity_unicode_census" --nocapture | tee "$RUNNER_TEMP/identity_unicode_census.log"
+          grep -Fx 'DECL_ID_UNICODE accepted=1112031 controls=33 invalid_scalars=2048 widths=[95, 1920, 61440, 1048576]' "$RUNNER_TEMP/identity_unicode_census.log"
+          grep -Fx 'DECL_ID_RUST_ROUNDTRIP=6720' "$RUNNER_TEMP/identity_unicode_census.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = c3e7c0f2794e192ff4764536b33928c49ccd473b
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+      - name: Replay five exact formal models
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-rust-source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          check() {
+            local path="$1" blob="$2"; shift 2
+            test "$(git hash-object --no-filters "$path")" = "$blob"
+            timeout 60s z3 -smt2 "$path" > "$RUNNER_TEMP/proof.actual"
+            printf '%s\n' "$@" | diff - "$RUNNER_TEMP/proof.actual"
+            printf 'PROOF_PASS %s %s\n' "$path" "$#"
+            cat "$RUNNER_TEMP/proof.actual"
+          }
+          check verification/decl-id-bounds.smt2 3da6887dc263889e22aca8e616f8d17c9803f9e4 unsat unsat unsat unsat unsat sat sat
+          check verification/decl-id-bitvector-bounds.smt2 f3a7c8d603670fda35c6f6b8ebb212742f5c2bbe unsat unsat unsat unsat unsat sat sat sat
+          check verification/decl-id-utf8-refinement.smt2 6ff69ea804fb69885abf89e12343dbfbd6787515 sat unsat unsat unsat unsat unsat unsat sat sat sat sat
+          check verification/decl-id-utf16-refinement.smt2 c36e043eb8dfb205fbe878139195f84995c1f6e5 sat unsat unsat unsat unsat unsat unsat sat sat sat
+          check verification/decl-id-length-refinement.smt2 0c6545d3f6edede8adaf07bef8be595e1d2afaf5 sat unsat unsat unsat unsat unsat sat sat sat
+          test "$(git rev-parse HEAD)" = c3e7c0f2794e192ff4764536b33928c49ccd473b
+          test "$(git rev-parse 'HEAD^{tree}')" = 3116be0799e62cf5b9507f1f869c3dc517b72694
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo 'DECL_ID_ABSTRACT_PROOFS_PASS queries=45'
