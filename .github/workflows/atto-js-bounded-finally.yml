@@ -1,0 +1,50 @@
+name: Atto JS bounded exceptional cleanup
+on:
+  push:
+    branches: [ci/atto-js-bounded-finally-20261210]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Exact public checkout and root tree verification
+        working-directory: .
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 215d7dfa19b8fc58279a082daa72dc509b5e1e5d
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 215d7dfa19b8fc58279a082daa72dc509b5e1e5d
+          test "$(git -C source rev-parse HEAD^{tree})" = 318f25f4bd80231214915062e810fe3ba04dde09
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/bounded-finally-stdout.yml)" = 944f47f31d7b84a0770f10d4b81157bc8148b9a0
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Replay abstract cleanup ordering model
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 formal/bounded-finally-stdout.smt2 > "$RUNNER_TEMP/finally.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/finally.expected"
+          diff -u "$RUNNER_TEMP/finally.expected" "$RUNNER_TEMP/finally.actual"
+          echo 'JS_FINALLY_MODEL_PASS unsat=6 sat=3'
+      - name: Execute actual generated ESM cleanup and regression tests
+        env:
+          EXPECTED_HEAD: '215d7dfa19b8fc58279a082daa72dc509b5e1e5d'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/bounded-finally-stdout.test.mjs tests/caught-arithmetic-type.test.mjs tests/typed-stdout-capability.test.mjs tests/closed-match-literal-defer.test.mjs tests/pending-return-cleanup.test.mjs tests/java-ordinary-catch-parity.test.mjs
+          node --jitless --test tests/bounded-finally-stdout.test.mjs
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
