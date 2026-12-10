@@ -1,0 +1,68 @@
+name: Public Forge histories and Rust state return qualification
+on:
+  push:
+    branches: [ci/public-atto-forge-history-state-return-20261210]
+permissions:
+  contents: read
+jobs:
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact source and actual concurrent histories
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git b73472b295ccc7301603daa8992015913479c292
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = b73472b295ccc7301603daa8992015913479c292
+          test "$(git -C src rev-parse HEAD^{tree})" = 1760a285f6c8d378b3a971303e9c78ea288d8477
+          cd src
+          for test in owner_completion_history owner_completion_active_overlap; do
+            for opt in 0 2; do
+              g++ -std=c++17 -O"$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "verification/${test}_test.cpp" -o "$RUNNER_TEMP/$test"
+              timeout 120 "$RUNNER_TEMP/$test"
+            done
+            clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -Iruntime "verification/${test}_test.cpp" -o "$RUNNER_TEMP/$test-san"
+            ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 120 "$RUNNER_TEMP/$test-san"
+          done
+          git diff --exit-code HEAD --
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact source and real state return guests
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 2fbdc2e22e96a32f75b0ed8f8eee0efb6b08d0c4
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = 2fbdc2e22e96a32f75b0ed8f8eee0efb6b08d0c4
+          test "$(git -C src rev-parse HEAD^{tree})" = 53bac8f7feba8e09c8e3067cc15b83630c306624
+          cd src
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 build --locked --release --bin attoc
+          cargo +1.85.1 test --locked --test state_scalar_alias_forwardport --test state_ir_contract
+          for case in value void; do
+            out="$RUNNER_TEMP/negative-$case.wasm"
+            if target/release/attoc "tests/fixtures/fail/state-critical-return-$case.atto" -o "$out" > "$RUNNER_TEMP/negative-$case.log" 2>&1; then exit 1; fi
+            test ! -e "$out"
+            grep E_STATE_BORROW "$RUNNER_TEMP/negative-$case.log"
+          done
+          target/release/attoc tests/fixtures/pass/state-critical-return-after-release.atto -o "$RUNNER_TEMP/positive.wasm"
+          node --input-type=module - "$RUNNER_TEMP/positive.wasm" <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {createStateRuntime} from './tests/browser/state-runtime.mjs';
+          const events=[];
+          const rt=createStateRuntime({onEvent:e=>events.push(e)});
+          const {instance}=await WebAssembly.instantiate(readFileSync(process.argv[2]),{atto:rt.imports});
+          assert.equal(instance.exports.main(),42n);
+          rt.complete();
+          assert.equal(rt.snapshot().active,0);
+          assert.equal(rt.snapshot().quiescent,true);
+          assert.deepEqual(events.filter(e=>e.kind==='enter').map(e=>e.mode),[1,0]);
+          assert.deepEqual(events.filter(e=>e.kind==='leave').map(e=>e.mode),[1,0]);
+          console.log('STATE_RETURN_ESCAPE_PASS negatives=2 positive=1 exit=42');
+          JS
+          git diff --exit-code HEAD --
