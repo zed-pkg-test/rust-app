@@ -1,0 +1,53 @@
+name: Cranelift public named integer exact-head replay
+on:
+  push:
+    branches: [ci/public-cranelift-789-20261210]
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Source-free runner capacity probe
+        run: |
+          set -euo pipefail
+          python3 -c 'assert divmod(257, 256) == (1, 1); print("SOURCE_FREE_CAPACITY_PASS")'
+  public-replay:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact PUBLIC source without credentials
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_NOSYSTEM: '1'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 9eeb97a2de7409524dd1cdcfc03264bbec173107
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 9eeb97a2de7409524dd1cdcfc03264bbec173107
+          test "$(git rev-parse 'HEAD^{tree}')" = 181d30df4d0e7df7ab17d9959a98bdbc031260eb
+          test "$(git write-tree)" = 181d30df4d0e7df7ab17d9959a98bdbc031260eb
+          test "$(git hash-object tests/named_integer_helper_native.rs)" = 3a326e38c89ffcee40917e6b4073f55817778bea
+          git fsck --full --no-reflogs
+          echo "PUBLIC_SOURCE_HEAD_TREE $(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}')"
+      - name: Run physical integrity checks
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          bash verification/source-integrity/verify.sh 9eeb97a2de7409524dd1cdcfc03264bbec173107
+          bash verification/source-integrity/test.sh
+      - name: Install pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
+      - name: Check canonical formatting and named helper guest tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo +1.99.1 fmt --all -- --check
+          cargo +1.99.1 test --locked --test named_integer_helper_native -- --nocapture
+          git diff --exit-code HEAD --
