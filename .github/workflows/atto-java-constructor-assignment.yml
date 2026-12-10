@@ -1,0 +1,29 @@
+name: Java constructor assignment and rank
+on:
+  push:
+    branches: [ci/atto-java-constructor-assignment-20261210]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Verify exact public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.java.git
+          git -c credential.helper= fetch --depth=1 origin 835e0a1983c84c4e57dabadb076e9566813c7a65
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 835e0a1983c84c4e57dabadb076e9566813c7a65
+          test "$(git rev-parse HEAD^{tree})" = f1a6ebecec348e1a07a0f1ef536e7c2013920473
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Run material constructor suite
+        working-directory: source
+        run: mvn -B -ntp -Dtest=ConstructorDelegationRanksTest,ConstructorDelegationTest,ConstructorSemanticIrTest,ConstructorFailureCleanupTest,ConstructorDispatchSafetyTest -Dsurefire.failIfNoSpecifiedTests=true test
