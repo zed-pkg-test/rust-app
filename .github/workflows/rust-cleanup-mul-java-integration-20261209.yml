@@ -1,0 +1,123 @@
+name: Public exact-head Rust cleanup and multiplication proof, Java integration
+on:
+  push:
+    branches: [ci/rust-cleanup-mul-java-integration-20261209]
+permissions: {}
+jobs:
+  rust-cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact immutable public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git '7c26d13a9ff17075f84df2eb779c7b1f6af3837d'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '7c26d13a9ff17075f84df2eb779c7b1f6af3837d'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute actual reconciled lifecycle and task ABI tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object src/actor_task_lifecycle.rs)" = 043db5097e1f85d4bf7f176c517a487b1017789c
+          test "$(git hash-object tests/actor_task_lifecycle_product.rs)" = ca06155c96a1c6c5849d05985c882be336359293
+          rustc --edition=2021 --test -O tests/actor_task_lifecycle_product.rs -o "$RUNNER_TEMP/product"
+          "$RUNNER_TEMP/product" --nocapture | tee "$RUNNER_TEMP/product.log"
+          grep -F 'RUST_TASK_PRODUCT_PASS histories=83521 operations=334084 ' "$RUNNER_TEMP/product.log"
+          grep -Fx 'RUST_CLEANUP_IDENTITY_PASS histories=161051 operations=805255 denials=589656 wrong_identity=94 quarantines=18384 retirements=2' "$RUNNER_TEMP/product.log"
+          grep -Fx 'RUST_THEATRE_REUSE_PASS cycles=1152 cleanup_acks=19296 full_denials=21600' "$RUNNER_TEMP/product.log"
+          cargo test --locked --test task_abi_v1
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  rust-mul:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact immutable public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git '4175757951d7e14aec41a7c901174e939a8f6581'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '4175757951d7e14aec41a7c901174e939a8f6581'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Replay both exact formal models and build compiler
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object src/typed_overflow_wasm_v1.rs)" = fd49f17aca2da738892e645be1b4331a95611b6c
+          test "$(git hash-object tests/typed_overflow_wasm_v1.sh)" = 89d4acff182e5af0a006c06cd3b1a06dc4836e5c
+          test "$(git hash-object formal/typed_overflow_wasm_guard_v1.smt2)" = 13d5fc6e22a4b400c29d3e9c77331830801e0ac2
+          test "$(git hash-object formal/typed_overflow_mul_fullwidth_v1.smt2)" = 55e32f13446a3dc0b26ccb8f555f615c8142def1
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 -smt2 formal/typed_overflow_wasm_guard_v1.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          z3 -smt2 formal/typed_overflow_mul_fullwidth_v1.smt2 > "$RUNNER_TEMP/mul.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/mul.expected"
+          diff -u "$RUNNER_TEMP/mul.expected" "$RUNNER_TEMP/mul.actual"
+          echo 'RUST_MUL_REFINEMENT_LEMMAS_PASS unsat=6 sat=3 width=64'
+          cargo build --locked --release --bin attoc --target-dir "$RUNNER_TEMP/build"
+      - name: Execute actual generated guest regression
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/fixture"
+          git -C "$RUNNER_TEMP/fixture" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 397adb1457bcc24df855b91bc0f7965f1d8057c5
+          git -C "$RUNNER_TEMP/fixture" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          bash tests/typed_overflow_wasm_v1.sh "$RUNNER_TEMP/build/release/attoc" "$RUNNER_TEMP/fixture/fixtures/nested-typed-recovery"
+          test "$(git rev-parse HEAD)" = '4175757951d7e14aec41a7c901174e939a8f6581'
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  java-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact immutable public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git '36c626ea64881b270fdf11f6b3b28e5dc7c06706'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '36c626ea64881b270fdf11f6b3b28e5dc7c06706'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute actual cancellation runtime and mailbox reference
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          jdk="${JAVA_HOME_21_X64:?JDK 21 required}"
+          "$jdk/bin/java" -version
+          for p in src/main/java/dev/oreslang/runtime/TaskCancellation{,Batch,Dispatch}.java verification/TaskCancellationLinkReceiptTest.java tests/native/TaskCancellation{Batch,Dispatch,Runtime}Litmus.java; do
+            test -f "$p" && test ! -L "$p"
+            test "$(git hash-object --no-filters "$p")" = "$(git rev-parse "HEAD:$p")"
+            git ls-tree HEAD "$p"
+          done
+          "$jdk/bin/javac" -Xlint:all,-removal -Werror -d "$RUNNER_TEMP/link-classes" src/main/java/dev/oreslang/runtime/TaskCancellation{,Batch,Dispatch}.java verification/TaskCancellationLinkReceiptTest.java tests/native/TaskCancellation{Batch,Dispatch,Runtime}Litmus.java
+          timeout 120s "$jdk/bin/java" -cp "$RUNNER_TEMP/link-classes" dev.oreslang.runtime.TaskCancellationLinkReceiptTest | tee "$RUNNER_TEMP/link-result"
+          grep -E '^JAVA_LINK_RECEIPT_PASS closed=10000 immediate=1000 races=1536 delivered=[0-9]+ barrier=1$' "$RUNNER_TEMP/link-result"
+          for kind in Batch Dispatch Runtime; do
+            timeout 120s "$jdk/bin/java" -cp "$RUNNER_TEMP/link-classes" "dev.oreslang.runtime.TaskCancellation${kind}Litmus" | tee "$RUNNER_TEMP/litmus-$kind"
+            grep -E '^TASK_CANCELLATION_(BATCH|DISPATCH|RUNTIME)_LITMUS_PASS ' "$RUNNER_TEMP/litmus-$kind"
+          done
+          test "$(git hash-object experiments/mailbox-spsc-v1/MailboxMpscCancelV1.java)" = 5711e849a2d3dc45d08b9bc069a73b370f6cfd72
+          "$jdk/bin/javac" -Xlint:all -Werror -d "$RUNNER_TEMP" experiments/mailbox-spsc-v1/MailboxMpscCancelV1.java
+          timeout 40 "$jdk/bin/java" -cp "$RUNNER_TEMP" MailboxMpscCancelV1
+          timeout 40 "$jdk/bin/java" -Xint -cp "$RUNNER_TEMP" MailboxMpscCancelV1
+          "$jdk/bin/javap" -p -c -classpath "$RUNNER_TEMP" 'MailboxMpscCancelV1$Queue' > "$RUNNER_TEMP/queue-bytecode.txt"
+          grep -F 'Method reserve:()J' "$RUNNER_TEMP/queue-bytecode.txt"
+          if grep -E 'Long\.valueOf|Long\.longValue' "$RUNNER_TEMP/queue-bytecode.txt"; then exit 1; fi
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'JAVA_INTEGRATION_HOST_PASS; manifest_maven=NOT_EXECUTED mailbox=REFERENCE_ONLY'
