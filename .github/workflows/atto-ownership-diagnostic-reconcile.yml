@@ -1,7 +1,7 @@
 name: Public integrated ownership diagnostics
 on:
   push:
-    branches: ['ci/atto-llvm-ownership-retest-20261210']
+    branches: ['ci/atto-llvm-ownership-fixture-retest-20261210']
 permissions: {}
 jobs:
   qualify:
@@ -13,8 +13,8 @@ jobs:
         include:
           - backend: llvm
             repo: atto-source.llvm
-            sha: 7b47b86dbd9a74d912c0813af57b5359a4a7664f
-            tree: 8eabafd475b4fbc88067a900530d580987ffe978
+            sha: f6b0bbc91eac8cb152be617524ced1fa206bfc81
+            tree: cb212d5922c655f4c529cb84d49d28a9d183b4f7
     steps:
       - name: Verify pinned public Git tree
         shell: bash
