@@ -1,0 +1,127 @@
+name: Atto exact public compiler parity qualification
+on:
+  push:
+    branches: ['audit/atto-parity-qualification-20261210b']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            head: d30457a29a0f220fb6ee97921633b04ccc5a28f3
+            tree: da2578874f8aff9c51774c0ee06f39ff84a8ce3c
+            lane: queue
+          - repo: atto-source.llvm
+            head: 347fb5e8cc6136aaf7ba6edad68d17b30701f820
+            tree: e94bf31f1ea32c0472908fe885867f67fed95b9b
+            lane: struct
+          - repo: atto-source.cranelift
+            head: c88becddd1a50b94845d544532d036885a26ada6
+            tree: 95ab246c7c028527d280e4799b6a7928aaa795ac
+            lane: relational
+          - repo: atto-source.cranelift
+            head: d1c7774b46bd74aa28b4eedac5e9928029c9b459
+            tree: e93c9a1d95719888b3a3ca60d961666f4840e998
+            lane: proof
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Fetch exact public tree without credentials
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$TREE_SHA"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Queue predicate actual guest and regression
+        if: matrix.lane == 'queue'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib
+          cargo build --locked --release --bin attoc
+          node tests/queue-delivery-v1.mjs "$PWD/target/release/attoc"
+      - name: LLVM embedded browser frontend and compiled struct guests
+        if: matrix.lane == 'struct'
+        working-directory: source/frontend
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib
+          cargo build --locked --release --bin attoc
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked --release --lib --target wasm32-unknown-unknown
+          ATTO_RUST_WASM_COMPILER="$PWD/target/wasm32-unknown-unknown/release/atto_compiler.wasm" node tests/struct_with_value_guest.mjs "$PWD/target/release/attoc"
+      - name: Native Cranelift relational guests
+        if: matrix.lane == 'relational'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib
+          cargo build --locked --release --bin orescranelift
+          python3 tests/shared_relational_aot_v1.py target/release/orescranelift
+      - name: Cranelift proof and host regression
+        if: matrix.lane == 'proof'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          cases = [
+            ("cleanup-ordinal-transition-v1.smt2", "5691a79f5d729b0e67c54e41d128dfb316c123a0", 6, 4, [
+              ("init-noop", "(bvor (p count) (bvshl one count))", "(p count)", 1),
+              ("drop-low", "(bvand (p count) (bvnot (bvshl one (bvsub count one))))", "(bvand (p count) (bvnot one))", 2)]),
+            ("growing-array-frame-layout-v1.smt2", "be9a243a8d2b048f1f6f87d47ac8632ae5427225", 8, 6, [
+              ("wrong-base", "(define-fun base () (_ BitVec 64) (bvsub cap one))", "(define-fun base () (_ BitVec 64) cap)", 1),
+              ("wrong-charge", "(define-fun bytes () (_ BitVec 64) (bvmul end eight))", "(define-fun bytes () (_ BitVec 64) end)", 7)]),
+            ("growing-array-copy-invariant-v1.smt2", "c67bab96a356823b614e5ab04e9f1421313191bb", 7, 5, [
+              ("omit-destination", "(store (store mem (+ new j) (select mem (+ old j))) (+ old j) zero)", "(store mem (+ old j) zero)", 2),
+              ("omit-clear", "(store (store mem (+ new j) (select mem (+ old j))) (+ old j) zero)", "(store mem (+ new j) (select mem (+ old j)))", 2),
+              ("clear-first", "(store (store mem (+ new j) (select mem (+ old j))) (+ old j) zero)", "(store (store mem (+ old j) zero) (+ new j) zero)", 2),
+              ("clobber-last", "(store mem (+ new cap) value)", "(store mem (+ new (- cap 1)) value)", 6)]),
+          ]
+          def solve(model):
+              p = subprocess.run(["z3", "-in", "-smt2"], input=model, text=True, capture_output=True, timeout=60, check=True)
+              out = p.stdout.splitlines()
+              if p.stderr or any(x not in ("sat", "unsat") for x in out):
+                  raise SystemExit(f"invalid solver output: {p.stderr} {out}")
+              return out
+          for name, sha, u, s, mutations in cases:
+              path = Path("formal") / name
+              actual = subprocess.run(["git", "hash-object", str(path)], text=True, capture_output=True, check=True).stdout.strip()
+              if actual != sha:
+                  raise SystemExit(f"blob mismatch {path}: {actual}")
+              model = path.read_text()
+              expected = ["unsat"] * u + ["sat"] * s
+              if solve(model) != expected:
+                  raise SystemExit("baseline mismatch: " + name)
+              print(f"ABSTRACT_PROOF_PASS {name} unsat={u} sat={s}")
+              for tag, old, new, q in mutations:
+                  if model.count(old) != 1:
+                      raise SystemExit("nonunique mutation: " + tag)
+                  out = solve(model.replace(old, new, 1))
+                  if len(out) != len(expected) or out[q-1] != "sat":
+                      raise SystemExit(f"undetected mutation: {tag}: {out}")
+                  print(f"ABSTRACT_MUTANT_DETECTED {name} {tag} query={q}")
+          print("ABSTRACT_ARRAY_CLEANUP_PASS baseline=36 unsat=21 sat=15 mutations=8")
+          PY
+          cargo test --locked --lib
+          cargo test --locked --test owner_storage_aot_v1
+      - name: Confirm clean checked source
+        working-directory: source
+        run: git diff --exit-code HEAD
