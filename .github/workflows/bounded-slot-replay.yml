@@ -1,0 +1,22 @@
+name: Public Atto bounded slot retirement replay
+on:
+  push:
+    branches: ['ci/atto-slot-bounded-cycle7-20261210']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact bounded slot retirement and negative controls
+        run: |
+          set -euo pipefail
+          test "$(git hash-object include/MultiPoolReservationLedgerV1.hpp)" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object tests/run_slot_generation_retirement.py)" = 0edaed107b879bb92e7193b18438096eeabaec66
+          test "$(git hash-object tests/slot_generation_retirement_test.cpp)" = 375248211c196f7f1b82c994c6a69c810e17d1fc
+          python3 tests/run_slot_generation_retirement.py include/MultiPoolReservationLedgerV1.hpp tests/slot_generation_retirement_test.cpp | tee "$RUNNER_TEMP/out"
+          grep -Fx 'RETIREMENT_MATRIX_PASS modes=3 limits=5 mutants=5' "$RUNNER_TEMP/out"
