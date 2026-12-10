@@ -1,0 +1,32 @@
+name: Atto Q15 partition exact public reference
+on:
+  push:
+    branches: [ci/atto-q15-partition-address-20261210]
+    paths: [.github/workflows/atto-q15-partition-address-20261210.yml]
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+      - name: Verify public candidate files and replay proof
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          mkdir -p formal/q15-partition .github/workflows
+          sha=1f4357b18907eee2a5fdf20ca834ba150d0249f1
+          while read -r file expected; do
+            curl --fail --silent --show-error --location --max-time 40 "https://raw.githubusercontent.com/atto-lang/atto-source.wasm/$sha/$file" -o "$file"
+            test "$(git hash-object "$file")" = "$expected"
+            printf 'EXACT_BLOB %s %s\n' "$file" "$expected"
+          done <<'FILES'
+          formal/q15-partition/partition-address.smt2 51b7d2125c61c1b476593eb2417a8295201ae709
+          formal/q15-partition/replay.py 8b34b01e0b29cb3fc453616fe5e4573a3ef38757
+          .github/workflows/q15-partition-address.yml a24c60755cf533cf2004dffa6b6143c70661740a
+          FILES
+          python3 -I formal/q15-partition/replay.py
