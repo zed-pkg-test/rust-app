@@ -1,0 +1,43 @@
+name: Atto Rust named scalar slot qualification
+on:
+  push:
+    branches: [ci/atto-rs-named-slot-604-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      EXPECTED_HEAD: 7c128fac47bdf956892c008dab05b299245f7e4a
+      EXPECTED_TREE: 460a97c777be064e85e64660806919e955f686b2
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git -C source status --porcelain)"
+      - name: Pinned Rust
+        run: rustup toolchain install 1.85.1 --profile minimal --component clippy --target wasm32-unknown-unknown
+      - name: Generic compiler unit tests
+        working-directory: source
+        run: cargo +1.85.1 test --locked --lib scalar_generic
+      - name: Strict Clippy
+        working-directory: source
+        run: cargo +1.85.1 clippy --locked --all-targets -- -D warnings
+      - name: Build actual compiler
+        working-directory: source
+        run: cargo +1.85.1 build --locked --release --bin attoc
+      - name: Execute native-compiled guest and no-artifact denials
+        working-directory: source
+        env:
+          ATTOC: target/release/attoc
+        run: node tests/named-scalar-generic-guest.mjs
+      - name: Build Wasm-hosted compiler
+        working-directory: source
+        run: cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --lib
