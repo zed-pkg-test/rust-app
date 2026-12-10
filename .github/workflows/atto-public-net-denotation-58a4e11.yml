@@ -10,8 +10,8 @@ jobs:
     timeout-minutes: 25
     env:
       GIT_TERMINAL_PROMPT: '0'
-      SOURCE_SHA: 58a4e111c416868e65be728e81a8fd0c8c0aaa82
-      SOURCE_TREE: d4327d8cd76d47b5fe0a4a1a555dfc3355ba8aa0
+      SOURCE_SHA: 1e5b912649852229717e831406cc75b5c08fff7c
+      SOURCE_TREE: 27fb7148a394926a6e0538c5febbd5752462fe22
     steps:
       - name: Verify immutable public source
         run: |
@@ -22,7 +22,7 @@ jobs:
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
           test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
           test "$(git -C source hash-object compiler/Atto.Cil.Compiler/Program.cs)" = 18f0f20ef8ca97b4b34deac6f4ce6d3144d1366b
-          test "$(git -C source hash-object scripts/test-scalar-denotation-cil.sh)" = 22ebdd6220add37e882ad8fbae98370e51c801c9
+          test "$(git -C source hash-object scripts/test-scalar-denotation-cil.sh)" = 7b562efbb410674828ae28dbf8a45cafbdc2ceb3
       - name: Execute typed CIL scalar denotation guests
         working-directory: source
         run: |
