@@ -1,0 +1,95 @@
+name: Forge candidate 1069 named-binding and cross-pool proof qualification
+on:
+  push:
+    branches: [forge-candidate-1069-run-20261210]
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Confirm runner toolchain
+        run: |
+          set -euo pipefail
+          echo FORGE_ALT_ORG_RUNNER_CAPACITY_EXECUTED
+          g++ --version
+          clang++ --version
+          python3 --version
+  verify:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch public source exact commit without credentials
+        env:
+          SOURCE_HEAD: 89c128a690592324ba55b520dc74055e08591052
+          SOURCE_TREE: 4b6c5db64388356f6630823633b07ade00bd2739
+        run: |
+          set -euo pipefail
+          mkdir "$GITHUB_WORKSPACE/forge-source"
+          cd "$GITHUB_WORKSPACE/forge-source"
+          git init -q
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git "$SOURCE_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters formal/named-value-binder-permutation.smt2)" = 7fd20743a9ee1cd001d5ce597f54374bc1f4d4de
+          test "$(git hash-object --no-filters formal/named-value-binder-step.smt2)" = 77755add3c24c85d2a8ba025661b565da1c7c427
+          test "$(git hash-object --no-filters formal/cross-pool-atomicity-u64.smt2)" = 0bdb2b086864c2437ce39c6e70f4bfa537462ca9
+          test "$(git hash-object --no-filters runtime/MultiPoolReservationLedgerV1.hpp)" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object --no-filters tests/cross_pool_native.cpp)" = 21f816293a24914899ea19f5b4dfc682dae8880f
+          test "$(git hash-object --no-filters tests/run_cross_pool_native.py)" = 0ed8161af3aa789ba2a7ffa6743017e0f12a371c
+      - name: Install Z3 and replay exact named-binding models
+        working-directory: forge-source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60 z3 formal/named-value-binder-permutation.smt2 > "$RUNNER_TEMP/permutation.out"
+          printf '%s\\n' sat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/permutation.out"
+          timeout 60 z3 formal/named-value-binder-step.smt2 > "$RUNNER_TEMP/step.out"
+          printf '%s\\n' sat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/step.out"
+          cat "$RUNNER_TEMP/permutation.out" "$RUNNER_TEMP/step.out"
+          echo NAMED_BINDER_FORMAL_PASS outcomes=15
+      - name: Replay cross-pool bit-vector obligations and six mutations
+        working-directory: forge-source
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s=Path('formal/cross-pool-atomicity-u64.smt2').read_text()
+          def solve(t):
+              p=subprocess.run(['z3','-in'],input=t,text=True,capture_output=True,check=True,timeout=60)
+              assert not p.stderr,p.stderr
+              return p.stdout.split()
+          assert solve(s)==['unsat']*8+['sat']*4
+          for name,old,new,i in [
+              ('omit-second-fit','free-slot fit0 fit1 other-fit))','free-slot fit0 true other-fit))',0),
+              ('partial-debit','(ite admit (bvadd u0 d0) u0)','(ite fit0 (bvadd u0 d0) u0)',2),
+              ('absent-charge','(ite p0 q0 z)','q0',3),
+              ('empty-admit','(and (or p0 p1 other-selected) free-slot fit0 fit1 other-fit))','(and true free-slot fit0 fit1 other-fit))',4),
+              ('slot-omission','free-slot fit0 fit1 other-fit))','true fit0 fit1 other-fit))',5),
+              ('peer-omission','free-slot fit0 fit1 other-fit))','free-slot fit0 fit1 true))',6)]:
+              assert s.count(old)==1,name
+              r=solve(s.replace(old,new))
+              assert len(r)==12 and r[i]=='sat',(name,r)
+              print('MUTANT_DETECTED',name)
+          print('CROSS_POOL_SMT_PASS unsat=8 sat=4 mutants=6')
+          PY
+      - name: Execute native cross-pool oracle with GCC and Clang
+        working-directory: forge-source
+        run: |
+          set -euo pipefail
+          for cxx in g++ clang++; do
+            echo "NATIVE_COMPILER $cxx"
+            CXX="$cxx" timeout 900 python3 tests/run_cross_pool_native.py runtime/MultiPoolReservationLedgerV1.hpp tests/cross_pool_native.cpp | tee "$RUNNER_TEMP/cross-$cxx.out"
+            grep -Fx 'CROSS_POOL_NATIVE_MATRIX_PASS modes=3 cases=192000 mutants=6' "$RUNNER_TEMP/cross-$cxx.out"
+          done
+          test "$(git rev-parse HEAD)" = 89c128a690592324ba55b520dc74055e08591052
+          test "$(git rev-parse HEAD^{tree})" = 4b6c5db64388356f6630823633b07ade00bd2739
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo FORGE_CANDIDATE_1069_ALT_ORG_NATIVE_AND_FORMAL_PASS
