@@ -1,0 +1,93 @@
+name: Exact public drain refinement and inductive proofs
+on:
+  push:
+    branches: ['audit/atto-drain-induction-20261210']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            head: 1b87eb0f103cef4f50e7e43717a64c05e16b097d
+            tree: d3c041b63ef0e2eaf3b1c6b87add6c23d9a4635a
+            lane: rust
+          - repo: atto-source.cranelift
+            head: 1ed9b22a659e988bde9412e181aec2923c2b1335
+            tree: 4a9e42e6e86da8bbeb7e8692c946739ce22c8f70
+            lane: rust
+          - repo: atto-source.forge
+            head: 465991ad79ef181aa951e1be3105d12b855ae80e
+            tree: f2c5b4d6675bf54e42cfacdfbcd0596b3f209ba2
+            lane: forge-drain
+          - repo: atto-source.forge
+            head: f9a3bf6aacabfc711182c41b76129c82316cf5e4
+            tree: 14ad7b25c474334b8fb5ecac4dd4a7b0e45c9522
+            lane: forge-epoch
+          - repo: atto-source.wasm
+            head: 5a79a7b10bcf72e162848725b351de3b9516e993
+            tree: 9a4c528fff2919cf004117f3df0abf54e7112f78
+            lane: wasm-proof
+    steps:
+      - name: Exact public source checkout
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$TREE_SHA"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute exact proof or reducer
+        working-directory: source
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          proof() {
+            local model="$1" blob="$2"; shift 2
+            test "$(git hash-object "$model")" = "$blob"
+            z3 -smt2 "$model" > "$RUNNER_TEMP/proof.txt"
+            printf '%s\n' "$@" > "$RUNNER_TEMP/expected.txt"
+            diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/proof.txt"
+            printf 'PROOF_PASS %s\n' "$model"
+            cat "$RUNNER_TEMP/proof.txt"
+          }
+          if [[ "$LANE" != rust ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends z3
+          fi
+          case "$LANE" in
+            rust)
+              for opt in 0 3; do
+                rustc --edition=2021 --test -D warnings -C opt-level="$opt" tests/actor_terminal_drain_byte_domain.rs -o "$RUNNER_TEMP/drain"
+                "$RUNNER_TEMP/drain" --nocapture
+              done ;;
+            forge-drain)
+              cd verification/terminal-drain
+              test "$(git hash-object oreslang/runtime/ActorTerminalDrainGate.hpp)" = 463e66de65cc28fa1a36f9d604450f0a5945d4b2
+              test "$(git hash-object actor_terminal_drain_byte_domain.cpp)" = 7beceae557e9200918530b3749094256f59182be
+              g++ -std=c++20 -Wall -Wextra -Werror -pedantic -O2 -I. actor_terminal_drain_byte_domain.cpp -o "$RUNNER_TEMP/drain-gcc"
+              "$RUNNER_TEMP/drain-gcc"
+              clang++ -std=c++20 -Wall -Wextra -Werror -pedantic -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -I. actor_terminal_drain_byte_domain.cpp -o "$RUNNER_TEMP/drain-clang"
+              "$RUNNER_TEMP/drain-clang"
+              proof terminal-drain-prefix-induction.smt2 45238ce9c2465e1640dfd2c030cd6304a03f7aa1 unsat unsat unsat unsat unsat unsat sat sat sat sat sat ;;
+            forge-epoch)
+              test "$(git hash-object verification/stop-receipt-reclaim-cas.cpp)" = 137f2ade24184772a854c36d353932c502726c32
+              proof formal/StopReceiptPackedEpoch.smt2 3083c15203b73d34c5fcf236f8e1afc844fc6ff7 unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat ;;
+            wasm-proof)
+              test "$(git hash-object runtime/actor_terminal_drain.c)" = 133b922456f5fbfdb95a70ba00b71d22303823c3
+              proof formal/terminal-drain-transition-v1.smt2 7c663a104a72d11e08a0282bac7eec45ccc2b53f unsat unsat unsat unsat unsat sat sat sat sat sat
+              proof formal/drain-history-induction.smt2 aff1808e208c374749e2fc29fbf1d97d69569d53 unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code HEAD --
