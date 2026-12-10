@@ -1,0 +1,70 @@
+name: Atto net exact public Q31 combined proof and C reference
+on:
+  push:
+    branches: ['ci/atto-net-q31-969b45b-20261210']
+    paths: ['.github/workflows/atto-net-q31-969b45b.yml']
+permissions:
+  contents: read
+jobs:
+  q31:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch public source without credentials and verify exact tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/atto-net"
+          cd "$RUNNER_TEMP/atto-net"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 969b45bb1672658112635d081bd04a1bef9b21b1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 969b45bb1672658112635d081bd04a1bef9b21b1
+          test "$(git rev-parse HEAD^{tree})" = 2365ae67cdfe99664802aa8db3f7f0ce204db2db
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original ordered solver obligations and host reference regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-net"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          pin() { test "$(git hash-object "$1")" = "$2"; }
+          check_proof() {
+            local file="$1" sha="$2"; shift 2
+            pin "$file" "$sha"
+            timeout 60s z3 -smt2 "$file" > "$RUNNER_TEMP/actual"
+            printf '%s\n' "$@" > "$RUNNER_TEMP/expected"
+            echo "PROOF $file $sha"
+            cat "$RUNNER_TEMP/actual"
+            diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          }
+          pin .github/workflows/q31-chunk-admission.yml a171c1eb7fd88925699a2fd84cea3bf515b7fac2
+          check_proof formal/q31-chunk-admission.smt2 d73f550b62d78dc236f77ce2b51c811357e60f19 unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat
+          check_proof formal/q31-chunk-merge.smt2 dc0abf52ab3266145a48395c82a4082473a4a919 sat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat
+          check_proof formal/q31-finish-order.smt2 f9ff4aa6e1d244138da5ba471ea9c22ffe519a9f unsat unsat unsat unsat unsat unsat sat sat sat sat
+          check_proof formal/q31-finish-machine.smt2 8635eb5d69ba9c01b544049fae237d584cff4e79 unsat unsat unsat unsat sat sat sat
+          check_proof formal/q31-merge-machine.smt2 756496973b8ebb7878558e316d5b7e178d2a3c29 unsat unsat unsat unsat unsat unsat sat sat sat
+          check_proof formal/q31-signed64-intermediates.smt2 19dcd4b31425c0f07c38900c3107e9f37bd6023d sat unsat unsat unsat unsat sat sat sat
+          pin tests/q31-chunk-merge-reference.c 93b885e3930f74e2da00327a49f5fa080dbb1f60
+          pin tests/q31-chunk-merge-invalid.c 354f661def6c5e3f35bf0c28c7ee5bf5e16238c6
+          for mode in gcc clang san; do
+            case "$mode" in
+              gcc) cc=gcc; flags=(-O2);;
+              clang) cc=clang; flags=(-O2);;
+              san) cc=clang; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+            esac
+            "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-chunk-merge-reference.c -o "$RUNNER_TEMP/q31-reference"
+            out="$("$RUNNER_TEMP/q31-reference")"
+            printf '%s\n' "$out"
+            test "$out" = "$(printf '%s\n' 'PASS inputs=880 merge_checks=11440 denials=10276' 'PASS pair_matrix=774400 pair_denials=766766 alias_checks=1548800' 'PASS boundary_pairs=24964 count_denials=13454 random_triples=250000')"
+            "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-chunk-merge-invalid.c -o "$RUNNER_TEMP/q31-invalid"
+            out="$("$RUNNER_TEMP/q31-invalid")"
+            printf '%s\n' "$out"
+            test "$out" = 'Q31_INVALID_STATE_PASS states=1573 valid=199 pairs=2474329 admitted=16805 denied=2457524 alias_checks=4948658'
+          done
+          test "$(git rev-parse HEAD)" = 969b45bb1672658112635d081bd04a1bef9b21b1
+          test "$(git rev-parse HEAD^{tree})" = 2365ae67cdfe99664802aa8db3f7f0ce204db2db
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo Q31_HOST_MODEL_AND_REFERENCE_PASS
