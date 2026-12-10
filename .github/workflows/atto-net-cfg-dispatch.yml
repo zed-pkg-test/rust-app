@@ -1,0 +1,53 @@
+name: Atto public NET scalar helper dispatch and Native AOT matrix
+on:
+  push:
+    branches: [ci/atto-net-cfg-dispatch-20261210-v2]
+permissions:
+  contents: read
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Exact public source and production native AOT dispatcher
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 2f082ac419f65f6f1d93fa581a8dfaa7ae8363a0
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 2f082ac419f65f6f1d93fa581a8dfaa7ae8363a0
+          test "$(git rev-parse HEAD^{tree})" = 8ef6e95ecd7cbae41deae417a24449d1c14a8f1c
+          git fsck --full
+          test "$(git hash-object compiler/Ores.Net.Compiler.Core/StructuredSource.cs)" = e6366dcf85867b265afca53fe8105365dab2e1e5
+          test -z "$(git status --porcelain)"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev binutils
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          printf '%s\n' 'fnc multiply(int a,int b):int{return a*b;}' 'pub fnc main():int{return multiply(6,7);}' > "$work/value.atto"
+          printf '%s\n' 'fnc multiply(int a,int b):int{return a*b;}' 'pub fnc main():int{return multiply(9223372036854775807,2);}' > "$work/overflow.atto"
+          printf '%s\n' '/* fnc ignored():int{return 0;} */' 'pub fnc main():int{return 42;}' > "$work/comment.atto"
+          for name in value overflow comment; do
+            bash scripts/publish-linux.sh "$work/$name.atto" "artifacts/dispatch-$name"
+            app="artifacts/dispatch-$name/linux-x64/oreslang-app"
+            bash verification/assert-linux-native-release.sh "$app"
+            rc=0
+            timeout 30 "$app" > "$work/out" 2> "$work/err" || rc=$?
+            if [[ "$name" == overflow ]]; then
+              test "$rc" = 70
+              test ! -s "$work/out"
+              grep -iq overflow "$work/err"
+            else
+              test "$rc" = 0
+              test ! -s "$work/err"
+              printf '42\n' | diff - "$work/out"
+            fi
+            echo "DISPATCH_NATIVE_PASS case=$name exit=$rc"
+          done
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
