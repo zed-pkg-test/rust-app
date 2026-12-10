@@ -1,0 +1,77 @@
+name: Atto cross-backend Q31 associativity proof identity
+on:
+  pull_request:
+    branches: [ci/atto-q31-cross-backend-base-20261210]
+    paths: ['MIRROR_Q31_BACKEND_REVISIONS.txt']
+permissions:
+  contents: read
+jobs:
+  cross-backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Fetch immutable public backend commits, no cross-org credentials
+        run: |
+          set -euo pipefail
+          git init "mirror/atto-source.js"
+          git -C "mirror/atto-source.js" remote add origin "https://github.com/atto-lang/atto-source.js.git"
+          git -C "mirror/atto-source.js" fetch --no-tags --depth=1 origin 29c1970aa446b50f9bcc76c9be81e5d8d61f3ec8
+          git -C "mirror/atto-source.js" checkout --detach FETCH_HEAD
+          test "$(git -C "mirror/atto-source.js" rev-parse HEAD)" = 29c1970aa446b50f9bcc76c9be81e5d8d61f3ec8
+          test "$(git -C "mirror/atto-source.js" rev-parse 'HEAD^{tree}')" = 5245708d75fab63c4fee64c74547074d21aaadc6
+          test "$(git -C "mirror/atto-source.js" hash-object formal/q31-three-way-associativity.smt2)" = 6f3b36eb5faca3f4b98a6cb9b3f8bc54f5b182a7
+          test "$(git -C "mirror/atto-source.js" hash-object .github/workflows/q31-three-way-associativity.yml)" = f603056d37366ebed2ce52a6a84b3438c3383f03
+          echo "BACKEND_TREE_PASS atto-lang/atto-source.js 29c1970aa446b50f9bcc76c9be81e5d8d61f3ec8 5245708d75fab63c4fee64c74547074d21aaadc6"
+          git init "mirror/atto-source.rs"
+          git -C "mirror/atto-source.rs" remote add origin "https://github.com/atto-lang/atto-source.rs.git"
+          git -C "mirror/atto-source.rs" fetch --no-tags --depth=1 origin e2a1d6931170c969d26f0f9f93301358e5c0b343
+          git -C "mirror/atto-source.rs" checkout --detach FETCH_HEAD
+          test "$(git -C "mirror/atto-source.rs" rev-parse HEAD)" = e2a1d6931170c969d26f0f9f93301358e5c0b343
+          test "$(git -C "mirror/atto-source.rs" rev-parse 'HEAD^{tree}')" = 37c1f052058838df2f7e11605414d91bf836f55b
+          test "$(git -C "mirror/atto-source.rs" hash-object formal/q31-three-way-associativity.smt2)" = 6f3b36eb5faca3f4b98a6cb9b3f8bc54f5b182a7
+          test "$(git -C "mirror/atto-source.rs" hash-object .github/workflows/q31-three-way-associativity.yml)" = f603056d37366ebed2ce52a6a84b3438c3383f03
+          echo "BACKEND_TREE_PASS atto-lang/atto-source.rs e2a1d6931170c969d26f0f9f93301358e5c0b343 37c1f052058838df2f7e11605414d91bf836f55b"
+          git init "mirror/atto-source.java"
+          git -C "mirror/atto-source.java" remote add origin "https://github.com/atto-lang/atto-source.java.git"
+          git -C "mirror/atto-source.java" fetch --no-tags --depth=1 origin 61bf13a20dabb9ab470a9bb4924856ea517e81b0
+          git -C "mirror/atto-source.java" checkout --detach FETCH_HEAD
+          test "$(git -C "mirror/atto-source.java" rev-parse HEAD)" = 61bf13a20dabb9ab470a9bb4924856ea517e81b0
+          test "$(git -C "mirror/atto-source.java" rev-parse 'HEAD^{tree}')" = f16ec62f14f59edb9d6dce37c4e26e357c72526c
+          test "$(git -C "mirror/atto-source.java" hash-object formal/q31-three-way-associativity.smt2)" = 6f3b36eb5faca3f4b98a6cb9b3f8bc54f5b182a7
+          test "$(git -C "mirror/atto-source.java" hash-object .github/workflows/q31-three-way-associativity.yml)" = f603056d37366ebed2ce52a6a84b3438c3383f03
+          echo "BACKEND_TREE_PASS atto-lang/atto-source.java 61bf13a20dabb9ab470a9bb4924856ea517e81b0 f16ec62f14f59edb9d6dce37c4e26e357c72526c"
+          git init "mirror/atto-source.llvm"
+          git -C "mirror/atto-source.llvm" remote add origin "https://github.com/atto-lang/atto-source.llvm.git"
+          git -C "mirror/atto-source.llvm" fetch --no-tags --depth=1 origin 1fa1f317db0c409a3fc023cd194da3aa7dac55bc
+          git -C "mirror/atto-source.llvm" checkout --detach FETCH_HEAD
+          test "$(git -C "mirror/atto-source.llvm" rev-parse HEAD)" = 1fa1f317db0c409a3fc023cd194da3aa7dac55bc
+          test "$(git -C "mirror/atto-source.llvm" rev-parse 'HEAD^{tree}')" = a6b9bfe27b32e9bb7ddebff2254d1c33f5a53540
+          test "$(git -C "mirror/atto-source.llvm" hash-object formal/q31-three-way-associativity.smt2)" = 6f3b36eb5faca3f4b98a6cb9b3f8bc54f5b182a7
+          test "$(git -C "mirror/atto-source.llvm" hash-object .github/workflows/q31-three-way-associativity.yml)" = f603056d37366ebed2ce52a6a84b3438c3383f03
+          echo "BACKEND_TREE_PASS atto-lang/atto-source.llvm 1fa1f317db0c409a3fc023cd194da3aa7dac55bc a6b9bfe27b32e9bb7ddebff2254d1c33f5a53540"
+          git init "mirror/atto-source.cranelift"
+          git -C "mirror/atto-source.cranelift" remote add origin "https://github.com/atto-lang/atto-source.cranelift.git"
+          git -C "mirror/atto-source.cranelift" fetch --no-tags --depth=1 origin 1dd49676b2bca7b99e082f4dd86874ec18c28d45
+          git -C "mirror/atto-source.cranelift" checkout --detach FETCH_HEAD
+          test "$(git -C "mirror/atto-source.cranelift" rev-parse HEAD)" = 1dd49676b2bca7b99e082f4dd86874ec18c28d45
+          test "$(git -C "mirror/atto-source.cranelift" rev-parse 'HEAD^{tree}')" = 4f429aa55a4dff3e44e22d6a794218102c4a7556
+          test "$(git -C "mirror/atto-source.cranelift" hash-object formal/q31-three-way-associativity.smt2)" = 6f3b36eb5faca3f4b98a6cb9b3f8bc54f5b182a7
+          test "$(git -C "mirror/atto-source.cranelift" hash-object .github/workflows/q31-three-way-associativity.yml)" = f603056d37366ebed2ce52a6a84b3438c3383f03
+          echo "BACKEND_TREE_PASS atto-lang/atto-source.cranelift 1dd49676b2bca7b99e082f4dd86874ec18c28d45 4f429aa55a4dff3e44e22d6a794218102c4a7556"
+      - name: Verify byte-identical Q31 proof and workflow and replay on every backend
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          for backend in atto-source.js atto-source.rs atto-source.java atto-source.llvm atto-source.cranelift; do
+            cd "$GITHUB_WORKSPACE/mirror/$backend"
+            z3 -smt2 formal/q31-three-way-associativity.smt2 > "$RUNNER_TEMP/actual"
+            printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+            diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+            echo "Q31_THREE_WAY_ASSOCIATIVITY_PASS $backend"
+          done
