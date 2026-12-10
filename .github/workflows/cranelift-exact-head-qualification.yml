@@ -1,0 +1,78 @@
+name: Public Cranelift exact-head qualification
+on:
+  push:
+    branches: ['atto-cranelift-2ffaecc-qualification']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Fetch public source at exact immutable commit
+        id: source
+        env:
+          SOURCE_SHA: 2ffaecc71f4c3e3dce5338da41b925b444848e43
+          EXPECTED_TREE: 2532a7e8f66ec2debc1023279a8a2219335822f8
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" remote add origin https://github.com/atto-lang/atto-source.cranelift.git
+          git -C "$RUNNER_TEMP/source" fetch --no-tags --depth=1 origin "$SOURCE_SHA"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          test "$(git -C "$RUNNER_TEMP/source" hash-object tests/named_integer_helper_native.rs)" = 3a326e38c89ffcee40917e6b4073f55817778bea
+          git -C "$RUNNER_TEMP/source" log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Install locked Rust toolchain
+        id: toolchain
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          rustup show
+          rustc --version
+          cargo --version
+      - name: Format changed test file
+        id: changed_fmt
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}/source
+        run: rustfmt --edition 2024 --check tests/named_integer_helper_native.rs
+      - name: Run 70-case native signed arithmetic oracle
+        id: native
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}/source
+        run: cargo test --locked --test named_integer_helper_native
+      - name: Run repository-wide formatting gate
+        id: full_fmt
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}/source
+        run: cargo fmt --all -- --check
+      - name: Run repository-wide Clippy gate
+        id: clippy
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}/source
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Report independent gate outcomes
+        if: always()
+        env:
+          TOOLCHAIN: ${{ steps.toolchain.outcome }}
+          CHANGED_FMT: ${{ steps.changed_fmt.outcome }}
+          NATIVE: ${{ steps.native.outcome }}
+          FULL_FMT: ${{ steps.full_fmt.outcome }}
+          CLIPPY: ${{ steps.clippy.outcome }}
+        run: |
+          {
+            echo "## Cranelift exact-head qualification"
+            echo "- Source: `2ffaecc71f4c3e3dce5338da41b925b444848e43`"
+            echo "- Toolchain: $TOOLCHAIN"
+            echo "- Changed-file rustfmt: $CHANGED_FMT"
+            echo "- 70-case native oracle: $NATIVE"
+            echo "- Repository-wide rustfmt: $FULL_FMT"
+            echo "- Clippy: $CLIPPY"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$TOOLCHAIN" = success
+          test "$CHANGED_FMT" = success
+          test "$NATIVE" = success
+          test "$FULL_FMT" = success
+          test "$CLIPPY" = success
