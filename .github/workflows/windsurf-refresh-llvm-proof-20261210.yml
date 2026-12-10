@@ -1,0 +1,98 @@
+name: Windsurf refresh and LLVM proof qualification
+on:
+  push:
+    branches: [ci/windsurf-refresh-and-llvm-proof-20261210]
+permissions:
+  contents: read
+jobs:
+  windsurf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact public Windsurf candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euxo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/zed-pkg/zed-windsurf.git 72a4978775fd3f8d7a0eb735a572e07ccf3b6cbe
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 72a4978775fd3f8d7a0eb735a572e07ccf3b6cbe
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 70ae21649b1eb9a0e6f1afdaf553d7ed9110a3f6
+          test "$(git -C source hash-object src/extension.js)" = 36ff0bd6d47deb56748a79f9ae951a11cb63b44c
+          test "$(git -C source hash-object test/refresh-lifecycle.test.js)" = d4c2fc0afdd41e90d363a4408fbf2812d5f8f83e
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Run full original check
+        working-directory: source
+        run: npm run check
+      - name: Repeat lifecycle test with JIT disabled
+        working-directory: source
+        run: node --jitless --test test/refresh-lifecycle.test.js
+      - name: Package VSIX
+        working-directory: source
+        run: npm run package
+  llvm-formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public LLVM candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euxo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 64d9bbee92f6b953df56afd9d33b87497402d90e
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 64d9bbee92f6b953df56afd9d33b87497402d90e
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 49870120b29764e202f6033bef4e5ff0a5c21dc1
+      - name: Install solver and identify tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3 g++
+          z3 --version
+          g++ --version
+      - name: Q15 exact solver outcomes
+        working-directory: source
+        run: |
+          set -euxo pipefail
+          test "$(git hash-object formal/q15-finish-refinement.smt2)" = 1585f8696b7fb5cf123813fb674cc952bb6d37a4
+          timeout 30s z3 -smt2 formal/q15-finish-refinement.smt2 | tee "$RUNNER_TEMP/q15"
+          printf 'sat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n' > "$RUNNER_TEMP/q15-expected"
+          diff -u "$RUNNER_TEMP/q15-expected" "$RUNNER_TEMP/q15"
+      - name: Structural optimized reference
+        working-directory: source/verification/structural-member-namespace
+        run: |
+          set -euxo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 member_namespace.cpp -o "$RUNNER_TEMP/member"
+          "$RUNNER_TEMP/member" | tee "$RUNNER_TEMP/actual"
+          diff -u expected.txt "$RUNNER_TEMP/actual"
+      - name: Structural ASan UBSan reference
+        if: ${{ !cancelled() }}
+        working-directory: source/verification/structural-member-namespace
+        run: |
+          set -euxo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -g member_namespace.cpp -o "$RUNNER_TEMP/member_san"
+          "$RUNNER_TEMP/member_san" | tee "$RUNNER_TEMP/actual_san"
+          diff -u expected.txt "$RUNNER_TEMP/actual_san"
+      - name: Namespace induction SMT
+        if: ${{ !cancelled() }}
+        working-directory: source/verification/structural-member-namespace
+        run: |
+          set -euxo pipefail
+          test "$(git hash-object member_namespace.smt2)" = 58744b154d2eb1260fcdbce76d46c49b2525a02d
+          timeout 30s z3 -smt2 member_namespace.smt2 | tee "$RUNNER_TEMP/smt_actual"
+          diff -u smt_expected.txt "$RUNNER_TEMP/smt_actual"
+      - name: Member order SMT
+        if: ${{ !cancelled() }}
+        working-directory: source/verification/structural-member-namespace
+        run: |
+          set -euxo pipefail
+          test "$(git hash-object member_order.smt2)" = 024086a8f33139219a50ea104d4c588f7381c27f
+          timeout 30s z3 -smt2 member_order.smt2 | tee "$RUNNER_TEMP/order_actual"
+          diff -u order_expected.txt "$RUNNER_TEMP/order_actual"
+      - name: Source unchanged
+        if: ${{ !cancelled() }}
+        working-directory: source
+        run: git diff --exit-code HEAD --
