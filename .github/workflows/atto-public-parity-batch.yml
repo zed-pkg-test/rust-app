@@ -83,7 +83,12 @@ jobs:
           test "$(git rev-parse HEAD)" = f3e53823569291fd05757c7fd2cdffd821238f4a
           test "$(git rev-parse HEAD^{tree})" = be9771ff0fe6b64bbbea218ab9e6022736141622
           export EXPECTED=f3e53823569291fd05757c7fd2cdffd821238f4a EXPECTED_HEAD=f3e53823569291fd05757c7fd2cdffd821238f4a
-          
+          test "$(git hash-object verification/supervisor-observation/supervisor_observation_reference.cpp)" = b8386a3c9b69a8af1224411e02adb9af38936697
+          cd verification/supervisor-observation
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic supervisor_observation_reference.cpp -o "$RUNNER_TEMP/obs"
+          "$RUNNER_TEMP/obs"
+          g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all supervisor_observation_reference.cpp -o "$RUNNER_TEMP/obs-san"
+          "$RUNNER_TEMP/obs-san"
           cd ../..
           git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
   llvm-repeated:
