@@ -1,0 +1,56 @@
+name: Forge and Cranelift constructor rank cores
+on:
+  push:
+    branches: [ci/atto-constructor-native-rank-cores-20261210]
+permissions:
+  contents: read
+jobs:
+  forge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+    steps:
+      - name: Verify source and tree
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          git -C source remote add origin https://github.com/atto-lang/atto-source.forge.git
+          git -C source -c credential.helper= fetch --depth=1 origin af2f34f56d8265d7c2a87ebbf8909fa1e023f008
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = af2f34f56d8265d7c2a87ebbf8909fa1e023f008
+          test "$(git -C source rev-parse HEAD^{tree})" = 6f35f8e25d673d9dadb2329520300b957952f0bc
+      - name: Execute CTest and sanitizers
+        working-directory: source
+        env:
+          CXX: ${{ matrix.cxx }}
+        run: |
+          cmake -S . -B build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target oresforge_constructor_rank_test -j2
+          ctest --test-dir build -R '^forge_constructor_rank_host_only$' --output-on-failure --no-tests=error
+          "$CXX" -std=c++20 -O1 -g -Wall -Wextra -Wconversion -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/constructor_delegation_rank_test.cpp -o /tmp/rank
+          /tmp/rank
+  cranelift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Verify source and tree
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          git -C source remote add origin https://github.com/atto-lang/atto-source.cranelift.git
+          git -C source -c credential.helper= fetch --depth=1 origin 830f922bd95a85eebb60a42fdb1e026a71ce7b3d
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 830f922bd95a85eebb60a42fdb1e026a71ce7b3d
+          test "$(git -C source rev-parse HEAD^{tree})" = 2d12fc51c5fa0cc1e0461ce47e748ff9719670a4
+          test "$(git -C source hash-object src/constructor_delegation_rank.rs)" = b75d90d6404bc09c1aa61b16a0d217831d81ccc8
+      - name: Execute standalone core then crate integration
+        working-directory: source
+        run: |
+          rustc --edition=2024 --test src/constructor_delegation_rank.rs -o /tmp/rank
+          /tmp/rank
+          cargo test --locked --lib constructor_delegation_rank -- --nocapture
