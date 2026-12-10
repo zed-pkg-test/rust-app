@@ -1,0 +1,32 @@
+name: Atto exact HDL conditional progress induction
+on:
+  push:
+    branches: [ci/atto-public-hdl-progress-induction-20261210]
+permissions:
+  contents: read
+jobs:
+  progress-induction:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Qualify exact public RTL conditional progress induction
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.hdl.git 72618ff249e471e1b4b711ee17d9ab980faa626a
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = 72618ff249e471e1b4b711ee17d9ab980faa626a
+          test "$(git rev-parse HEAD^{tree})" = 3b13fc1efe05575273f4cbda406e6f44be4deb61
+          test "$(git hash-object tests/hardware-msi-two-address-progress-induction.mjs)" = 338a75f481fba6ec40f73f3ae042361abfaae004
+          sudo apt-get update -qq
+          sudo apt-get install -y yosys iverilog
+          node tests/hardware-msi-two-address-progress-induction.mjs | tee "$RUNNER_TEMP/proof"
+          test "$(grep -c '^MSI_PROGRESS_INDUCT_PASS ' "$RUNNER_TEMP/proof")" = 12
+          test "$(grep -c '^MSI_PROGRESS_INDUCT_COUNTEREXAMPLE ' "$RUNNER_TEMP/proof")" = 2
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
