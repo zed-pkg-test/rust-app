@@ -1,0 +1,33 @@
+name: Public Atto sealed state guest qualification
+on:
+  push:
+    branches: [ci/public-atto-state-1814-be51a10]
+permissions:
+  contents: read
+jobs:
+  state:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch immutable public source
+        run: |
+          set -euo pipefail
+          git init guest-src
+          git -C guest-src fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git be51a103c4eb036b070dfdd8e23bc1f81c61c130
+          git -C guest-src checkout --detach FETCH_HEAD
+          test "$(git -C guest-src rev-parse HEAD)" = be51a103c4eb036b070dfdd8e23bc1f81c61c130
+          test "$(git -C guest-src rev-parse HEAD:tests/state_fault_alias_guest.mjs)" = 7ba553c49363d1e17df4d894321ac4c5f3fada08
+          git -C guest-src rev-parse HEAD^{tree}
+          test -z "$(git -C guest-src status --porcelain)"
+      - name: Build pinned compiler and qualify state guest
+        working-directory: guest-src
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 build --locked --release --bin attoc
+          cargo +1.85.1 test --locked --test state_ir_contract
+          node --test tests/state-runtime.test.mjs tests/state-terminal-matrix.test.mjs tests/state-trace-oracle.test.mjs
+          node tests/state_snapshot_guest.mjs
+          node tests/state_write_expression_guest.mjs
+          node tests/state_fault_alias_guest.mjs
+          git diff --exit-code HEAD --
