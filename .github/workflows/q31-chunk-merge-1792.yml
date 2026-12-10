@@ -1,0 +1,39 @@
+name: Q31 chunk merge exact public reference
+on:
+  push:
+    branches: ['ci/atto-q31-chunk-merge-1792-20261210']
+    paths: ['.github/workflows/q31-chunk-merge-1792.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: a4c8c3be3883a02147b344c891f6b2b03242eca9
+      EXPECTED_TREE: ea6ba3e8359efb80fd7e3f5a41f6cb0c0bbc0e7b
+    steps:
+      - name: Fetch exact public source and verify tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git "$EXPECTED_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git fsck --full
+          test "$(git hash-object .github/workflows/q31-chunk-merge-reference.yml)" = 8393762abd5b8af3bd014fcb634e06a9d49b15fa
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned proof and C reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          ruby -ryaml -e 's=YAML.load_file(ARGV[0]).fetch("jobs").fetch("reference").fetch("steps").select{|v|v["name"]=="Exact proof and host reference execution"}; abort unless s.size==1; print s.first.fetch("run")' .github/workflows/q31-chunk-merge-reference.yml > "$RUNNER_TEMP/material.sh"
+          bash "$RUNNER_TEMP/material.sh"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git write-tree)" = "$EXPECTED_TREE"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
