@@ -1,0 +1,52 @@
+name: LLVM 1072 current exact integrated qualification
+on:
+  push:
+    branches: [ci/atto-llvm-1072-current-20261210]
+    paths: [.github/workflows/atto-llvm-1072-current-20261210.yml]
+permissions: {}
+jobs:
+  integrated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Retrieve public exact candidate
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 6c301e16a368df12ddccc7143abd2fe31d7539a2
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6c301e16a368df12ddccc7143abd2fe31d7539a2
+          test "$(git rev-parse HEAD^{tree})" = 086ddf48864cc28b5d25254cd462701c5bdb64c6
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute frontend tests and actual guests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustc --version
+          node --version
+          cargo test --locked --manifest-path frontend/Cargo.toml --all-targets
+          node --test frontend/tests/copy_guest_receipt.test.mjs
+          cargo build --locked --manifest-path frontend/Cargo.toml --bin attoc
+          ATTOC="$PWD/frontend/target/debug/attoc" node frontend/tests/copy_modes_guest.mjs | tee "$RUNNER_TEMP/copy.log"
+          test -s "$RUNNER_TEMP/copy.log"
+      - name: Formal authority gates
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          timeout 60 z3 -smt2 formal/exclusive-overload-authority-v1.smt2 > "$RUNNER_TEMP/authority.log"
+          timeout 60 z3 -smt2 formal/copy-root-group-authority-v1.smt2 > "$RUNNER_TEMP/root.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/authority.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/root.log"
+          cat "$RUNNER_TEMP/authority.log" "$RUNNER_TEMP/root.log"
+      - name: Verify immutable source
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 6c301e16a368df12ddccc7143abd2fe31d7539a2
+          git diff --exit-code
+          git diff --cached --exit-code
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
