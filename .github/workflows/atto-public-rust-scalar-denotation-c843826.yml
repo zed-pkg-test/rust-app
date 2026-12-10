@@ -10,8 +10,8 @@ jobs:
     timeout-minutes: 25
     env:
       GIT_TERMINAL_PROMPT: '0'
-      SOURCE_SHA: 6a2bf7cd8167fa1fc58a7b619bc6734cf50587b4
-      SOURCE_TREE: 59ff8c39e3368cf6b118a6326552a4f96b372551
+      SOURCE_SHA: 282e908550334373a4976c1cb520db6fe6250ab4
+      SOURCE_TREE: 55a827a7891da5b6f08ccd4854707c3293052954
     steps:
       - name: Fetch and verify immutable public source
         run: |
