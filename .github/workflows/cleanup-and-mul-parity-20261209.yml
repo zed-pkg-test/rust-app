@@ -1,0 +1,161 @@
+name: Public exact-head cleanup and arithmetic parity backlog
+on:
+  push:
+    branches: [ci/cleanup-and-mul-parity-20261209]
+permissions: {}
+jobs:
+  llvm-unwind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch immutable public llvm candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git '1aec0532c5a57f878da2a9db04bf85af9160bdb5'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '1aec0532c5a57f878da2a9db04bf85af9160bdb5'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute actual scoped allocation unwind checks
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          h=src/main/cpp/oreslang/runtime
+          t=verification/scoped-allocation-unwind-v1.cpp
+          test "$(git hash-object "$h/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object "$h/MultiPoolScopedAllocationV1.hpp")" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          test "$(git hash-object "$t")" = 5e415a0d971c742ef49316da907ac45bb5a32e49
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libclang-rt-dev
+          for opt in 0 3; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror -pthread -I"$h" "$t" -o "$RUNNER_TEMP/unwind-$opt"
+            "$RUNNER_TEMP/unwind-$opt" | grep -Fx 'SCOPED_UNWIND_PASS cases=1536 modes=6 final_live=0'
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -I"$h" "$t" -o "$RUNNER_TEMP/unwind-san"
+          ASAN_OPTIONS=detect_leaks=1 "$RUNNER_TEMP/unwind-san" | grep -Fx 'SCOPED_UNWIND_PASS cases=1536 modes=6 final_live=0'
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo LLVM_SCOPED_UNWIND_PASS cases=4608
+  llvm-owned-drop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch immutable public llvm candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git '8b3ac66db65a5750bd7da695810daf84ea5b85d6'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '8b3ac66db65a5750bd7da695810daf84ea5b85d6'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute existing owning scope reference and model
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y clang libclang-rt-dev z3
+          for opt in 0 3; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror -Isrc/main/cpp/oreslang/runtime verification/owned-drop-v1.cpp -o "$RUNNER_TEMP/owned-$opt"
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc/main/cpp/oreslang/runtime verification/owned-drop-v1.cpp -o "$RUNNER_TEMP/owned-san"
+          for mode in 0 3 san; do
+            ASAN_OPTIONS=detect_leaks=1 "$RUNNER_TEMP/owned-$mode" > "$RUNNER_TEMP/owned-$mode.tsv" 2> "$RUNNER_TEMP/owned-$mode.log"
+            grep -Fx 'CBC_OWNED_DROP_PASS cases=32768 admitted=6408 callbacks=3288 explicit=2172 fallback=1116 controls=1' "$RUNNER_TEMP/owned-$mode.log"
+            test "$(wc -l < "$RUNNER_TEMP/owned-$mode.tsv")" -eq 32768
+            printf '%s  %s\n' 1aa88874ad5f13e884e26dda34971c82153f1cc90d00a91dd5db17a7a9b7ad94 "$RUNNER_TEMP/owned-$mode.tsv" | sha256sum -c -
+          done
+          cmp "$RUNNER_TEMP/owned-0.tsv" "$RUNNER_TEMP/owned-3.tsv"
+          cmp "$RUNNER_TEMP/owned-0.tsv" "$RUNNER_TEMP/owned-san.tsv"
+          printf 'unsat\nunsat\nunsat\nunsat\nsat\n' > "$RUNNER_TEMP/expected"
+          z3 formal/CbcOwnedDropV1.smt2 > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo LLVM_OWNED_DROP_PASS cases=98304 unsat=4 sat=1
+  javascript:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch immutable public js candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git 'a41468608166cd7d7e63d15c05f44bc3167628ad'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 'a41468608166cd7d7e63d15c05f44bc3167628ad'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact emitted ESM and independent controls
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object tests/dynamic-mul.mjs)" = 39421751025cccc0174f96298751a669c5e210f0
+          test "$(git hash-object tests/dynamic-mul-controls.mjs)" = 4e5a330cdd7db3a067637ec7797fbbc05a855136
+          node tests/dynamic-mul.mjs --inventory
+          node tests/dynamic-mul-controls.mjs
+          node --jitless tests/dynamic-mul-controls.mjs
+          node tests/dynamic-mul.mjs | tee "$RUNNER_TEMP/default.log"
+          node --jitless tests/dynamic-mul.mjs | tee "$RUNNER_TEMP/jitless.log"
+          grep -Fx 'JS_DYNAMIC_MUL_PASS cases=338 variants=2 values=198 overflows=140' "$RUNNER_TEMP/default.log"
+          grep -Fx 'JS_DYNAMIC_MUL_PASS cases=338 variants=2 values=198 overflows=140' "$RUNNER_TEMP/jitless.log"
+          cmp "$RUNNER_TEMP/default.log" "$RUNNER_TEMP/jitless.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Fetch immutable public java candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git '7eef9c862a49044f5368e4eacf01ca58d33258ff'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '7eef9c862a49044f5368e4eacf01ca58d33258ff'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - name: Build actual Java emitter
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object tools/ci/AttoDynamicMulNative.java)" = e3a8ae8b6dcff0252642ae50a032845e5b9dbd9d
+          test "$(git hash-object tools/ci/dynamic_mul_driver.c)" = a92b603a4290cb7853fb094e1f559f165144f523
+          mvn -B -ntp -Dmaven.test.skip=true package
+          mvn -B -ntp dependency:build-classpath -Dmdep.outputFile=target/dynamic-mul.cp
+          test -s target/dynamic-mul.cp
+          test -s target/classes/dev/oreslang/compiler/LinkedScalarGuestC.class
+          sha256sum target/classes/dev/oreslang/compiler/LinkedScalarGuestC.class
+      - name: Execute direct and named-call generated native guests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          ulimit -c 0
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir "$work/driver"
+          javac --release 21 -Xlint:all -Werror -d "$work/driver" tools/ci/AttoDynamicMulNative.java
+          java -cp "$work/driver" AttoDynamicMulNative --inventory
+          java -cp "$work/driver:target/classes:$(cat target/dynamic-mul.cp)" AttoDynamicMulNative "$work/guests" "$PWD/tools/ci/dynamic_mul_driver.c" | tee "$RUNNER_TEMP/dynamic-mul.log"
+          test "$(grep -c '^DYNAMIC_MUL_NATIVE_PASS ' "$RUNNER_TEMP/dynamic-mul.log")" = 8
+          grep -Fx 'DYNAMIC_MUL_NATIVE_TOTAL cases=1352 variants=2 toolchains=2 optimization_modes=2' "$RUNNER_TEMP/dynamic-mul.log"
+          find "$work/guests" -name guest.c -o -name guest | sort | xargs -r sha256sum
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
