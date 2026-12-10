@@ -1,0 +1,40 @@
+name: Cranelift exact scalar and typed linked dispatch repair
+on:
+  push:
+    branches: ['ci/cranelift-933-typed-route-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 722329acc5b4797a364f9338a2ab557138164afb
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 722329acc5b4797a364f9338a2ab557138164afb
+          test "$(git rev-parse HEAD^{tree})" = 48ef31605ac68ce6b84dd909839600a4497c067d
+          git fsck --full
+          test -z "$(git status --porcelain)"
+      - name: Execute scalar and linked ABI, typed diagnostic, signed corpus and depth regressions
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --test parameterized_integer_entry_native
+          cargo test --locked --test checked_i64_shared_corpus
+          cargo test --locked --test named_integer_helper_native
+          cargo test --locked --test structural_ast_depth
+          cargo test --locked --test linked_native_integer_intrinsics
+          rustfmt --edition 2024 --check tests/parameterized_integer_entry_native.rs
+      - name: Run full regression suite
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --all-targets
+          cargo clippy --locked --all-targets -- -D warnings
+          git diff --exit-code HEAD
+          git log -1 --format='QUALIFIED_HEAD %H TREE %T'
