@@ -1,0 +1,63 @@
+name: Signed i64 product fit seven backend replay
+on:
+  push:
+    branches: [ci/signed-i64-product-fit-seven-repos-20261210]
+    paths: [.github/workflows/signed-i64-product-fit-seven-repos.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - repo: atto-source.llvm
+            head: beea8ec7dd00dac92c2f35b02e36ced677035948
+          - repo: atto-source.cranelift
+            head: b2adeeaa244aa0440092b37700979047a336f26e
+          - repo: atto-platform-conformance
+            head: 4317720014bb10c4ef02288bccc1870f7c5c7189
+          - repo: atto-source.java
+            head: fe0d8ef987575778fc1ffaf604bd9a101691092b
+          - repo: atto-source.wasm
+            head: 8102ac03c175b0a7324750a6db2c7f8eaf6c7003
+          - repo: atto-source.rs
+            head: 688e6a2d179acb302b3f2dc0df4c03653056e796
+          - repo: atto-source.forge
+            head: 6b7e37fa2910f97019b50ee84ebd9df6add99110
+    steps:
+      - name: Verify exact public source tree and proof blob
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --full --strict
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/checked-i64-product-fit.smt2)" = f89c3c1dfbaec5c024649e40e81c1c9e0d654e29
+          test "$(git hash-object .github/workflows/checked-i64-product-fit.yml)" = 13767b25f021fd0ad96d1d4c94eb715243f259e2
+      - name: Execute signed range lemma and preserve exact source
+        env:
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 formal/checked-i64-product-fit.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
