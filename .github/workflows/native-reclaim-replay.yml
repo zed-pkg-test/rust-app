@@ -1,0 +1,49 @@
+name: Public Atto native reclamation scoped replay
+on:
+  push:
+    branches: ['ci/atto-native-reclaim-cycle7-20261210']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [history,scope,three,repeated,lifecycle]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify public source blobs and run native tests
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object include/MultiPoolReservationLedgerV1.hpp)" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object include/MultiPoolScopedAllocationV1.hpp)" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          test "$(git hash-object lifecycle/MultiPoolReservationLedgerV1.hpp)" = 8e7f1e5ee4861956be209873ec30148e33d7581a
+          test "$(git hash-object lifecycle/test.cpp)" = 80604f79d464bf48402a66cb7d3794ccc7269e68
+          test "$(git hash-object tests/three_pool_history.cpp)" = 2c453dde768b8b9dde3ce811dae9f173985e68f5
+          test "$(git hash-object tests/run_three_pool_history.py)" = eef23be4f7061ddfe0837747e72fadf0f2ffc4f8
+          test "$(git hash-object tests/concurrent_scope.cpp)" = 867c2a2f65406dc86d912f304fce888a18b4aea5
+          test "$(git hash-object tests/run_concurrent_scope.py)" = 06793c8c2ae7fc84111f04fdcd4492d415748ac1
+          test "$(git hash-object tests/three_owner_native.cpp)" = 202f55bee7998c4a5f72f22a61f7933c4d6ca7a7
+          test "$(git hash-object tests/run_three_owner_native.py)" = 9e60859c18e5992d0f95150ff62a6a1d4d848aaa
+          test "$(git hash-object tests/repeated_native.cpp)" = 4ea5f3df427bdfd4ae4a592229df3ce36b1914c1
+          test "$(git hash-object tests/run_repeated_native.py)" = 7d4c5b923eb5bfd7872ebca1d892a218a00461de
+          case "$LANE" in
+            history) python3 tests/run_three_pool_history.py include tests/three_pool_history.cpp ;;
+            scope) python3 tests/run_concurrent_scope.py include tests/concurrent_scope.cpp ;;
+            three) python3 tests/run_three_owner_native.py include tests/three_owner_native.cpp ;;
+            repeated) python3 tests/run_repeated_native.py include tests/repeated_native.cpp ;;
+            lifecycle)
+              for opt in 0 2; do
+                g++ -std=c++20 -Wall -Wextra -Werror -pthread -O"$opt" lifecycle/test.cpp -o "$RUNNER_TEMP/life"
+                timeout 60 "$RUNNER_TEMP/life"
+              done
+              g++ -std=c++20 -Wall -Wextra -Werror -pthread -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie lifecycle/test.cpp -o "$RUNNER_TEMP/life"
+              timeout 60 "$RUNNER_TEMP/life"
+              ;;
+          esac
