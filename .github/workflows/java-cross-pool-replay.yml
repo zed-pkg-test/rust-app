@@ -1,0 +1,103 @@
+name: Public Atto Java actual ledger replay
+on:
+  push:
+    branches: ['ci/atto-cross-pool-java-cycle8-20261210']
+permissions:
+  contents: read
+jobs:
+  cross-pool-u64-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs and replay
+        run: |
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          h=src/main/java/dev/atto/runtime/memory/MultiPoolReservationLedgerV1.java
+          test "$(git hash-object --no-filters "$h")" = 316cf61e29f7dc42355d9d99633d376d560cac5c
+          test "$(git hash-object --no-filters verification/CrossPoolU64Parity.java)" = 5802f3e98d59f234d4859ffeb4207084f3433eb2
+          test "$(git hash-object --no-filters verification/run_cross_pool_u64.py)" = 9af1fd63b8f6c0841430997cfaa00a0e307275f4
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          javac -version
+          python3 verification/run_cross_pool_u64.py "$h" verification/CrossPoolU64Parity.java | tee "$RUNNER_TEMP/parity.log"
+          grep -Fx 'JAVA_CROSS_POOL_MATRIX_PASS modes=2 cases=128000 mutants=6' "$RUNNER_TEMP/parity.log"
+          git diff --exit-code HEAD --
+
+  cross-pool-concurrent-oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs and replay
+        run: |
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          h=src/main/java/dev/atto/runtime/memory/MultiPoolReservationLedgerV1.java
+          test "$(git hash-object --no-filters "$h")" = 316cf61e29f7dc42355d9d99633d376d560cac5c
+          test "$(git hash-object --no-filters verification/CrossPoolConcurrentOracle.java)" = 5b4d545bb8bdf2abeeccf23934b58a21eee927e5
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          javac -version
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" "$h" verification/CrossPoolConcurrentOracle.java
+          java -cp "$RUNNER_TEMP" CrossPoolConcurrentOracle | tee "$RUNNER_TEMP/default.log"
+          java -Xint -cp "$RUNNER_TEMP" CrossPoolConcurrentOracle | tee "$RUNNER_TEMP/interpreted.log"
+          python3 - "$RUNNER_TEMP/default.log" "$RUNNER_TEMP/interpreted.log" <<'PY'
+          import re, sys
+          from pathlib import Path
+          for p in sys.argv[1:]:
+              m=re.fullmatch(r'JAVA_VECTOR_HISTORY_PASS histories=256 events=6144 overlaps=(\d+) admits=(\d+) refunds=(\d+) denials=(\d+) reads=1536 distinct_tokens=(\d+) oracle_controls=512\n',Path(p).read_text())
+              assert m,p
+              o,a,f,d,t=map(int,m.groups())
+              assert a==f and a>0 and a+f+d+1536==6144 and t==a+256
+          print('JAVA_VECTOR_HISTORY_MATRIX_PASS modes=2 histories=512 controls=1024')
+          PY
+          git diff --exit-code HEAD --
+
+  issuer-u64-induction:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs and replay
+        run: |
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters src/main/java/dev/atto/runtime/memory/MultiPoolReservationLedgerV1.java)" = 316cf61e29f7dc42355d9d99633d376d560cac5c
+          test "$(git hash-object --no-filters formal/issuer-u64-induction.smt2)" = 9fc9faaf4c404d730bcafa5faf41d3a7280dc086
+          test "$(git hash-object --no-filters formal/replay_issuer_u64.py)" = 61c08f592bb17ef95d609d1f7f555c00735152f4
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 formal/replay_issuer_u64.py formal/issuer-u64-induction.smt2 | tee "$RUNNER_TEMP/issuer.log"
+          grep -Fx 'JAVA_ISSUER_U64_PASS unsat=7 sat=3 mutants=4' "$RUNNER_TEMP/issuer.log"
+          git diff --exit-code HEAD --
+
+  receipt-horizon:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs and replay
+        run: |
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters formal/receipt-horizon.smt2)" = 167954d92b39d26344cc71ea1f1530fb0b8258ca
+          test "$(git hash-object --no-filters formal/receipt-horizon.md)" = 799d05d58bd0959a22d35dbd6f12014c1f71078d
+          test "$(git hash-object --no-filters formal/receipt_horizon_exhaustive.mjs)" = "19f6e3a81411956a6c8c841ab9989047faa4fbed"
+          node formal/receipt_horizon_exhaustive.mjs | tee "$RUNNER_TEMP/exhaustive.log"
+          grep -Fx 'RECEIPT_HORIZON_ENUM_PASS states=5320 pre_exhaustion=3500 mismatches=0 headroom_admits=749 rejected=4200 exhausted_local_admits=356 fresh_witnesses=7' "$RUNNER_TEMP/exhaustive.log"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 formal/receipt-horizon.smt2 | tee "$RUNNER_TEMP/horizon.log"
+          { for i in {1..7}; do echo unsat; done; for i in {1..4}; do echo sat; done; } | diff - "$RUNNER_TEMP/horizon.log"
+          echo 'RECEIPT_HORIZON_PASS unsat=7 sat=4'
+          git diff --exit-code HEAD --
