@@ -1,0 +1,1 @@
+Run candidate atto-lang/atto-source.forge PR #1072 exact commit a633047afb6192a820e0bebc6d95951a308b3fd1 and root tree dc2a1342bec6d9b53c4b48e43b22e72517cb7bed. All source is public and fetched anonymously. Verify six original donor blob pins and three proof suites plus GCC/Clang host oracle.
