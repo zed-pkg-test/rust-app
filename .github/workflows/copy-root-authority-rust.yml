@@ -1,0 +1,45 @@
+name: Copy root and omission public reference
+on:
+  push:
+    branches: [ci/copy-root-authority-rust-20261210]
+    paths: [.github/workflows/copy-root-authority-rust.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Verify exact public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 2c6480485a528efa800b7f2cd887324b6c9f67de
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 2c6480485a528efa800b7f2cd887324b6c9f67de
+          git fsck --full --strict
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/copy-distinct-root-writes.smt2)" = 18e9caaa4c046aa5c719f3148ea56e24ccb8a58e
+          test "$(git hash-object formal/copy-omission-authority-v1.smt2)" = 85784e9defa907d913fb793a4a24da031b10fd01
+      - name: Execute exact mathematical proofs
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          timeout 60 z3 formal/copy-distinct-root-writes.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          timeout 60 z3 formal/copy-omission-authority-v1.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          test "$(git rev-parse HEAD)" = 2c6480485a528efa800b7f2cd887324b6c9f67de
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
