@@ -1,0 +1,51 @@
+name: Public shared alias and Q15 formal verification
+on:
+  push:
+    branches: [ci/public-common-alias-b9ee415]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      SOURCE_SHA: b9ee415bac4c0328a20e16b49cf5e906cf80bef9
+      SOURCE_TREE: da0b0abfa8c0379812d2db4ef7237657eb897436
+    steps:
+      - name: Verify public immutable source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-common-source.git "$SOURCE_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+      - name: Execute all shared alias models and solver queries
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          for name in alias_model alias_five_renaming alias_monotonic alias_permutation; do
+            python3 "verification/scalar-alias-graph/$name.py"
+          done
+          for name in alias_update typed_scalar_lowering; do
+            z3 "verification/scalar-alias-graph/$name.smt2" > "$RUNNER_TEMP/$name.out"
+            diff -u "verification/scalar-alias-graph/${name}_expected.txt" "$RUNNER_TEMP/$name.out"
+          done
+          z3 verification/q15-finish/monotonic_quantization.smt2 > "$RUNNER_TEMP/q15.out"
+          diff -u verification/q15-finish/expected.txt "$RUNNER_TEMP/q15.out"
+      - name: Execute optimized and UBSan cache reference
+        working-directory: source
+        run: |
+          set -euo pipefail
+          src=verification/scalar-alias-graph/alias_cache_diagnostics.cpp
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror "$src" -o "$RUNNER_TEMP/alias-opt"
+          g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all "$src" -o "$RUNNER_TEMP/alias-ubsan"
+          "$RUNNER_TEMP/alias-opt" | tee "$RUNNER_TEMP/alias-opt.out"
+          "$RUNNER_TEMP/alias-ubsan" | tee "$RUNNER_TEMP/alias-ubsan.out"
+          diff -u "$RUNNER_TEMP/alias-opt.out" "$RUNNER_TEMP/alias-ubsan.out"
+          grep -F 'checks=6553600' "$RUNNER_TEMP/alias-opt.out"
+          test -z "$(git status --porcelain)"
