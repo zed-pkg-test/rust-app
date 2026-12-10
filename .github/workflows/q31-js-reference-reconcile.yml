@@ -1,0 +1,40 @@
+name: Q31 JavaScript reference reconciliation
+on:
+  push:
+    branches: [qualification/q31-js-reference-reconcile-20261210]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check exact public candidate
+        run: |
+          set -euo pipefail
+          git init src
+          cd src
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.js.git f086d476b24eef9cc6191aaa35d603370230988c
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f086d476b24eef9cc6191aaa35d603370230988c
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/q31-chunk-merge-reference.c)" = 5b2707979d6d5259075ccbdfc605ad1bf27ba4cd
+          test "$(git hash-object tests/q31-chunk-merge-invalid.c)" = 354f661def6c5e3f35bf0c28c7ee5bf5e16238c6
+          test "$(git hash-object formal/q31-chunk-merge.smt2)" = dc0abf52ab3266145a48395c82a4082473a4a919
+          test "$(git hash-object formal/q31-chunk-admission.smt2)" = d73f550b62d78dc236f77ce2b51c811357e60f19
+      - name: Replay both checked workflows without modifying the source
+        run: |
+          set -euo pipefail
+          cd src
+          export EXPECTED_HEAD=f086d476b24eef9cc6191aaa35d603370230988c
+          python3 - <<'PY'
+          import yaml, subprocess
+          for path in ['.github/workflows/q31-chunk-merge-reference.yml','.github/workflows/q31-chunk-admission.yml']:
+              with open(path) as f:
+                  steps=yaml.safe_load(f)['jobs']['reference']['steps']
+              for step in steps:
+                  if 'run' in step:
+                      subprocess.run(['bash','-euo','pipefail','-c',step['run']],check=True)
+              print('EXACT_WORKFLOW_PASS',path,flush=True)
+          PY
+          echo Q31_JS_RECONCILIATION_PASS
