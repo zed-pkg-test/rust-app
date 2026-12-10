@@ -1,0 +1,1 @@
+Exact source tree path from private atto-source.wasmtime mirrored as its original Git blob; the runner checks original blob SHA plus source commit/tree manifest locally.

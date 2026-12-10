@@ -1,0 +1,7 @@
+repository=atto-lang/atto-source.wasmtime
+visibility=private
+commit=a461e6818ad65f67c5e73bb2836b5fa524c5f0cb
+tree=84338b654d37d3927250bb4e439f97dbd6210206
+path=contracts/queue-delivery-v1/lease-guards.atto
+blob=3618b3090f30a25c727d47538b811ed82bd87175
+provenance=GitHub connector read of the source repository at the exact commit above; no cross-organization token or secret exported
