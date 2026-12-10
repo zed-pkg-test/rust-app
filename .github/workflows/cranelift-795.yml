@@ -1,0 +1,668 @@
+name: Cranelift 795 latest combined integration
+on:
+  push:
+    branches: [ci/cranelift-795-cba8046-20261210]
+permissions:
+  contents: read
+jobs:
+  cleanup_ordinal_actual_refinement_debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      EXPECTED_HEAD: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      MODE: debug
+      OPT: debug
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          test "$(git hash-object .github/workflows/cleanup-ordinal-actual-refinement.yml)" = c390c6fa72445d814fe513413f8d9f7c2dde936c
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original workflow block 1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/cleanup_capture_map.rs)" = "$(git rev-parse HEAD:src/cleanup_capture_map.rs)"
+          rustc --version
+          flags=()
+          if test "$MODE" = optimized; then flags+=(-O); else test "$MODE" = debug; fi
+          rustc --edition=2021 --test -D warnings -C overflow-checks=yes "${flags[@]}" src/cleanup_capture_map.rs -o "$RUNNER_TEMP/actual-refinement"
+          timeout 180s "$RUNNER_TEMP/actual-refinement" --nocapture | tee "$RUNNER_TEMP/actual-refinement.log"
+          test "$(grep -Fxc 'CRANELIFT_CAPTURE_MAP_PARITY cases=1253543' "$RUNNER_TEMP/actual-refinement.log")" = 1
+          grep -E '^test result: ok\. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out' "$RUNNER_TEMP/actual-refinement.log"
+          grep -Fx 'test tests::full_width_and_reverse_drop_do_not_wrap ... ok' "$RUNNER_TEMP/actual-refinement.log"
+          test "$(grep -Fxc 'CLEANUP_TRANSITIONS_PASS states=2145 init=2080 drop=2080' "$RUNNER_TEMP/actual-refinement.log")" = 1
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo "ACTUAL_RUST_REFINEMENT_PASS MODE=$MODE"
+          
+      - name: Verify final tracked source tree
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git diff --exit-code HEAD --
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  cleanup_ordinal_actual_refinement_optimized:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      EXPECTED_HEAD: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      MODE: optimized
+      OPT: optimized
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          test "$(git hash-object .github/workflows/cleanup-ordinal-actual-refinement.yml)" = c390c6fa72445d814fe513413f8d9f7c2dde936c
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original workflow block 1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/cleanup_capture_map.rs)" = "$(git rev-parse HEAD:src/cleanup_capture_map.rs)"
+          rustc --version
+          flags=()
+          if test "$MODE" = optimized; then flags+=(-O); else test "$MODE" = debug; fi
+          rustc --edition=2021 --test -D warnings -C overflow-checks=yes "${flags[@]}" src/cleanup_capture_map.rs -o "$RUNNER_TEMP/actual-refinement"
+          timeout 180s "$RUNNER_TEMP/actual-refinement" --nocapture | tee "$RUNNER_TEMP/actual-refinement.log"
+          test "$(grep -Fxc 'CRANELIFT_CAPTURE_MAP_PARITY cases=1253543' "$RUNNER_TEMP/actual-refinement.log")" = 1
+          grep -E '^test result: ok\. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out' "$RUNNER_TEMP/actual-refinement.log"
+          grep -Fx 'test tests::full_width_and_reverse_drop_do_not_wrap ... ok' "$RUNNER_TEMP/actual-refinement.log"
+          test "$(grep -Fxc 'CLEANUP_TRANSITIONS_PASS states=2145 init=2080 drop=2080' "$RUNNER_TEMP/actual-refinement.log")" = 1
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo "ACTUAL_RUST_REFINEMENT_PASS MODE=$MODE"
+          
+      - name: Verify final tracked source tree
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git diff --exit-code HEAD --
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  cleanup_ordinal_mask_refinement_debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      EXPECTED_HEAD: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      MODE: debug
+      OPT: debug
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          test "$(git hash-object .github/workflows/cleanup-ordinal-mask-refinement.yml)" = 3286a08be8dbb472768b5355937b18ba60ba6435
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original workflow block 1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/cleanup_capture_map.rs)" = "$(git rev-parse HEAD:src/cleanup_capture_map.rs)"
+          rustc --version
+          flags=()
+          if [ "$OPT" = optimized ]; then flags=(-O); fi
+          rustc --edition=2024 -D warnings --test -C overflow-checks=yes "${flags[@]}" src/cleanup_capture_map.rs -o "$RUNNER_TEMP/host-tests"
+          timeout 180s "$RUNNER_TEMP/host-tests" --nocapture | tee "$RUNNER_TEMP/host.log"
+          grep -E '^test result: ok\. 3 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/host.log"
+          grep -F 'test tests::full_width_and_reverse_drop_do_not_wrap ... ok' "$RUNNER_TEMP/host.log"
+          grep -Fx 'CRANELIFT_CAPTURE_MAP_PARITY cases=1253543' "$RUNNER_TEMP/host.log"
+          test "$(git hash-object formal/cleanup-mask-equivalence-v1.smt2)" = fd9f7aa05dbf631cd6930c434f9670b5552e3126
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/cleanup-mask-equivalence-v1.smt2 > "$RUNNER_TEMP/proof.log"
+          printf '%s\n' unsat unsat sat sat | diff - "$RUNNER_TEMP/proof.log"
+          test "$(grep -Fxc 'CLEANUP_TRANSITIONS_PASS states=2145 init=2080 drop=2080' "$RUNNER_TEMP/host.log")" = 1
+          test "$(git hash-object formal/cleanup-ordinal-transition-v1.smt2)" = 5691a79f5d729b0e67c54e41d128dfb316c123a0
+          timeout 60s z3 -smt2 formal/cleanup-ordinal-transition-v1.smt2 > "$RUNNER_TEMP/transitions.log" 2> "$RUNNER_TEMP/transitions.err"
+          test ! -s "$RUNNER_TEMP/transitions.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/transitions.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          echo ACTUAL_HOST_REFINEMENT_PASS
+          
+      - name: Verify final tracked source tree
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git diff --exit-code HEAD --
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  cleanup_ordinal_mask_refinement_optimized:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      EXPECTED_HEAD: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      MODE: optimized
+      OPT: optimized
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          test "$(git hash-object .github/workflows/cleanup-ordinal-mask-refinement.yml)" = 3286a08be8dbb472768b5355937b18ba60ba6435
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original workflow block 1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/cleanup_capture_map.rs)" = "$(git rev-parse HEAD:src/cleanup_capture_map.rs)"
+          rustc --version
+          flags=()
+          if [ "$OPT" = optimized ]; then flags=(-O); fi
+          rustc --edition=2024 -D warnings --test -C overflow-checks=yes "${flags[@]}" src/cleanup_capture_map.rs -o "$RUNNER_TEMP/host-tests"
+          timeout 180s "$RUNNER_TEMP/host-tests" --nocapture | tee "$RUNNER_TEMP/host.log"
+          grep -E '^test result: ok\. 3 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/host.log"
+          grep -F 'test tests::full_width_and_reverse_drop_do_not_wrap ... ok' "$RUNNER_TEMP/host.log"
+          grep -Fx 'CRANELIFT_CAPTURE_MAP_PARITY cases=1253543' "$RUNNER_TEMP/host.log"
+          test "$(git hash-object formal/cleanup-mask-equivalence-v1.smt2)" = fd9f7aa05dbf631cd6930c434f9670b5552e3126
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/cleanup-mask-equivalence-v1.smt2 > "$RUNNER_TEMP/proof.log"
+          printf '%s\n' unsat unsat sat sat | diff - "$RUNNER_TEMP/proof.log"
+          test "$(grep -Fxc 'CLEANUP_TRANSITIONS_PASS states=2145 init=2080 drop=2080' "$RUNNER_TEMP/host.log")" = 1
+          test "$(git hash-object formal/cleanup-ordinal-transition-v1.smt2)" = 5691a79f5d729b0e67c54e41d128dfb316c123a0
+          timeout 60s z3 -smt2 formal/cleanup-ordinal-transition-v1.smt2 > "$RUNNER_TEMP/transitions.log" 2> "$RUNNER_TEMP/transitions.err"
+          test ! -s "$RUNNER_TEMP/transitions.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/transitions.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          echo ACTUAL_HOST_REFINEMENT_PASS
+          
+      - name: Verify final tracked source tree
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git diff --exit-code HEAD --
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  host_array_growth_admission_single:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      EXPECTED_HEAD: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      MODE: single
+      OPT: single
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          test "$(git hash-object .github/workflows/host-array-growth-admission.yml)" = 2d79c6b28b4baa0e3994095d21660872c2a9e794
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original workflow block 1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/HostArrayGrowthAdmission.smt2)" = a9086fb85ffeb77cb9ff6ae134b6a3de6e423459
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s=Path('formal/HostArrayGrowthAdmission.smt2').read_text()
+          def solve(src):
+              r=subprocess.run(['z3','-in','-smt2'],input=src,text=True,capture_output=True,timeout=60,check=True)
+              out=r.stdout.splitlines()
+              if r.stderr or len(out)!=13 or any(x not in ('sat','unsat') for x in out):
+                  raise SystemExit('invalid solver transcript: '+repr(out))
+              return out
+          assert solve(s)==['unsat']*8+['sat']*5
+          mutants=[
+              ('omit-budget','(and (< cap 16) (<= end 31) (<= (* 8 end) budget))','(and (< cap 16) (<= end 31))',1),
+              ('omit-cap','(and (< cap 16) (<= end 31) (<= (* 8 end) budget))','true',6),
+              ('wrong-base','(ite grow used base)','base',8),
+              ('wrong-used','(ite grow end used)','used',2),
+              ('missing-length','(ite admit (+ len 1) len)','len',7)]
+          for name,old,new,q in mutants:
+              assert s.count(old)==1 and solve(s.replace(old,new))[q-1]=='sat',name
+              print('HOST_ARRAY_GROWTH_MUTANT',name,q)
+          print('HOST_ARRAY_GROWTH_PASS unsat=8 sat=5 mutants=5')
+          PY
+          git diff --exit-code HEAD --
+          
+      - name: Verify final tracked source tree
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git diff --exit-code HEAD --
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  host_array_shared_oracle_single:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      EXPECTED_HEAD: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      MODE: single
+      OPT: single
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          test "$(git hash-object .github/workflows/host-array-shared-oracle.yml)" = 8b419127e0a467ae309209209069b97d74b542ce
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original workflow block 1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/growing-array-corpus-v1.mjs)" = f37457b6e6f25c73e6927a9cd8ae471aa7f8d329
+          cargo build --locked --bin orescranelift
+          node tests/growing-array-host-oracle-v1.mjs "$PWD/target/debug/orescranelift" | tee "$RUNNER_TEMP/oracle.log"
+          grep -Fx 'HOST_ARRAY_SHARED_ORACLE_PASS fixtures=16 cases=1056 calls=2112 rejects=5 default_reject=1' "$RUNNER_TEMP/oracle.log"
+          git diff --exit-code HEAD --
+          
+      - name: Verify final tracked source tree
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git diff --exit-code HEAD --
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  host_array_word_address_single:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      EXPECTED_HEAD: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      MODE: single
+      OPT: single
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          test "$(git hash-object .github/workflows/host-array-word-address.yml)" = 0e4db2d42400371a8a6e07bb290e858d2ea8fe97
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original workflow block 1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/HostArrayWordAddress.smt2)" = af9fb4915681d03df4ce51e032252bdc2499208a
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          s=Path('formal/HostArrayWordAddress.smt2').read_text()
+          def solve(s):
+              p=subprocess.run(['z3','-in','-smt2'],input=s,text=True,capture_output=True,timeout=60,check=True)
+              r=p.stdout.splitlines()
+              assert not p.stderr and len(r)==12 and all(x in ('sat','unsat') for x in r),(r,p.stderr)
+              return r
+          assert solve(s)==['unsat']*8+['sat']*4
+          mutants=[
+              ('pointer-wrap','(bvule ptr #xffffffffffffff08)','true',8),
+              ('negative-index','(and (not (bvslt idx zero)) (bvslt idx len))','(bvslt idx len)',2),
+              ('copy-alias','(bvadd used j))','(bvadd base j))',5),
+              ('append-overflow','(or (bvult len cap) (and (= len cap) (bvult cap (_ bv16 64))))','(bvule len cap)',7),
+              ('bad-stride','(bvmul cell (_ bv8 64))','(bvmul cell (_ bv16 64))',1)]
+          for name,old,new,q in mutants:
+              assert s.count(old)==1,name
+              assert solve(s.replace(old,new))[q-1]=='sat',name
+              print('HOST_ARRAY_ADDRESS_MUTANT',name,q)
+          print('HOST_ARRAY_ADDRESS_PASS unsat=8 sat=4 mutants=5')
+          PY
+          git diff --exit-code HEAD --
+          
+      - name: Verify final tracked source tree
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git diff --exit-code HEAD --
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  native_host_backed_array_boundaries_single:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      EXPECTED_HEAD: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      MODE: single
+      OPT: single
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          test "$(git hash-object .github/workflows/native-host-backed-array-boundaries.yml)" = db63b791182437ac55d0f10da1766b1c1f6c9b51
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original workflow block 1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo build --locked --bin orescranelift
+          compiler="$PWD/target/debug/orescranelift"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          for count in (16,17):
+              ops = ['v.add(100);','v.set(0,-9223372036854775808);']
+              ops.extend(f'v.add({100+i});' for i in range(1,count))
+              ops.extend(['v.set(15,9223372036854775807);','stdio.println(v.get(chosen));','stdio.println(v.get(0));','stdio.println(v.get(15));','stdio.println(v.size);'])
+              source = 'fnc index():int{return 0;} pub fnc main():void{let mut Array<int> v = new Array<int>(); val int chosen=index(); '+ ' '.join(ops)+' return;}'
+              (root / f'full-{count}.atto').write_text(source)
+          PY
+          for count in 16 17; do
+            "$compiler" emit-growing-array-host-backed-v1 "$RUNNER_TEMP/full-$count.atto" > "$RUNNER_TEMP/full-$count.o"
+            nm -g "$RUNNER_TEMP/full-$count.o" | grep -E ' T atto_growing_array_host_run$'
+            test "$(nm -u "$RUNNER_TEMP/full-$count.o" | sed 's/^[[:space:]]*//')" = 'U atto_sequence_print_i64'
+            if test "$count" = 16; then
+              expected='HOST_ARRAY_FULL_PASS count=16 runs=3856 success=8 index_denials=8 budget_denials=3840 invalid=12'
+            else
+              expected='HOST_ARRAY_FULL_PASS count=17 runs=3856 success=0 index_denials=0 budget_denials=3856 invalid=12'
+            fi
+            for opt in 0 2; do
+              g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror verification/growing-array-host-backed-boundaries.cpp "$RUNNER_TEMP/full-$count.o" -o "$RUNNER_TEMP/full-$count-$opt"
+              "$RUNNER_TEMP/full-$count-$opt" "$count" | tee "$RUNNER_TEMP/full-$count-$opt.log"
+              grep -Fx "$expected" "$RUNNER_TEMP/full-$count-$opt.log"
+            done
+            clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all verification/growing-array-host-backed-boundaries.cpp "$RUNNER_TEMP/full-$count.o" -o "$RUNNER_TEMP/full-$count-san"
+            "$RUNNER_TEMP/full-$count-san" "$count" | tee "$RUNNER_TEMP/full-$count-san.log"
+            grep -Fx "$expected" "$RUNNER_TEMP/full-$count-san.log"
+            if "$compiler" emit-object "$RUNNER_TEMP/full-$count.atto" > "$RUNNER_TEMP/denied-$count.o"; then exit 1; fi
+            test ! -s "$RUNNER_TEMP/denied-$count.o"
+          done
+          git diff --exit-code HEAD --
+          
+      - name: Verify final tracked source tree
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git diff --exit-code HEAD --
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  receipt_generation_isolation_single:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      EXPECTED_HEAD: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      MODE: single
+      OPT: single
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          test "$(git hash-object .github/workflows/receipt-generation-isolation.yml)" = c95ba47513395221cf63f2a5fe64984e0e3d2cc7
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original workflow block 1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object formal/ReceiptGenerationIsolation.smt2)" = a54a0349fc8625126a267096da7dc4c70de03be7
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+      - name: Execute original workflow block 2
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s = Path('formal/ReceiptGenerationIsolation.smt2').read_text()
+          def solve(src):
+              p = subprocess.run(['z3','-in','-smt2'],input=src,text=True,capture_output=True,timeout=60,check=True)
+              r = p.stdout.splitlines()
+              assert not p.stderr and len(r)==13 and all(x in ('sat','unsat') for x in r)
+              return r
+          assert solve(s)==['unsat']*10+['sat']*3
+          for old,new,i in [('(= receiptGen generation)','true',0),
+                            ('(= receiptOwner owner)','true',1),
+                            ('(= receiptSlot slot)','true',2),
+                            ('(< generation maxGen) (<= request','(<= generation maxGen) (<= request',6),
+                            ('(<= request (- cap peer))','true',8)]:
+              assert s.count(old)==1
+              assert solve(s.replace(old,new))[i]=='sat', i
+          print('RECEIPT_GENERATION_PASS unsat=10 sat=3 mutants=5')
+          PY
+          
+      - name: Verify final tracked source tree
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git diff --exit-code HEAD --
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  scoped_allocation_partial_failure_single:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      EXPECTED_HEAD: cba8046ee69f41887c40e5697ec00ad5d1c61796
+      MODE: single
+      OPT: single
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          test "$(git hash-object .github/workflows/scoped-allocation-partial-failure.yml)" = 005d1de67a47200bc597bc7ccafdaa090afc379a
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original workflow block 1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/ScopedAllocationPartialFailure.smt2)" = 68df15a66c6d908ec8bf4f830a4184dc0eb6ffb9
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s=Path('formal/ScopedAllocationPartialFailure.smt2').read_text()
+          def solve(src):
+              p=subprocess.run(['z3','-in','-smt2'],input=src,text=True,capture_output=True,timeout=60,check=True)
+              r=p.stdout.splitlines()
+              assert not p.stderr and len(r)==12 and all(x in ('sat','unsat') for x in r),(r,p.stderr)
+              return r
+          assert solve(s)==['unsat']*8+['sat']*4
+          mutants=[('omit-second-cap','(<= b (- cb pb))','true',1),('early-refund','(and (= op 7) (= p 6))','(and (= op 7) (or (= p 6) (= p 2)))',2),('lose-first-backing','(ite second-fail 4','(ite second-fail 6',3),('lose-second-backing','(ite (= p 3) 5 6)','6',4),('early-first-failure-refund','(ite first-fail 6','(ite first-fail 0',8)]
+          for name,old,new,q in mutants:
+              assert s.count(old)==1 and solve(s.replace(old,new))[q-1]=='sat',name
+              print('PARTIAL_ALLOCATION_MUTANT',name,q)
+          print('PARTIAL_ALLOCATION_PASS unsat=8 sat=4 mutants=5')
+          PY
+          git init -q "$RUNNER_TEMP/provider"
+          GIT_TERMINAL_PROMPT=0 git -C "$RUNNER_TEMP/provider" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git d6294214ce76051de70b9c5381b389df0b72a152
+          git -C "$RUNNER_TEMP/provider" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/provider" rev-parse HEAD)" = d6294214ce76051de70b9c5381b389df0b72a152
+          test "$(git -C "$RUNNER_TEMP/provider" rev-parse HEAD^{tree})" = 82014c84456d3ddd69e0ff210b7767614e4b0abf
+          h="$RUNNER_TEMP/provider/src/main/cpp/oreslang/runtime"
+          test "$(git hash-object "$h/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object "$h/MultiPoolScopedAllocationV1.hpp")" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          for opt in 0 2; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror -pthread -I"$h" verification/scoped-allocation-partial-failure.cpp -o "$RUNNER_TEMP/partial-$opt"
+            "$RUNNER_TEMP/partial-$opt" | tee "$RUNNER_TEMP/partial-$opt.log"
+            grep -Fx 'PARTIAL_ALLOCATION_ACTUAL_PASS cases=192 attempts=320 releases=192 denied=128' "$RUNNER_TEMP/partial-$opt.log"
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I"$h" verification/scoped-allocation-partial-failure.cpp -o "$RUNNER_TEMP/partial-san"
+          "$RUNNER_TEMP/partial-san" | tee "$RUNNER_TEMP/partial-san.log"
+          grep -Fx 'PARTIAL_ALLOCATION_ACTUAL_PASS cases=192 attempts=320 releases=192 denied=128' "$RUNNER_TEMP/partial-san.log"
+          python3 - "$h" <<'PY'
+          from pathlib import Path
+          import resource, shutil, signal, subprocess, sys, tempfile
+          resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+          headers = Path(sys.argv[1])
+          scope = (headers / "MultiPoolScopedAllocationV1.hpp").read_text()
+          ledger = (headers / "MultiPoolReservationLedgerV1.hpp").read_text()
+          mutations = [
+              ("early_refund", "scope",
+               "        for (auto& p : ptrs_) if (p) backing_.release(std::exchange(p, nullptr));\n        // The ledger is debited until every allocation has been relinquished.\n        if (!ledger_.acknowledge_reclaim(*receipt_)) std::terminate();",
+               "        if (!ledger_.acknowledge_reclaim(*receipt_)) std::terminate();\n        for (auto& p : ptrs_) if (p) backing_.release(std::exchange(p, nullptr));"),
+              ("skip_first_release", "scope",
+               "for (auto& p : ptrs_) if (p) backing_.release(std::exchange(p, nullptr));",
+               "for (std::size_t i = 1; i < Pools; ++i) if (ptrs_[i]) backing_.release(std::exchange(ptrs_[i], nullptr));"),
+              ("omit_second_capacity", "ledger",
+               "if (*request[i] > cap_[i] - used_[i]) return std::nullopt;",
+               "if (i == 0 && *request[i] > cap_[i] - used_[i]) return std::nullopt;"),
+          ]
+          for name, target, old, new in mutations:
+              with tempfile.TemporaryDirectory() as d:
+                  work = Path(d)
+                  source = scope if target == "scope" else ledger
+                  if source.count(old) != 1:
+                      raise SystemExit(f"{name}: missing or ambiguous mutation anchor")
+                  (work / "MultiPoolScopedAllocationV1.hpp").write_text(source.replace(old, new) if target == "scope" else scope)
+                  (work / "MultiPoolReservationLedgerV1.hpp").write_text(source.replace(old, new) if target == "ledger" else ledger)
+                  shutil.copy("verification/scoped-allocation-partial-failure.cpp", work)
+                  subprocess.run(["g++", "-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-pthread", "-I.", "scoped-allocation-partial-failure.cpp", "-o", "test"], cwd=work, check=True, timeout=30)
+                  result = subprocess.run([str(work / "test")], cwd=work, timeout=10, capture_output=True, text=True)
+                  if result.returncode != -signal.SIGABRT:
+                      raise SystemExit(f"{name}: expected assertion abort, got {result.returncode}: {result.stdout!r} {result.stderr!r}")
+                  print("NATIVE_MUTANT_DETECTED", name, result.returncode)
+          print("PARTIAL_ALLOCATION_NATIVE_MUTANTS_PASS mutants=3")
+          PY
+          test "$(git hash-object verification/scoped-allocation-reuse-v1.cpp)" = 0c45a0d27d2e3f76b0887c14b3ef13c36cb4593d
+          for opt in 0 2; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror -pthread -I"$h" verification/scoped-allocation-reuse-v1.cpp -o "$RUNNER_TEMP/reuse-$opt"
+            "$RUNNER_TEMP/reuse-$opt" | tee "$RUNNER_TEMP/reuse-$opt.log"
+            grep -Fx 'SCOPED_ALLOCATION_REUSE_PASS retries=256 exhausted=64 stale=320' "$RUNNER_TEMP/reuse-$opt.log"
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I"$h" verification/scoped-allocation-reuse-v1.cpp -o "$RUNNER_TEMP/reuse-san"
+          "$RUNNER_TEMP/reuse-san" | tee "$RUNNER_TEMP/reuse-san.log"
+          grep -Fx 'SCOPED_ALLOCATION_REUSE_PASS retries=256 exhausted=64 stale=320' "$RUNNER_TEMP/reuse-san.log"
+          git diff --exit-code HEAD --
+          git -C "$RUNNER_TEMP/provider" diff --exit-code HEAD --
+          
+      - name: Verify final tracked source tree
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git diff --exit-code HEAD --
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  lock_policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Execute actual lock-policy tests at exact head
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git cba8046ee69f41887c40e5697ec00ad5d1c61796
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = cba8046ee69f41887c40e5697ec00ad5d1c61796
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo test --locked --test lock_policy
+          git diff --exit-code HEAD --
+          test "$(git write-tree)" = 830ed6622712b085c537d6d0e329b37aa1cffbe8
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
