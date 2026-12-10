@@ -1,0 +1,33 @@
+name: Atto public Rust accounting reference replay
+on:
+  push:
+    branches: ['ci/atto-cbc-rust-cycle6-20261210']
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact source and execute all revisions
+        run: |
+          set -euo pipefail
+          rustc --version
+          test "$(git hash-object verification/cbc-1777.rs)" = 39c8e3777572f55b776c2d3761509618cdb6f2b4
+          test "$(git hash-object verification/cbc-1789.rs)" = 8b32d14049189fde092c9bf38e4d9fe160019cf3
+          test "$(git hash-object verification/cbc-1792.rs)" = 6071531741d25eb725cf359db6d42ed6edab83de
+          for n in 1777 1789 1792; do
+            for opt in 0 3; do
+              rustc --edition=2021 -D warnings -C overflow-checks=yes -C opt-level=$opt verification/cbc-$n.rs -o "$RUNNER_TEMP/cbc"
+              "$RUNNER_TEMP/cbc" > "$RUNNER_TEMP/charge"
+              echo "15b567505ebbe820d9af35bdb71ec495b41fd3f7c45cf8ed00f1bb846fbca913  $RUNNER_TEMP/charge" | sha256sum -c -
+              if test "$n" != 1777; then
+                "$RUNNER_TEMP/cbc" --full-state > "$RUNNER_TEMP/full"
+                echo "81b5a328d023c514e205324652befbb008b3ed38394a93f2808b78b61bc81056  $RUNNER_TEMP/full" | sha256sum -c -
+              fi
+              echo "CBC_REVISION_PASS $n O$opt"
+            done
+          done
