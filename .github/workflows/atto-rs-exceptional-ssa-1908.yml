@@ -1,0 +1,68 @@
+name: Atto exceptional SSA no-Python proof
+on:
+  push:
+    branches: [ci/atto-rs-exceptional-ssa-no-python-1908-20261210]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EXPECTED: b7ab220c7f83b085de5a7e65b37e7df476892f90
+      EXPECTED_TREE: dafd32a39951c9f8e5672dff84d01b4925acc9cb
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+      - name: Replay exact source workflow
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/exceptional-ssa/exceptional_ssa.smt2)" = dc46c18f7de14e9ca670a749dd01e0b3aca950c9
+          test "$(git hash-object verification/exceptional-ssa/expected.txt)" = ed32e24a4c5f7a6b9d7eaf8cde4b120c10e3ce9d
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          import {spawnSync} from 'node:child_process';
+          const model = readFileSync("verification/exceptional-ssa/exceptional_ssa.smt2", "utf8");
+          const expected = readFileSync("verification/exceptional-ssa/expected.txt", "utf8").trimEnd().split("\n");
+          if (expected.join(",") !== [...Array(6).fill("unsat"), ...Array(4).fill("sat")].join(","))
+            throw Error("unexpected canonical transcript");
+          function solve(source) {
+            const run = spawnSync("z3", ["-in", "-smt2"], {input:source, encoding:"utf8", timeout:60000});
+            const out = (run.stdout || "").trimEnd().split("\n");
+            if (run.error || run.status !== 0 || run.stderr || out.length !== 10 ||
+                out.some(x => x !== "sat" && x !== "unsat"))
+              throw Error("invalid transcript: " + JSON.stringify({out, stderr:run.stderr}));
+            return out;
+          }
+          if (solve(model).join(",") !== expected.join(",")) throw Error("baseline mismatch");
+          const mutants = [
+            ["ignore-fault", "(and running (not fault))", "running", 0],
+            ["ignore-running", "(and running (not fault))", "(not fault)", 0],
+            ["always-normal-value", "(ite normal v2 fallback)", "v2", 3],
+            ["earlier-ssa-value", "(ite normal v2 fallback)", "(ite normal v0 fallback)", 5],
+          ];
+          for (const [name, old, replacement, index] of mutants) {
+            if (model.split(old).length !== 2 || expected[index] !== "unsat")
+              throw Error("invalid mutation: " + name);
+            if (solve(model.replace(old,replacement))[index] !== "sat")
+              throw Error("undetected mutation: " + name);
+            console.log("EXCEPTIONAL_SSA_MUTANT_DETECTED", name);
+          }
+          console.log("EXCEPTIONAL_SSA_MODEL_PASS 6 UNSAT 4 SAT 4 MUTANTS ABSTRACT_ONLY");
+          JS
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
