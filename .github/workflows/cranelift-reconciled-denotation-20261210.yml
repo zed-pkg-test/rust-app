@@ -2,6 +2,8 @@ name: Reconciled Cranelift scalar admission and native denotation
 on:
   push:
     branches: [ci/cranelift-reconciled-denotation-20261210]
+  pull_request:
+    paths: ['.github/workflows/cranelift-reconciled-denotation-20261210.yml']
 permissions: {}
 jobs:
   admission:
