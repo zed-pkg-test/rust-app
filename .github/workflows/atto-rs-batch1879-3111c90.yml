@@ -1,0 +1,52 @@
+name: Atto Rust batch 1879 exact public qualification
+on:
+  push:
+    branches: [ci/atto-rs-batch1879-3111c90-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EXPECTED_HEAD: "3111c90cab959c9fddf66aca0618785473808881"
+      EXPECTED_TREE: "c034766045c5d944b722262c2728ffce1006bc52"
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Fetch exact public compiler tree without cross-org credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git -C source -c credential.helper= fetch --depth 1 origin "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git -C source status --porcelain)"
+          git -C source fsck --no-reflogs
+          echo "Verified head=$EXPECTED_HEAD tree=$EXPECTED_TREE"
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.85.1 --profile minimal --component clippy --component rustfmt --target wasm32-unknown-unknown
+      - name: Execute focused native compiler and incremental differential tests
+        working-directory: source
+        run: cargo +1.85.1 test --locked --test direct_lambda --test incremental_build --test identity_negative_census
+      - name: Strict Clippy all targets
+        working-directory: source
+        run: cargo +1.85.1 clippy --locked --all-targets -- -D warnings
+      - name: Build real compiler
+        working-directory: source
+        run: cargo +1.85.1 build --locked --release --bin attoc
+      - name: Execute compiled Wasm guests and exact import rejection
+        working-directory: source
+        env:
+          ATTOC: target/release/attoc
+        run: |
+          node tests/callable_guest_execution.mjs
+          node tests/constant_import_guest.mjs
+      - name: Native compiler regression suite
+        working-directory: source
+        run: cargo +1.85.1 test --locked --all-targets
+      - name: Build browser Wasm compiler
+        working-directory: source
+        run: cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --lib
