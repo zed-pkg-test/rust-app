@@ -1,0 +1,96 @@
+name: Exact public Java drain and JS NET queue guest parity
+on:
+  push:
+    branches: ['audit/atto-drain-queue-parity-20261210']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.java
+            head: 82482d74a9cdecd16204698a2725b48574f0f71f
+            tree: c35bacda0128d54c2fb772cb12ae613898bcaeca
+            lane: java-drain
+          - repo: atto-source.js
+            head: 11c71b4a17acf12fc4088ac668dc290c2351402a
+            tree: a9681706f1eb39ac667517643627e42442b2d2b2
+            lane: js-queue
+          - repo: atto-source.net
+            head: 120b55626da1d40839a404f86ca149552e3b1602
+            tree: 35857867bf4dd9cbff1e84a0c7616c44148b9126
+            lane: net-queue
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.lane == 'net-queue'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Exact public source checkout
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$TREE_SHA"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Java reference with explicitly selected JDK 21
+        if: matrix.lane == 'java-drain'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_21_X64:?JDK 21 is required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          javac -version
+          javac --release 21 -Xlint:all -Werror -d "$RUNNER_TEMP" verification/terminal-drain/TerminalDrainReference.java verification/terminal-drain/TerminalDrainReferenceTest.java
+          java -cp "$RUNNER_TEMP" TerminalDrainReferenceTest
+      - name: JavaScript queue compiled guest
+        if: matrix.lane == 'js-queue'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters contracts/queue-delivery-v1/lease-guards.atto)" = 3618b3090f30a25c727d47538b811ed82bd87175
+          node --test tests/queue-delivery-v1.test.mjs | tee "$RUNNER_TEMP/queue.tap"
+          grep -F 'QUEUE_DELIVERY_SCALAR_PASS cases=27 mutants=5' "$RUNNER_TEMP/queue.tap"
+      - name: Native AOT queue guest and five mutants
+        if: matrix.lane == 'net-queue'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang zlib1g-dev binutils jq
+          test "$(git hash-object --no-filters contracts/queue-delivery-v1/lease-guards.atto)" = 3618b3090f30a25c727d47538b811ed82bd87175
+          node contracts/queue-delivery-v1/generate.mjs "$RUNNER_TEMP/queue-guests"
+          shopt -s nullglob
+          inputs=("$RUNNER_TEMP/queue-guests/"*.atto)
+          test "${#inputs[@]}" = 6
+          test -f "$RUNNER_TEMP/queue-guests/baseline.atto"
+          for input in "${inputs[@]}"; do
+            name="$(basename "$input" .atto)"
+            expected=1
+            [[ "$name" != baseline ]] || expected=42
+            bash scripts/publish-linux.sh "$input" "artifacts/queue-$name"
+            app="artifacts/queue-$name/linux-x64/oreslang-app"
+            test -x "$app"
+            timeout 10 "$app" > "$RUNNER_TEMP/queue.stdout" 2> "$RUNNER_TEMP/queue.stderr"
+            printf '%s\n' "$expected" > "$RUNNER_TEMP/expected"
+            cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/queue.stdout"
+            test ! -s "$RUNNER_TEMP/queue.stderr"
+          done
+          echo 'QUEUE_DELIVERY_SCALAR_PASS cases=27 mutants=5 native-aot'
+      - name: Confirm unchanged tracked source
+        working-directory: source
+        run: git diff --exit-code HEAD --
