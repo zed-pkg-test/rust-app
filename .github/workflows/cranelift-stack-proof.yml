@@ -1,0 +1,76 @@
+name: Public Cranelift eight-PR stack proof qualification
+on:
+  push:
+    branches: ['atto-cranelift-stack-proof']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Fetch exact public integration tree
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source remote add origin https://github.com/atto-lang/atto-source.cranelift.git
+          git -C source fetch --no-tags --depth=1 origin 6b692f98fb233384030da8a984c69498ab575548
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 6b692f98fb233384030da8a984c69498ab575548
+          test "$(git -C source rev-parse HEAD^{tree})" = 11cb5c74542dc9a272d14fbd790f68b5c5885da4
+          test "$(git -C source hash-object src/owner_storage_v1.rs)" = 9647327b62822644fb7c059d6fcbf77f12f6d89e
+          test "$(git -C source hash-object formal/ContinuationLease.smt2)" = 0864fdb4fc72e94b12c0433fe8539e2c02e6dfe1
+          test "$(git -C source hash-object formal/OwnerPrefixTransactionV1.smt2)" = 1312c1df51b47b20d0c13942d3d7021ec15a8b2d
+          test "$(git -C source hash-object formal/OwnerScopeCancellationComposition.smt2)" = 075b8889307ed247f899250a63062b43f539baa2
+          test "$(git -C source hash-object formal/OwnerScopeMonotoneScan.smt2)" = 9e5c8468f5b99034b839ae917410240522d2f9a8
+      - name: Replay scheduler finite-state references
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          node formal/verify_continuation_claim_generation.mjs | grep -Fx '{"scope":"SERIALIZED_ATOMIC_REFERENCE_ONLY","states":23,"transitions":529,"checks":4232,"mutants":{"staleWake":9,"foreignOwner":24,"staleLease":72,"cancelPark":6}}'
+          node formal/verify_ready_queue_credit.mjs | grep -Fx '{"scope":"SERIALIZED_QUEUE_REFERENCE_ONLY","states":208,"transitions":7488,"checks":74880,"mutants":{"stalePublish":96,"claimReserved":32,"earlyCredit":48}}'
+          node formal/verify_wake_handshake.mjs | grep -Fx '{"scope":"SERIALIZED_WAKE_HANDSHAKE_REFERENCE","states":20,"transitions":300,"checks":2700,"mutants":{"dropEarly":2,"earlyReady":2,"ignoreCancel":6}}'
+          node tests/affinity-age-domain-reference.mjs | grep -Fx '{"scope":"HOST_REFERENCE_ONLY","states":1310720,"checks":6553600,"mutants":{"strictAffinity":31380,"crossDomain":573440,"staleGeneration":9780}}'
+      - name: Install Z3
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+      - name: Replay continuation, prefix and cancellation SMT contracts
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          z3 -smt2 formal/ContinuationLease.smt2 > "$RUNNER_TEMP/lease.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/lease.out"
+          z3 -T:30 formal/OwnerPrefixTransactionV1.smt2 > "$RUNNER_TEMP/prefix.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/prefix.out"
+          z3 -smt2 formal/OwnerScopeCancellationComposition.smt2 > "$RUNNER_TEMP/cancel.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/cancel.out"
+          z3 -smt2 formal/OwnerScopeMonotoneScan.smt2 > "$RUNNER_TEMP/scan.out"
+          printf '%s\n' unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/scan.out"
+      - name: Replay finite cancellation references
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          python3 -B formal/owner-scope-cancellation-explore.py | grep -Fx "FINITE_REFERENCE_PASS {'configurations': 20, 'states': 560, 'edges': 5040, 'witnesses': 72}"
+          python3 -I formal/owner_scope_monotone_scan.py | grep -Fx 'OWNER_SCOPE_SCAN_REFERENCE_PASS states=280391 checks=1121564 skip_witnesses=2956 success_then_cancel=5906 reactivation_witnesses=1'
+      - name: Compile owner storage, optimized and borrow controls
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          rustc --edition=2024 --test -D warnings tests/owner_storage_v1_standalone.rs -o "$RUNNER_TEMP/owner"
+          "$RUNNER_TEMP/owner"
+          rustc --edition=2024 --test -D warnings -C opt-level=3 -C overflow-checks=yes tests/owner_storage_v1_standalone.rs -o "$RUNNER_TEMP/owner-opt"
+          "$RUNNER_TEMP/owner-opt"
+          bash tests/owner_storage_v1_compile_fail.sh
+      - name: Run crate owner-storage unit tests
+        working-directory: ${{ runner.temp }}/source
+        run: cargo test --locked --lib owner_storage_v1
+      - name: Publish exact-tree evidence
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='QUALIFIED_SOURCE_HEAD_TREE %H %T'
