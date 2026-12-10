@@ -1,0 +1,42 @@
+name: Atto Rust strict diagnostic repair exact head
+on:
+  push:
+    branches: [ci/atto-rs-compact-diagnostic-5550103-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      EXPECTED_HEAD: 55501033a6496b1bb5d25d5e82cd6cab6fa287ed
+      EXPECTED_TREE: af2681168e5709280246d91e920547024f5cfa81
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Fetch and verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git -C source status --porcelain)"
+          git -C source fsck --no-reflogs
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.85.1 --profile minimal --component clippy --target wasm32-unknown-unknown
+      - name: Focused diagnostics and error path regressions
+        working-directory: source
+        run: cargo +1.85.1 test --locked --test agent_diagnostics --test move_origin_diagnostics --test move_origin_match_diagnostics --test error_path_census
+      - name: Exhaustive mailbox reference regression
+        working-directory: source
+        run: cargo +1.85.1 test --locked --lib actor_adt_mailbox_v1
+      - name: Strict Clippy all targets
+        working-directory: source
+        run: cargo +1.85.1 clippy --locked --all-targets -- -D warnings
+      - name: Full compiler tests
+        working-directory: source
+        run: cargo +1.85.1 test --locked --all-targets
+      - name: Browser target build
+        working-directory: source
+        run: cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --lib
