@@ -1,0 +1,38 @@
+name: Public Q15 six-backend proof receipt
+on:
+  push:
+    branches: [qualification/q15-six-backends-20261210]
+permissions:
+  contents: read
+jobs:
+  solver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify public exact-head model bytes and replay solver
+        run: |
+          set -euo pipefail
+          test "$(git hash-object qualification/q15-finish-refinement.smt2)" = 1585f8696b7fb5cf123813fb674cc952bb6d37a4
+          while read -r backend sha; do
+            curl -fsSL --retry 2 --max-time 30 "https://raw.githubusercontent.com/atto-lang/atto-source.${backend}/${sha}/formal/q15-finish-refinement.smt2" -o "/tmp/q15-${backend}.smt2"
+            cmp qualification/q15-finish-refinement.smt2 "/tmp/q15-${backend}.smt2"
+            echo "EXACT_PUBLIC_MODEL ${backend} ${sha} $(git hash-object "/tmp/q15-${backend}.smt2")"
+          done <<'HEADS'
+          java 5e81a1056a0d55cd3f80842de3cde2d0b32f6e12
+          llvm 169d43cac749bc06d44a9d074d6b7f0511d82ae4
+          rs 4f57af75cacfd413c15ad96b09b775b18caa5381
+          js be21577016d6cfe5bab6080e90c12946ce7f11fb
+          net e3994665cdd5ac523832976e4357f5febe0c60dc
+          forge b77859ac00400154fcd549cf0f37f984aa0e5c1b
+          HEADS
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          expected="$(printf 'sat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n')"
+          observed="$(timeout 30s z3 -smt2 qualification/q15-finish-refinement.smt2)"
+          printf '%s\n' "$observed"
+          test "$observed" = "$expected"
+          echo Q15_MATH_ONLY_PASS
