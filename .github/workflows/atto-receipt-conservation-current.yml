@@ -1,0 +1,39 @@
+name: Atto current receipt conservation and physical drain proofs
+on:
+  push:
+    branches: [ci/atto-receipt-conservation-current-20261210]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Replay exact current formal models
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 40da41298537c7f517b0a1c88e6f6c5ed3b65342
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = 40da41298537c7f517b0a1c88e6f6c5ed3b65342
+          test "$(git rev-parse HEAD^{tree})" = 8b9c83dc2fec5c945b90e49c1bc83f3e5172646d
+          test "$(git hash-object formal/ReceiptSlotConservation.smt2)" = 5cc288534f967c51053758e7647295a38077f138
+          test "$(git hash-object formal/ReceiptPhysicalDrain.smt2)" = f65dc9af47c1ea8d262aa42f9b28dd68216ded98
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          check() {
+            local model="$1" u="$2" s="$3"
+            timeout 60s z3 -smt2 "$model" > "$RUNNER_TEMP/result" 2> "$RUNNER_TEMP/err"
+            test ! -s "$RUNNER_TEMP/err"
+            { for ((i=0;i<u;i++)); do echo unsat; done; for ((i=0;i<s;i++)); do echo sat; done; } | diff - "$RUNNER_TEMP/result"
+            echo "RECEIPT_PROOF_PASS $model UNSAT=$u SAT=$s"
+          }
+          check formal/ReceiptSlotConservation.smt2 14 5
+          check formal/ReceiptPhysicalDrain.smt2 16 5
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
