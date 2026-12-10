@@ -43,8 +43,8 @@ jobs:
           doc=yaml.safe_load(f.read_text())
           steps=[s for s in doc["jobs"]["proof"]["steps"] if "run" in s]
           assert len(steps)==1
-          command=steps[0]["run"].replace("${{ github.event.pull_request.head.sha }}",os.environ["EXPECTED_HEAD"])
-          assert "${{" not in command
+          command=steps[0]["run"].replace("$"+"{{ github.event.pull_request.head.sha }}",os.environ["EXPECTED_HEAD"])
+          assert "$"+"{{" not in command
           print("REPLAY_STEP",steps[0]["name"],flush=True)
           subprocess.run(["bash","-euo","pipefail","-c",command],check=True)
           PY
