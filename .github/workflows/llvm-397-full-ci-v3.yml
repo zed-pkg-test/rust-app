@@ -1,8 +1,8 @@
 name: LLVM #397 full native exact-head qualification
 on:
   push:
-    branches: ['ci/llvm-397-full-exact-head-v2-20261210']
-    paths: ['.github/workflows/llvm-397-full-ci-v2.yml']
+    branches: ['ci/llvm-397-full-exact-head-v3-20261210']
+    paths: ['.github/workflows/llvm-397-full-ci-v3.yml']
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      SOURCE_HEAD: cb6083bd42ae9f864c75741d2f73d7611fb52084
+      SOURCE_HEAD: 2ddcafd6f5cf36f88d5f8a3308af77a61e9694c1
     steps:
       - name: Install LLVM toolchain and native linker
         run: |
