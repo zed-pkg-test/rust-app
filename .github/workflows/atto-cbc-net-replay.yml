@@ -1,0 +1,37 @@
+name: Atto public dotnet accounting reference replay
+on:
+  push:
+    branches: ['ci/atto-cbc-net-cycle6-20261210']
+permissions:
+  contents: read
+jobs:
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact source and checked Debug Release execution
+        run: |
+          set -euo pipefail
+          dotnet --info
+          test "$(git hash-object verification/978/Program.cs)" = b64f23026baa15304205f7de5eb8c8b4fe4bc886
+          test "$(git hash-object verification/978/Reference.csproj)" = 5986215975fcd1a38e6f37d0f2302990c8874db1
+          test "$(git hash-object verification/981/Program.cs)" = 7542acb1974b9542c17d81db00de2db60c3b0bea
+          test "$(git hash-object verification/981/Reference.csproj)" = 5986215975fcd1a38e6f37d0f2302990c8874db1
+          test "$(git hash-object verification/982/Program.cs)" = 953c1e2c7b1b27b6aabd4d0360617064cde9acbc
+          test "$(git hash-object verification/982/Reference.csproj)" = 5986215975fcd1a38e6f37d0f2302990c8874db1
+          for n in 978 981 982; do
+            cd "$GITHUB_WORKSPACE/verification/$n"
+            printf '%s\n' '<configuration><packageSources><clear /></packageSources></configuration>' > NuGet.Config
+            dotnet restore --configfile NuGet.Config
+            for cfg in Debug Release; do
+              dotnet run --no-restore -c "$cfg" | tee "$RUNNER_TEMP/out"
+              grep -F 'sha256=15b567505ebbe820d9af35bdb71ec495b41fd3f7c45cf8ed00f1bb846fbca913' "$RUNNER_TEMP/out"
+              if test "$n" != 978; then
+                grep -F 'sha256=81b5a328d023c514e205324652befbb008b3ed38394a93f2808b78b61bc81056' "$RUNNER_TEMP/out"
+              fi
+              echo "CBC_NET_PASS $n $cfg"
+            done
+          done
