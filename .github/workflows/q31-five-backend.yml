@@ -1,0 +1,34 @@
+name: Q31 five backend exact public model qualification
+on:
+  push:
+    branches: [qualification/q31-five-backends-20261210]
+permissions:
+  contents: read
+jobs:
+  solver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Verify every exact model and workflow, replay solver
+        run: |
+          set -euo pipefail
+          while read -r backend sha; do
+            curl -fsSL --retry 2 --max-time 30 "https://raw.githubusercontent.com/atto-lang/atto-source.${backend}/${sha}/formal/q31-limb-contract.smt2" -o model.smt2
+            curl -fsSL --retry 2 --max-time 30 "https://raw.githubusercontent.com/atto-lang/atto-source.${backend}/${sha}/.github/workflows/q31-limb-contract.yml" -o replay.yml
+            test "$(git hash-object model.smt2)" = e889f5c9734b8d0ca80c8a44b3a22601d17ea937
+            test "$(git hash-object replay.yml)" = 32d2ead87ff690ae4214e5ccab970cde32d4c34f
+            echo "EXACT_PUBLIC_MODEL $backend $sha $(git hash-object model.smt2)"
+          done <<'HEADS'
+          java fa2c20f319eb2826ef6ce6f23e864568298666d8
+          js 6f283a1b63f81f1a29ccff0e6d7c3d1403158bd0
+          net 999f6f7eea9dd85f95ec53c591b31674f0d0cbb5
+          forge 9a2a3e409e45eda38f98a650d2b6e51d09816fad
+          cranelift 0506b550aa57fe193a34c12a358455b657fdb3aa
+          HEADS
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60s z3 -smt2 model.smt2 > actual.txt
+          cat actual.txt
+          printf '%s\n' sat unsat sat sat sat unsat unsat unsat unsat unsat unsat sat sat sat sat unsat unsat unsat unsat sat sat sat | diff - actual.txt
+          echo Q31_MATH_ONLY_PASS
