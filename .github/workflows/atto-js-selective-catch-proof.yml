@@ -1,0 +1,50 @@
+name: Atto JS selective catch proof and shadow checks
+on:
+  push:
+    branches: [ci/atto-js-selective-catch-proof-20261210]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Exact public checkout and root tree verification
+        working-directory: .
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 132c727d2b3c28e0db8800d8598941d460a96426
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 132c727d2b3c28e0db8800d8598941d460a96426
+          test "$(git -C source rev-parse HEAD^{tree})" = 63bb4c00e720c0ec93126e0e5553a7bc2238a7d7
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/caught-arithmetic-type.yml)" = d06d3c75ecda55813fc247bffee556e7884e4d8c
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Replay abstract classification proof
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 formal/caught-arithmetic-type.smt2 > "$RUNNER_TEMP/caught.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/caught.expected"
+          diff -u "$RUNNER_TEMP/caught.expected" "$RUNNER_TEMP/caught.actual"
+          echo 'JS_CAUGHT_TYPE_MODEL_PASS unsat=6 sat=3'
+      - name: Execute selective recovery and adjacent regression tests
+        env:
+          EXPECTED_HEAD: '132c727d2b3c28e0db8800d8598941d460a96426'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/caught-arithmetic-type.test.mjs tests/java-ordinary-catch-parity.test.mjs tests/empty-throws-effect-bound.test.mjs tests/shared-numeric-trap-parity.test.mjs
+          node --jitless --test tests/caught-arithmetic-type.test.mjs
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
