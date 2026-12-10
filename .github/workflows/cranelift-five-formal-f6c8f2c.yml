@@ -1,0 +1,58 @@
+name: Cranelift exact five-package formal parity
+on:
+  push:
+    branches: [ci/cranelift-five-formal-f6c8f2c]
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [q31-three-way-associativity, exceptional-ssa-proof, checked-i64-product-fit, q31-finish-machine, ledger-u64-arithmetic]
+    env:
+      EXPECTED_HEAD: f6c8f2ca7760436c94de5f8d53feb971a6f981f4
+      EXPECTED_TREE: b2635bdef9624384956796f27809df6c5461f2d4
+    steps:
+      - name: Verify exact public source tree
+        run: |
+          set -euo pipefail
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git -C source write-tree)" = "$EXPECTED_TREE"
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Install workflow parser
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends python3-yaml
+      - name: Replay exact proof workflow including mutation controls
+        working-directory: source
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          set -euo pipefail
+          export EXPECTED="$EXPECTED_HEAD"
+          /usr/bin/python3 - <<'PY'
+          import os, subprocess, yaml
+          from pathlib import Path
+          f=Path(".github/workflows")/(os.environ["MODEL"]+".yml")
+          doc=yaml.safe_load(f.read_text())
+          steps=[s for s in doc["jobs"]["proof"]["steps"] if "run" in s]
+          assert len(steps)==1
+          command=steps[0]["run"].replace("${{ github.event.pull_request.head.sha }}",os.environ["EXPECTED_HEAD"])
+          assert "${{" not in command
+          print("REPLAY_STEP",steps[0]["name"],flush=True)
+          subprocess.run(["bash","-euo","pipefail","-c",command],check=True)
+          PY
+      - name: Confirm immutable source
+        if: always()
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='FINAL_SOURCE_HEAD_TREE %H %T'
