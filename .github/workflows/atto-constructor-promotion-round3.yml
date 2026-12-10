@@ -1,0 +1,63 @@
+name: Atto constructor promotion round 3
+on:
+  push:
+    branches: [ci/atto-constructor-promotion-round3-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            sha: d8993c0051b7e192b29bc1890f0ceb99085e3694
+            tree: f0c5d2ee73cbbe50c43375997cfcce7f636d0284
+          - repo: atto-source.llvm
+            sha: b857f2291152ac022762617c7c1b0fc3a196e69c
+            tree: d7bcd2886d2385b655003f86e4b0c14acf60766e
+          - repo: atto-source.java
+            sha: aa2d955bf576706637eb95c4559785f5167dd6db
+            tree: cf4eca16bca372c5ad84112144ac95e1f1ed92ef
+    steps:
+      - name: Exact public checkout without credentials
+        env:
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+          TREE: ${{ matrix.tree }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          cd source
+          git remote add origin "https://github.com/atto-lang/$REPO.git"
+          git -c credential.helper= fetch --depth=1 origin "$SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+      - uses: actions/setup-java@v4
+        if: matrix.repo == 'atto-source.java'
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Java delegation, semantic IR, capture and cleanup
+        if: matrix.repo == 'atto-source.java'
+        working-directory: source
+        run: mvn -B -ntp -Dtest=ConstructorDelegationRanksTest,ConstructorDelegationTest,ConstructorSemanticIrTest,ConstructorFailureCleanupTest,ConstructorDispatchSafetyTest -Dsurefire.failIfNoSpecifiedTests=true test
+      - name: Rust all targets and compiled guest tests
+        if: matrix.repo != 'atto-source.java'
+        working-directory: source
+        env:
+          REPO: ${{ matrix.repo }}
+        run: |
+          if [ "$REPO" = atto-source.llvm ]; then cd frontend; fi
+          cargo test --locked --all-targets
+          cargo build --locked --release --bin attoc
+          ATTOC=target/release/attoc node tests/struct_with_value_guest.mjs
+          if [ "$REPO" = atto-source.rs ]; then
+            ATTOC=target/release/attoc ATTO_STRUCT_TARGET=js node tests/struct_with_value_guest.mjs
+            ATTOC=target/release/attoc node tests/constructor-alias-parity.mjs
+          else
+            ATTOC=target/release/attoc node tests/typed-braced-return-match-guest.mjs
+          fi
