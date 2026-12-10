@@ -22,10 +22,10 @@ jobs:
           set -euo pipefail
           git init mirror/atto-source.js
           git -C mirror/atto-source.js remote add origin https://github.com/atto-lang/atto-source.js.git
-          git -C mirror/atto-source.js fetch --no-tags --depth=1 origin 07bea7c519e648400fabc127b6d6086041e8e207
+          git -C mirror/atto-source.js fetch --no-tags --depth=1 origin 29c1970aa446b50f9bcc76c9be81e5d8d61f3ec8
           git -C mirror/atto-source.js checkout --detach FETCH_HEAD
-          test "$(git -C mirror/atto-source.js rev-parse HEAD)" = 07bea7c519e648400fabc127b6d6086041e8e207
-          test "$(git -C mirror/atto-source.js rev-parse 'HEAD^{tree}')" = 27675dacc1644c2d6ca2b79d59683c5a336fe3fa
+          test "$(git -C mirror/atto-source.js rev-parse HEAD)" = 29c1970aa446b50f9bcc76c9be81e5d8d61f3ec8
+          test "$(git -C mirror/atto-source.js rev-parse 'HEAD^{tree}')" = 5245708d75fab63c4fee64c74547074d21aaadc6
           cat MIRROR_SOURCE_REVISION.txt
           git -C mirror/atto-source.js log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
       - name: Execute optimization and compiler parity guests
@@ -69,5 +69,5 @@ jobs:
           check_model formal/q31-three-way-associativity.smt2 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n'
       - name: Preserve exact source checkout
         run: |
-          test "$(git -C mirror/atto-source.js rev-parse HEAD)" = 07bea7c519e648400fabc127b6d6086041e8e207
-          test "$(git -C mirror/atto-source.js rev-parse 'HEAD^{tree}')" = 27675dacc1644c2d6ca2b79d59683c5a336fe3fa
+          test "$(git -C mirror/atto-source.js rev-parse HEAD)" = 29c1970aa446b50f9bcc76c9be81e5d8d61f3ec8
+          test "$(git -C mirror/atto-source.js rev-parse 'HEAD^{tree}')" = 5245708d75fab63c4fee64c74547074d21aaadc6
