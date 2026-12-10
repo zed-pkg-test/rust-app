@@ -1,0 +1,165 @@
+name: Atto public Cranelift proof and provider replay
+on:
+  push:
+    branches: ['ci/atto-cranelift-accounting-cycle8-20261210']
+permissions:
+  contents: read
+jobs:
+  reservation-commit-recheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Replay exact public model and native tests
+        run: |
+          set -euo pipefail
+          src=formal/ReservationCommitRecheck.smt2
+          test "$(git hash-object "$src")" = ab81b618dd33e938400d00718dcc243690d51e19
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          z3 -smt2 "$src" > "$d/baseline"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat > "$d/expected"
+          diff -u "$d/expected" "$d/baseline"
+          sed 's/(fits u v x y)/(fits pa pb x y)/' "$src" > "$d/stale.smt2"
+          sed 's/(fits u v x y)/(<= x (- ca u))/' "$src" > "$d/omit.smt2"
+          sed 's/(+ v (ite second y 0))/(+ v y)/' "$src" > "$d/partial.smt2"
+          for mutant in stale omit partial; do
+            z3 -smt2 "$d/$mutant.smt2" > "$d/$mutant"
+            test "$(wc -l < "$d/$mutant")" -eq 7
+          done
+          test "$(sed -n '1p' "$d/stale")" = sat
+          test "$(sed -n '1p' "$d/omit")" = sat
+          test "$(sed -n '2p' "$d/partial")" = sat
+          echo 'RESERVATION_RECHECK_PASS unsat=5 sat=2 controls=3'
+          git diff --exit-code HEAD --
+
+  reservation-generation-reuse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Replay exact public model and native tests
+        run: |
+          set -euo pipefail
+          src=formal/ReservationGenerationReuse.smt2
+          test "$(git hash-object "$src")" = 4c62aba0b0c78744522968c8c42f34255c141f6e
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          z3 -version
+          z3 -smt2 "$src" > "$d/baseline"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$d/expected"
+          diff -u "$d/expected" "$d/baseline"
+          sed 's/(and (= op 1) (= p 1) (= token g))/(and (= op 1) (= p 1))/' "$src" > "$d/stale.smt2"
+          sed 's/(and (= op 2) (= p 2) (= token g))/(and (= op 2) (or (= p 1) (= p 2)) (= token g))/' "$src" > "$d/live.smt2"
+          sed 's/(ite reserve (+ g 1) g)/(ite reserve (+ g 1) (ite refund 0 g))/' "$src" > "$d/wrap.smt2"
+          sed 's/(< g maxg)/(<= g maxg)/' "$src" > "$d/exhaustion.smt2"
+          for variant in stale live wrap exhaustion; do
+            z3 -smt2 "$d/$variant.smt2" > "$d/$variant"
+            test "$(wc -l < "$d/$variant")" -eq 11
+          done
+          test "$(sed -n '2p' "$d/stale")" = sat
+          test "$(sed -n '5p' "$d/live")" = sat
+          test "$(sed -n '3p' "$d/wrap")" = sat
+          test "$(sed -n '4p' "$d/exhaustion")" = sat
+          echo 'GENERATION_REUSE_PASS unsat=8 sat=3 controls=4'
+          git diff --exit-code HEAD --
+
+  reservation-interleavings:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Replay exact public model and native tests
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/reservation-interleavings.mjs)" = 2a3200f7c5c5a542c1bd137d0062668c9ee6924e
+          node --version
+          node verification/reservation-interleavings.mjs | tee "$RUNNER_TEMP/reservation-interleavings"
+          grep -Fx 'configurations=1296 schedules=30 histories=38880 non_linearizable=0 controls=3' "$RUNNER_TEMP/reservation-interleavings"
+          git diff --exit-code HEAD --
+
+  scoped-allocation-three-claims:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Replay exact public model and native tests
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/scoped-allocation-three-claims.mjs)" = 0bd3976eaa71a6dd07e9c1b0dcbe6626320e3caf
+          node --version
+          node verification/scoped-allocation-three-claims.mjs | tee "$RUNNER_TEMP/three-claim-results"
+          grep -Fx 'configurations=1024 reachable_state_instances=48184 transitions=1156416 violations=0 controls=3' "$RUNNER_TEMP/three-claim-results"
+          git diff --exit-code HEAD --
+
+  cross-pool-atomicity-u64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Replay exact public model and native tests
+        run: |
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters formal/cross-pool-atomicity-u64.smt2)" = 0bdb2b086864c2437ce39c6e70f4bfa537462ca9
+          test "$(git hash-object --no-filters "$GITHUB_WORKSPACE/provider/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s=Path('formal/cross-pool-atomicity-u64.smt2').read_text()
+          def solve(t):
+              p=subprocess.run(['z3','-in'],input=t,text=True,capture_output=True,check=True,timeout=60)
+              assert not p.stderr,p.stderr
+              return p.stdout.split()
+          assert solve(s)==['unsat']*8+['sat']*4
+          for name,old,new,i in [
+              ('omit-second-fit','free-slot fit0 fit1 other-fit))','free-slot fit0 true other-fit))',0),
+              ('partial-debit','(ite admit (bvadd u0 d0) u0)','(ite fit0 (bvadd u0 d0) u0)',2),
+              ('absent-charge','(ite p0 q0 z)','q0',3),
+              ('empty-admit','(and (or p0 p1 other-selected) free-slot fit0 fit1 other-fit))','(and true free-slot fit0 fit1 other-fit))',4),
+              ('slot-omission','free-slot fit0 fit1 other-fit))','true fit0 fit1 other-fit))',5),
+              ('peer-omission','free-slot fit0 fit1 other-fit))','free-slot fit0 fit1 true))',6)]:
+              assert s.count(old)==1,name
+              r=solve(s.replace(old,new))
+              assert len(r)==12 and r[i]=='sat',(name,r)
+              print('MUTANT_DETECTED',name)
+          print('CROSS_POOL_PASS unsat=8 sat=4 mutants=6')
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+  cross-pool-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Replay exact public model and native tests
+        run: |
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          h="$GITHUB_WORKSPACE/provider"/MultiPoolReservationLedgerV1.hpp
+          test "$(git hash-object --no-filters "$h")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object --no-filters verification/cross_pool_native.cpp)" = 21f816293a24914899ea19f5b4dfc682dae8880f
+          test "$(git hash-object --no-filters verification/run_cross_pool_native.py)" = 0ed8161af3aa789ba2a7ffa6743017e0f12a371c
+          python3 verification/run_cross_pool_native.py "$h" verification/cross_pool_native.cpp | tee "$RUNNER_TEMP/cross.log"
+          grep -Fx 'CROSS_POOL_NATIVE_MATRIX_PASS modes=3 cases=192000 mutants=6' "$RUNNER_TEMP/cross.log"
+          git diff --exit-code HEAD --
