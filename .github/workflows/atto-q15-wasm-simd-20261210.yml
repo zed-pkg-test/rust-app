@@ -1,0 +1,36 @@
+name: Atto Q15 Wasm SIMD exact public reference
+on:
+  push:
+    branches: [ci/atto-q15-wasm-simd-20261210]
+    paths: [.github/workflows/atto-q15-wasm-simd-20261210.yml]
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install solver and Wasm tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3 clang lld
+          z3 --version
+          clang --version
+          node --version
+      - name: Verify exact public files and run Wasm reference
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          mkdir -p tests/q15-wasm-simd .github/workflows
+          sha=d0559ce82ac61a7c865b8e9e1939ccc9a960772b
+          while read -r file expected; do
+            curl --fail --silent --show-error --location --max-time 40 "https://raw.githubusercontent.com/atto-lang/atto-source.wasm/$sha/$file" -o "$file"
+            test "$(git hash-object "$file")" = "$expected"
+            printf 'EXACT_BLOB %s %s\n' "$file" "$expected"
+          done <<'FILES'
+          tests/q15-wasm-simd/q15-wasm.c 566f4902a20b46213f541bf50ba350b9278eb836
+          tests/q15-wasm-simd/test.mjs 77ce1318652b33501293c6b3a12050d3a78b6e4b
+          tests/q15-wasm-simd/tail-coverage.smt2 b327b45c88aeb32d7545622e4c49d716db8a7b99
+          tests/q15-wasm-simd/run.sh 13f24486311067a925c899ad7e04990a28aa890f
+          .github/workflows/q15-wasm-simd-reference.yml 93fa7907d5f3dce010163734c57660c27c8e6111
+          FILES
+          bash tests/q15-wasm-simd/run.sh
