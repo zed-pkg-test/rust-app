@@ -45,10 +45,10 @@ jobs:
         run: |
           set -euxo pipefail
           git init source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git dbdfd1f187a88637b9c0d8cc142f748975d933e9
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 90ebb232d77573a23ded78dea61d12db2aae8dc4
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = dbdfd1f187a88637b9c0d8cc142f748975d933e9
-          test "$(git -C source rev-parse 'HEAD^{tree}')" = f3d57b5b148d5ba5268e296a6db1c0c2a5390b74
+          test "$(git -C source rev-parse HEAD)" = 90ebb232d77573a23ded78dea61d12db2aae8dc4
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = aae9704218f00d014fc133fa97fa64072ffe9454
       - name: Install solver and identify tools
         run: |
           sudo apt-get update
@@ -103,8 +103,8 @@ jobs:
     timeout-minutes: 40
     env:
       GIT_TERMINAL_PROMPT: '0'
-      SOURCE_SHA: dbdfd1f187a88637b9c0d8cc142f748975d933e9
-      SOURCE_TREE: f3d57b5b148d5ba5268e296a6db1c0c2a5390b74
+      SOURCE_SHA: 90ebb232d77573a23ded78dea61d12db2aae8dc4
+      SOURCE_TREE: aae9704218f00d014fc133fa97fa64072ffe9454
     steps:
       - name: Fetch immutable public source without credentials
         run: |
@@ -133,3 +133,84 @@ jobs:
           set -euo pipefail
           python3 source/tests/native_type_only_declarations.py --compiler "$RUNNER_TEMP/atto-build/oreslang-llvmc"
           git -C source diff --exit-code
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      SOURCE_SHA: a9cdb052ec6c8018f836eda983080e7c62b8ac52
+      SOURCE_TREE: 9ed307abd61b80cdda860fa4820a3aff24488f70
+    steps:
+      - name: Fetch and verify immutable public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git "$SOURCE_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test "$(git -C source hash-object tests/scalar_denotation_parity.rs)" = d76335cf1ab2d0d788d61427646209f1d212d41d
+          test "$(git -C source hash-object tests/scalar_denotation_wasm_guest.rs)" = 06ace78490904117b5f6af12fc8ff0bc4b9683b6
+      - name: Run Rust compiler scalar alias suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo test --locked --test scalar_denotation_parity --test denote_scalar_types --test type_declarations
+          git diff --exit-code
+      - name: Execute emitted Wasm guests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --version
+          cargo test --locked --test scalar_denotation_wasm_guest -- --ignored --nocapture
+          git diff --exit-code
+  wasm-bridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Fetch immutable public candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.wasm.git '0b0f17fb30f87a08021240d9b639e2b6ab0d666d'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '0b0f17fb30f87a08021240d9b639e2b6ab0d666d'
+          test "$(git rev-parse 'HEAD^{tree}')" = fd37965e1219ff25eba76dc7d5dc629127b0c7f3
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute pinned local oracle controls and build exact public LLVM
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object tests/dynamic-mul-bridge.mjs)" = 6825c07b08e35005fa38fb0ce1243d44f8417811
+          test "$(git hash-object tests/dynamic-mul-bridge-controls.mjs)" = 388ae777b37fce809a6a336b01373b92ceb1a045
+          node tests/dynamic-mul-bridge.mjs --inventory
+          node tests/dynamic-mul-bridge-controls.mjs
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/mul-llvm"
+          git -C "$RUNNER_TEMP/mul-llvm" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git d6294214ce76051de70b9c5381b389df0b72a152
+          git -C "$RUNNER_TEMP/mul-llvm" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/mul-llvm" rev-parse HEAD)" = d6294214ce76051de70b9c5381b389df0b72a152
+          test "$(git -C "$RUNNER_TEMP/mul-llvm" rev-parse 'HEAD^{tree}')" = 82014c84456d3ddd69e0ff210b7767614e4b0abf
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang llvm-dev lld cmake ninja-build
+          cmake -G Ninja -S "$RUNNER_TEMP/mul-llvm" -B "$RUNNER_TEMP/mul-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$RUNNER_TEMP/mul-build" --target oreslang-llvmc --parallel 2
+          sha256sum "$RUNNER_TEMP/mul-build/oreslang-llvmc"
+      - name: Execute exact production Wasm bridge against shared arithmetic cases
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node tests/dynamic-mul-bridge.mjs "$RUNNER_TEMP/mul-build/oreslang-llvmc" | tee "$RUNNER_TEMP/dynamic-mul.log"
+          grep -Fx 'WASM_DYNAMIC_MUL_PASS cases=169 values=99 overflows=70' "$RUNNER_TEMP/dynamic-mul.log"
+          test "$(git rev-parse HEAD)" = '0b0f17fb30f87a08021240d9b639e2b6ab0d666d'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git -C "$RUNNER_TEMP/mul-llvm" diff --exit-code HEAD --
+          git -C "$RUNNER_TEMP/mul-llvm" log -1 --format='LLVM_SOURCE_HEAD_TREE_AFTER %H %T'
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
