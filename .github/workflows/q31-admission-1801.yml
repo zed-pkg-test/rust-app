@@ -1,0 +1,39 @@
+name: Q31 full-width admission exact public reference
+on:
+  push:
+    branches: ['ci/atto-q31-admission-1801-20261210']
+    paths: ['.github/workflows/q31-admission-1801.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: ffe912602c9033b4d46d3cc4396c9990721e73b0
+      EXPECTED_TREE: a51b2d248c8bac875acd17e8c4cb8e0ebc780d0a
+    steps:
+      - name: Verify exact public source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git "$EXPECTED_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          git fsck --full
+          test "$(git hash-object .github/workflows/q31-chunk-admission.yml)" = 6d465ae54e7378b0bdff63ddbf12e9e0b1447723
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute exact source-owned qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          ruby -ryaml -e 's=YAML.load_file(ARGV[0]).fetch("jobs").fetch("reference").fetch("steps").select{|v|v["name"]=="Execute full-width admission proof and invalid-state regression"}; abort unless s.size==1; print s.first.fetch("run")' .github/workflows/q31-chunk-admission.yml > "$RUNNER_TEMP/material.sh"
+          bash "$RUNNER_TEMP/material.sh"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git write-tree)" = "$EXPECTED_TREE"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
