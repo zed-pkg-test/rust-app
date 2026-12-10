@@ -1,0 +1,46 @@
+name: Public Rust state return current-main combined qualification
+on:
+  push:
+    branches: [ci/public-atto-state-return-7ca1c36]
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact source and real state return guests
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 7ca1c3628d44f6dc3df4b30a387e47e5e1144392
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = 7ca1c3628d44f6dc3df4b30a387e47e5e1144392
+          test "$(git -C src rev-parse HEAD^{tree})" = e1abd467df65a421c28e06224507bc681f6c7109
+          cd src
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 build --locked --release --bin attoc
+          cargo +1.85.1 test --locked --test state_scalar_alias_forwardport --test state_ir_contract
+          for case in value void; do
+            out="$RUNNER_TEMP/negative-$case.wasm"
+            if target/release/attoc "tests/fixtures/fail/state-critical-return-$case.atto" -o "$out" > "$RUNNER_TEMP/negative-$case.log" 2>&1; then exit 1; fi
+            test ! -e "$out"
+            grep E_STATE_BORROW "$RUNNER_TEMP/negative-$case.log"
+          done
+          target/release/attoc tests/fixtures/pass/state-critical-return-after-release.atto -o "$RUNNER_TEMP/positive.wasm"
+          node --input-type=module - "$RUNNER_TEMP/positive.wasm" <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {createStateRuntime} from './tests/browser/state-runtime.mjs';
+          const events=[];
+          const rt=createStateRuntime({onEvent:e=>events.push(e)});
+          const {instance}=await WebAssembly.instantiate(readFileSync(process.argv[2]),{atto:rt.imports});
+          assert.equal(instance.exports.main(),42n);
+          rt.complete();
+          assert.equal(rt.snapshot().active,0);
+          assert.equal(rt.snapshot().quiescent,true);
+          assert.deepEqual(events.filter(e=>e.kind==='enter').map(e=>e.mode),[1,0]);
+          assert.deepEqual(events.filter(e=>e.kind==='leave').map(e=>e.mode),[1,0]);
+          console.log('STATE_RETURN_ESCAPE_PASS negatives=2 positive=1 exit=42');
+          JS
+          git diff --exit-code HEAD --
