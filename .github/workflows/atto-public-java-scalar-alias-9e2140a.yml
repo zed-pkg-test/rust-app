@@ -1,0 +1,48 @@
+name: Public Java scalar alias parity
+on:
+  push:
+    branches: [ci/public-java-scalar-alias-9e2140a]
+permissions:
+  contents: read
+jobs:
+  java-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      SOURCE_SHA: 9e2140a9e07aca2cc51725044f4388a1f1b81c81
+      SOURCE_TREE: 91964596c51bcc9bfcb05f03b156234897b68529
+    steps:
+      - name: Fetch and verify immutable public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$SOURCE_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test "$(git -C source hash-object src/test/java/dev/oreslang/ScalarAliasLocalParityTest.java)" = 921fa4c0c9a06dd2c61716a8b0e42722f885dc05
+          printf 'SOURCE_SHA=%s\nSOURCE_TREE=%s\n' "$SOURCE_SHA" "$SOURCE_TREE"
+      - name: Set up GraalVM
+        uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: 'graalvm'
+      - name: Execute real Java parser and type checker tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          java -version
+          mvn -B -ntp -Dtest=ScalarAliasLocalParityTest,TransparentTypeAliasTest -Dsurefire.failIfNoSpecifiedTests=true test
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          for name, expected in [('ScalarAliasLocalParityTest',17),('TransparentTypeAliasTest',9)]:
+              p=Path('target/surefire-reports/TEST-dev.oreslang.'+name+'.xml')
+              root=ET.parse(p).getroot()
+              assert int(root.attrib['tests'])==expected, root.attrib
+              assert all(int(root.attrib[k])==0 for k in ('errors','failures','skipped')), root.attrib
+              print(name,root.attrib)
+          PY
+          git diff --exit-code
