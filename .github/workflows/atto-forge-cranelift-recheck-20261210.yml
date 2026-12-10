@@ -1,0 +1,60 @@
+name: Atto public exact landed Forge and Cranelift regression
+on:
+  push:
+    branches: ['ci/atto-forge-cranelift-recheck-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.forge
+            head: 52f0f7480dfa3e02918da717c40d9d8ea8f5feef
+            tree: fd42410a5edb81b665f5816553c2f91ff4d85613
+          - repo: atto-source.cranelift
+            head: 2ffaecc71f4c3e3dce5338da41b925b444848e43
+            tree: 2532a7e8f66ec2debc1023279a8a2219335822f8
+    steps:
+      - name: Verify exact public Git tree without credentials
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD: ${{ matrix.head }}
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git fsck --full
+          test -z "$(git status --porcelain)"
+      - name: Execute real Forge regression
+        if: matrix.repo == 'atto-source.forge'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure -R '^(oresforge_named_value_call_guest_42|oresforge_native_asm_executable)$' --no-tests=error
+          ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error
+      - name: Execute real Cranelift native arithmetic guests
+        if: matrix.repo == 'atto-source.cranelift'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --test named_integer_helper_native -- --nocapture
+          cargo test --locked --all-targets
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Check immutable source
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          git diff --exit-code HEAD
+          git log -1 --format='QUALIFIED_HEAD %H TREE %T'
