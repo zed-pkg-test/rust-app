@@ -1,0 +1,45 @@
+name: Public exact move byte projection
+on:
+  push:
+    branches: ['ci/atto-portable-move-byte-projection-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify pinned public tree
+        shell: bash
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
+          git init source
+          cd source
+          git fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git ad00833bd4af30bf79dbe0dc84a89d966a900aa7
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = ad00833bd4af30bf79dbe0dc84a89d966a900aa7
+          test "$(git write-tree)" = 5f453b100718d5445134c9f23e43cb74b53fb9ec
+          git fsck --no-dangling
+      - name: Actual compiler span census and match compatibility
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --test portable_move_spans_v1 --test move_origin_match_diagnostics --test move_origin_diagnostics --test agent_diagnostics --test portable_diagnostics_v1
+      - name: Verify original-byte abstract obligations and mutation witnesses
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(git hash-object formal/portable-move-byte-projection-v1.smt2)" = 847f711da98cb5da02ea61d0c62c68def4907a4a
+          result="$(z3 formal/portable-move-byte-projection-v1.smt2 | paste -sd ' ' -)"
+          echo "$result"
+          test "$result" = "unsat unsat unsat unsat unsat unsat unsat sat sat sat"
+          git diff --exit-code
+          git diff --cached --exit-code
