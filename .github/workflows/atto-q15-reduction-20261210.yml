@@ -1,0 +1,33 @@
+name: Atto Q15 reduction exact public reference
+on:
+  push:
+    branches: [ci/atto-q15-reduction-20261210]
+    paths: [.github/workflows/atto-q15-reduction-20261210.yml]
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install solver and native tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3 gcc clang
+          z3 --version
+      - name: Verify exact public blobs and run reference qualification
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          mkdir -p formal tests .github/workflows
+          sha=22c4025bcf783dc4f46808c59530e77efef71052
+          while read -r file expected; do
+            curl --fail --silent --show-error --location --max-time 40 "https://raw.githubusercontent.com/atto-lang/atto-source.forge/$sha/$file" -o "$file"
+            test "$(git hash-object "$file")" = "$expected"
+            printf 'EXACT_BLOB %s %s\n' "$file" "$expected"
+          done <<'FILES'
+          formal/q15-reduction.smt2 695802814f2abb3f40d2581ecb4adc763cf60b2a
+          tests/q15-simd-reference.c 2d6d01ad16c4b5ed204bde84e2afbdfe10e93ebf
+          tests/run-q15-reduction.sh 80aa7e2aa2f73578a0a1ea229b7eb19a251880e1
+          .github/workflows/q15-reduction-reference.yml 7bba7675f590353b3094dac75ed4e4d8c6cdeaad
+          FILES
+          bash tests/run-q15-reduction.sh
