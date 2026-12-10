@@ -1,0 +1,57 @@
+name: Atto .NET structured overflow abstract mirror
+on:
+  push:
+    branches: ['ci/atto-net-overflow-model-20261210']
+    paths:
+      - 'mirror/atto-source.net/structured_overflow_region_v1.smt2'
+      - '.github/workflows/atto-net-overflow-mirror.yml'
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify mirrored public model identity
+        env:
+          EXPECTED: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object mirror/atto-source.net/structured_overflow_region_v1.smt2)" = 2a9475e7cd701fcffaab9db83e16609c55e0e3ec
+          git log -1 --format='MIRROR_HEAD_TREE %H %T'
+      - name: Execute canonical Z3 obligations and mutation controls
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 -I - <<'PY'
+          from pathlib import Path
+          import subprocess
+          p = Path("mirror/atto-source.net/structured_overflow_region_v1.smt2")
+          model = p.read_text()
+          def solve(s):
+              x = subprocess.run(["z3", "-in", "-smt2"], input=s, text=True, capture_output=True, timeout=60, check=True)
+              rows = x.stdout.splitlines()
+              if x.stderr or len(rows) != 7 or any(y not in ("sat", "unsat") for y in rows):
+                  raise RuntimeError((rows, x.stderr))
+              return rows
+          expected = ["unsat"] * 5 + ["sat"] * 2
+          if solve(model) != expected:
+              raise RuntimeError("baseline transcript mismatch")
+          mutations = [
+              ("no-overflow", "(= x min64)", "false", 0),
+              ("identity-abs", "(ite (bvslt x zero64) (bvneg x) x)", "x", 1),
+              ("catch-all", "(= kind #b01)", "(distinct kind #b00)", 3),
+              ("wrong-join", "(ite normal normalValue fallback)", "normalValue", 4),
+          ]
+          for name, old, new, index in mutations:
+              if model.count(old) != 1 or solve(model.replace(old, new, 1))[index] != "sat":
+                  raise RuntimeError("undetected mutation " + name)
+              print("MIRROR_MUTANT_DETECTED", name)
+          print("ATTO_NET_STRUCTURED_OVERFLOW_MIRROR_PASS obligations=5 controls=2 mutants=4")
+          PY
