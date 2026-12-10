@@ -1,0 +1,40 @@
+name: Atto six public Q15 exact-blob proof replay
+on:
+  push:
+    branches: [ci/atto-q15-six-backends-20261210]
+    paths: [.github/workflows/atto-q15-six-backends-20261210.yml]
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+      - name: Retrieve public exact-commit proof files and verify Git blob identities
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          cd "$work"
+          while read -r backend sha; do
+            mkdir "$backend"
+            for file in formal/q15-finish-refinement.smt2 .github/workflows/q15-finish-refinement.yml; do
+              curl --fail --silent --show-error --location --max-time 40 "https://raw.githubusercontent.com/atto-lang/atto-source.$backend/$sha/$file" -o "$backend/$(basename "$file")"
+            done
+            test "$(git hash-object "$backend/q15-finish-refinement.smt2")" = 1585f8696b7fb5cf123813fb674cc952bb6d37a4
+            test "$(git hash-object "$backend/q15-finish-refinement.yml")" = d471682d5272201ec0a52ac49c172cf2895c89e7
+            expected=$(printf 'sat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n')
+            observed=$(timeout 30s z3 -smt2 "$backend/q15-finish-refinement.smt2")
+            test "$observed" = "$expected"
+            printf '%s %s: Q15_MATH_ONLY_PASS\n%s\n' "$backend" "$sha" "$observed"
+          done <<'CASES'
+          forge b77859ac00400154fcd549cf0f37f984aa0e5c1b
+          net e3994665cdd5ac523832976e4357f5febe0c60dc
+          js be21577016d6cfe5bab6080e90c12946ce7f11fb
+          rs 4f57af75cacfd413c15ad96b09b775b18caa5381
+          llvm 169d43cac749bc06d44a9d074d6b7f0511d82ae4
+          java 5e81a1056a0d55cd3f80842de3cde2d0b32f6e12
+          CASES
