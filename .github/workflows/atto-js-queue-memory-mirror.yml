@@ -1,0 +1,63 @@
+name: Atto JS queue, memory, rational and framing mirror qualification
+on:
+  pull_request:
+    branches: [ci/atto-js-queue-memory-base-20261210]
+    paths: ['MIRROR_SOURCE_REVISION.txt']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Fetch immutable public source commit without cross-org credentials
+        run: |
+          set -euo pipefail
+          git init mirror/atto-source.js
+          git -C mirror/atto-source.js remote add origin https://github.com/atto-lang/atto-source.js.git
+          git -C mirror/atto-source.js fetch --no-tags --depth=1 origin 8624ff1122bf51657cbe8eaca6da89d36d54d54d
+          git -C mirror/atto-source.js checkout --detach FETCH_HEAD
+          test "$(git -C mirror/atto-source.js rev-parse HEAD)" = 8624ff1122bf51657cbe8eaca6da89d36d54d54d
+          test "$(git -C mirror/atto-source.js rev-parse 'HEAD^{tree}')" = bc9c1e54303826cb94b94ad4f8c2533d80be03e6
+          cat MIRROR_SOURCE_REVISION.txt
+          git -C mirror/atto-source.js log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: Execute queue lease, memory, rational, allocator and declaration suites
+        working-directory: mirror/atto-source.js
+        run: |
+          set -euo pipefail
+          node --version
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          node --test --test-reporter=tap \
+            tests/queue-lease-i64-boundary-matrix.test.mjs \
+            tests/queue-lease-ir-proof.test.mjs \
+            tests/declaration-framing-model.test.mjs
+          node tests/stable_generator_arena_replay.mjs tests/fixtures/stable-generator-arena-v1.trace
+          node tests/stable_generator_session_model.mjs
+          node verification/checked-memory-budget-v1.mjs
+          node verification/mailbox-escrow-reference-v1.mjs
+          node verification/exact-rational-i64-reference.mjs
+          node tests/cross-pool-u64-parity.mjs
+      - name: Verify expected proof and guest source identities
+        working-directory: mirror/atto-source.js
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/formal/declaration-framing-bounds-v1.smt2)" = f4226c55f9d538bd004785a94aba3b86b72996da
+          test "$(git hash-object verification/queue-lease-ir-proof.mjs)" = 9b157e9c53e693f60e30ed21a50466ff4356ff15
+          test "$(git hash-object tests/queue-lease-ir-proof.test.mjs)" = 317ed586ef7205508fe8e94bb56faa66e3990966
+          test "$(git hash-object tests/cross-pool-u64-parity.mjs)" = 423f523b513c54509972f8e489f208a41ae47af3
+          z3 -smt2 tests/formal/declaration-framing-bounds-v1.smt2 > "$RUNNER_TEMP/framing.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/framing.out"
+          test "$(git -C ../.. rev-parse --show-toplevel)" = "$GITHUB_WORKSPACE"
+      - name: Preserve exact source checkout
+        run: |
+          test "$(git -C mirror/atto-source.js rev-parse HEAD)" = 8624ff1122bf51657cbe8eaca6da89d36d54d54d
+          test "$(git -C mirror/atto-source.js rev-parse 'HEAD^{tree}')" = bc9c1e54303826cb94b94ad4f8c2533d80be03e6
