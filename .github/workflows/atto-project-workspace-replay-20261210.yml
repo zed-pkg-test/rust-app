@@ -1,0 +1,49 @@
+name: Atto public project workspace exact-head replay
+on:
+  push:
+    branches: ['audit/atto-project-workspace-replay-20261210']
+permissions:
+  contents: read
+jobs:
+  project:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Verify exact public sources and test
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          fetch_public() {
+            git init "$1"
+            git -C "$1" -c credential.helper= fetch --no-tags --depth=1 "$2" "$3"
+            git -C "$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$3"
+            test "$(git -C "$1" rev-parse HEAD^{tree})" = "$4"
+            git -C "$1" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_public website https://github.com/atto-lang/atto-lang.github.io.git cf258c0096c2cd83f3dc60ef1689372de649e64f 0a9506fb80a7611eb2e68d24c9729ceb1563b5a6
+          fetch_public compiler https://github.com/atto-lang/atto-source.rs.git bc772bbd5f3765052baf93f4c0390c524757d8dd ad444455c929fbb1226506e7fe554884d5f7cec9
+          (cd website/play && npm test)
+          cd compiler
+          rustup toolchain install 1.85.1 --profile minimal
+          rustup target add --toolchain 1.85.1 wasm32-unknown-unknown
+          cargo +1.85.1 test --locked --lib
+          cargo +1.85.1 test --locked --test browser_project_v1
+          cargo +1.85.1 build --locked --release --lib --target wasm32-unknown-unknown
+          export ATTO_RUST_WASM_COMPILER="$PWD/target/wasm32-unknown-unknown/release/atto_compiler.wasm"
+          sha256sum "$ATTO_RUST_WASM_COMPILER"
+          node --test --test-reporter=tap tests/browser_project_v1_wasm.test.mjs | tee "$RUNNER_TEMP/raw.tap"
+          grep -Fx '# tests 9' "$RUNNER_TEMP/raw.tap"
+          grep -Fx '# pass 9' "$RUNNER_TEMP/raw.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/raw.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/raw.tap"
+          git diff --exit-code HEAD
+          cd ../website/play
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROME_BIN"
+          env -u ATTO_RUST_WASM_COMPILER npm run test:project
+          npm run test:project
+          git diff --exit-code HEAD
