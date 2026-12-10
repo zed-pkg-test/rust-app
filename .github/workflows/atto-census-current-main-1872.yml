@@ -1,0 +1,58 @@
+name: Reconciled public checked error stack and compiled guests
+on:
+  push:
+    branches: ['ci/atto-census-current-main-1872-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Pin public source tree
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git ba0fc8c11ac5effe08f91711bfd98829a433a8f7
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = ba0fc8c11ac5effe08f91711bfd98829a433a8f7
+          test "$(git -C source write-tree)" = aa790b3b55f49fef2fde599d80cdf780eb17159e
+          git -C source fsck --no-dangling
+      - name: Compile checked exception suites and actual guests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test error_census_wire_v1 --test error_path_census --test preview_defer_recover --test bounded_scalar_array_dynamic --test bounded_scalar_array_recovery
+          cargo test --locked --lib error_root_arena_v1::tests::
+          cargo test --locked --lib pending_failure_requires_nominal_error_slot
+          cargo test --locked --lib actor_stack_bound::tests
+          cargo test --locked --test canonical_trap_bang_admission
+          cargo build --locked --bin attoc
+          export ATTOC="$PWD/target/debug/attoc"
+          node tests/defer_recover_guest.mjs | tee "$RUNNER_TEMP/guest.log"
+          grep -Fx 'PASS unwind guest: same-message errors are distinct and rethrow preserves identity' "$RUNNER_TEMP/guest.log"
+          grep -Fx 'PASS unwind guest: error message evaluated exactly once before construction' "$RUNNER_TEMP/guest.log"
+          grep -Fx 'PASS unwind guest: sequential affine Error take preserves identity' "$RUNNER_TEMP/guest.log"
+          node tests/bounded-scalar-array-dynamic.mjs | tee "$RUNNER_TEMP/array.log"
+          grep -Fx 'RUST_DYNAMIC_ARRAY_GUEST_PASS read=36 write=204 ordinary_throw=16' "$RUNNER_TEMP/array.log"
+          node tests/bounded-scalar-array-recovery.mjs | tee "$RUNNER_TEMP/recovery.log"
+          grep -Fx 'RUST_ARRAY_RECOVERY_GUEST_PASS accepted=528 rejected_preserved=231' "$RUNNER_TEMP/recovery.log"
+      - name: Replay parent formal models
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node formal/error-lifetime-reference.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          for file in error-root-arena-v1 error-scope-settlement-v1 error-owned-message-v1; do
+            timeout 30 z3 -smt2 "formal/$file.smt2" > "$RUNNER_TEMP/$file.out"
+            cat "$RUNNER_TEMP/$file.out"
+            case "$file" in
+              error-root-arena-v1|error-owned-message-v1) printf '%s\n' unsat unsat unsat unsat unsat sat sat sat;;
+              *) printf '%s\n' unsat unsat unsat unsat sat sat sat;;
+            esac | diff - "$RUNNER_TEMP/$file.out"
+          done
+          git diff --exit-code
+          git diff --cached --exit-code
+          test "$(git rev-parse HEAD)" = ba0fc8c11ac5effe08f91711bfd98829a433a8f7
+          test "$(git write-tree)" = aa790b3b55f49fef2fde599d80cdf780eb17159e
