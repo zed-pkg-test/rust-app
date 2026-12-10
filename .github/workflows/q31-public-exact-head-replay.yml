@@ -1,0 +1,101 @@
+name: Q31 public exact-head parent and machine proof replay
+on:
+  push:
+    branches: ['ci/q31-public-exact-head-replay-20261210']
+    paths: ['.github/workflows/q31-public-exact-head-replay.yml']
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: java
+            parent: 08559ac62eb2a080a3f5fc516842bc85c7623084
+            child: 629b9769d3a168bfd37a7f108096d2fe4c81627b
+          - backend: rs
+            parent: bae148925d984f43efecc6c492c2e66ba1e86743
+            child: 60a35cb19ae93adcfda30ceb85d13c54787833d6
+          - backend: net
+            parent: 9efcb2077a4969c241ac8662440c7ce2e04adf26
+            child: 05d5acebc5c78d29dec099cec9cfaceb74a64f3b
+          - backend: cranelift
+            parent: c91e9929ec15ec10a7d643cb21830a6d81d2d3d8
+            child: 64cea71be0f1d7487c887e7804d8b43654b19302
+          - backend: llvm
+            parent: 359ed7d45fdc39b01d20d6a11dfc0c2c539c5ed6
+            child: bf03d20ded866fa7ef741c516847732defc1e8b2
+          - backend: wasm
+            parent: ce103ce66c486b0fd5142b6dcf20d7bffff21279
+            child: df482466843b9f19fa429e4112e4d5ef94f3e8c1
+          - backend: js
+            parent: a5e636deee5c3b28e6dfb3db243dd86ec5849949
+            child: 0fba3fccbce9ab25f10c43f490499dfa34e8f56d
+          - backend: forge
+            parent: 14d9f7e4a237af84dd01665841d577b2f2a889e6
+            child: 78c4eb91f45adb85a2658691a4cde72105803aa2
+    env:
+      BACKEND: ${{ matrix.backend }}
+      PARENT: ${{ matrix.parent }}
+      CHILD: ${{ matrix.child }}
+    steps:
+      - name: Install solver and identify tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          gcc --version
+          clang --version
+      - name: Replay exact public parent and child models and C references
+        run: |
+          set -euo pipefail
+          case "$BACKEND" in java|rs|net|cranelift|llvm|wasm|js|forge) ;; *) exit 1;; esac
+          check_blob() { test "$(git hash-object "$1")" = "$2"; }
+          proof() {
+            local file="$1" expected="$2" actual
+            actual="$(timeout 90s z3 -smt2 "$file")"
+            printf '%s\n' "$actual"
+            test "$actual" = "$expected"
+          }
+          for role in parent child; do
+            if [ "$role" = parent ]; then head="$PARENT"; else head="$CHILD"; fi
+            test "${#head}" = 40
+            dir="$RUNNER_TEMP/q31-$role"
+            mkdir "$dir"
+            cd "$dir"
+            git init -q
+            git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$head"
+            git checkout -q --detach FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "$head"
+            test -z "$(git status --porcelain --untracked-files=all)"
+            git log -1 --format='SOURCE_HEAD_TREE %H %T'
+            check_blob formal/q31-chunk-admission.smt2 d73f550b62d78dc236f77ce2b51c811357e60f19
+            check_blob tests/q31-chunk-merge-invalid.c 354f661def6c5e3f35bf0c28c7ee5bf5e16238c6
+            check_blob tests/q31-chunk-merge-reference.c 5b2707979d6d5259075ccbdfc605ad1bf27ba4cd
+            check_blob formal/q31-finish-order.smt2 f9ff4aa6e1d244138da5ba471ea9c22ffe519a9f
+            proof formal/q31-chunk-admission.smt2 "$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat)"
+            proof formal/q31-finish-order.smt2 "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+            if [ "$role" = child ]; then
+              check_blob formal/q31-finish-machine.smt2 8635eb5d69ba9c01b544049fae237d584cff4e79
+              check_blob formal/q31-merge-machine.smt2 756496973b8ebb7878558e316d5b7e178d2a3c29
+              proof formal/q31-finish-machine.smt2 "$(printf '%s\n' unsat unsat unsat unsat sat sat sat)"
+              proof formal/q31-merge-machine.smt2 "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat)"
+            fi
+            for mode in gcc clang san; do
+              case "$mode" in gcc) cc=gcc; flags=(-O2);; clang) cc=clang; flags=(-O2);; san) cc=clang; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);; esac
+              "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-chunk-merge-invalid.c -o "$RUNNER_TEMP/q31-invalid"
+              out="$("$RUNNER_TEMP/q31-invalid")"
+              printf '%s\n' "$out"
+              test "$out" = 'Q31_INVALID_STATE_PASS states=1573 valid=199 pairs=2474329 admitted=16805 denied=2457524 alias_checks=4948658'
+              "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-chunk-merge-reference.c -o "$RUNNER_TEMP/q31-ref"
+              "$RUNNER_TEMP/q31-ref"
+            done
+            test "$(git rev-parse HEAD)" = "$head"
+            test -z "$(git status --porcelain --untracked-files=all)"
+            git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+            printf 'Q31_EXACT_PUBLIC_REPLAY_PASS %s %s %s\n' "$BACKEND" "$role" "$head"
+          done
