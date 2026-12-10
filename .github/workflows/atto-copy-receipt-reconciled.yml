@@ -1,0 +1,57 @@
+name: Public Rust copy rejection receipts and formal authority
+on:
+  push:
+    branches: ['ci/atto-copy-receipt-reconciled-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact public integrated Git tree
+        shell: bash
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
+          git init source
+          cd source
+          git fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 773022bf3b4d2b42445711c2a5bbbf0f38b03f3a
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 773022bf3b4d2b42445711c2a5bbbf0f38b03f3a
+          test "$(git write-tree)" = a6c6fc236a7e56622c5c9520a7d850e5ce2d8213
+          git fsck --no-dangling
+      - name: Execute actual receipt helper and reference
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test tests/copy_guest_receipt.test.mjs
+          node verification/copy_rejection_receipt_reference.mjs
+      - name: Execute formal models
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          p=verification/copy_authority
+          test "$(git hash-object "$p/copy-root-group-authority-v1.smt2")" = beb75e0ca22279ead3fc3b63ca74b5e8ccc53a40
+          test "$(git hash-object "$p/exclusive-overload-authority-v1.smt2")" = ec75b55c96e10d3557bffb114ab5d392f2e06339
+          a="$(z3 "$p/copy-root-group-authority-v1.smt2" | paste -sd ' ' -)"
+          b="$(z3 "$p/exclusive-overload-authority-v1.smt2" | paste -sd ' ' -)"
+          echo "$a"; echo "$b"
+          test "$a" = "unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat"
+          test "$b" = "unsat unsat unsat unsat unsat unsat unsat sat sat sat sat"
+      - name: Exercise actual compiler and guest receipt harness
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin attoc
+          node tests/copy_doublebang_guest.mjs
+          git diff --exit-code
+          git diff --cached --exit-code
