@@ -1,0 +1,58 @@
+name: Atto native admission stack exact qualification
+on:
+  push:
+    branches: [ci/atto-native-admission-461-458-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 461
+            head: e723986860df29df6243c6589c75e98d3921bc1d
+            tree: ceb2b69ab7497dbc6a036c8d4d2481efe5e1c9d7
+          - pr: 458
+            head: 602f6908a183f705f8b12b444d92bd2c45416853
+            tree: c66c5fcd8eda5663d4d5c5cee67e89a861289878
+    env:
+      EXPECTED_HEAD: ${{ matrix.head }}
+      EXPECTED_TREE: ${{ matrix.tree }}
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Verify public source tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git -C source status --porcelain)"
+          git -C source fsck --no-reflogs
+          git -C source rev-parse HEAD:native
+      - name: Pinned Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+      - name: Formatting
+        working-directory: source/native
+        run: cargo +1.100.1 fmt --all -- --check
+      - name: All native target tests
+        working-directory: source/native
+        run: cargo +1.100.1 test --locked --all-targets
+      - name: Strict native Clippy
+        working-directory: source/native
+        run: cargo +1.100.1 clippy --locked --all-targets -- -D warnings
+      - name: Actual native scalar object regression
+        working-directory: source/native
+        run: |
+          set -euo pipefail
+          cargo +1.100.1 run --locked --bin oresc -- contracts/atto-parity-v1/add.atto target/admission-parity.o
+          cc target/admission-parity.o -o target/admission-parity
+          set +e
+          target/admission-parity
+          code=$?
+          set -e
+          test "$code" -eq 42
