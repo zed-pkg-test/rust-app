@@ -1,0 +1,38 @@
+name: Exact public checked census wire producer
+on:
+  push:
+    branches: ['ci/atto-checked-census-wire-1833-20261210']
+    paths: ['.github/workflows/atto-checked-census-wire-1833.yml']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public commit and tree without credentials
+        shell: bash
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git ebf5c99d273bbc3e85ba171a58074fb24b586c81
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = ebf5c99d273bbc3e85ba171a58074fb24b586c81
+          test "$(git write-tree)" = 3b3a1a6f1971fb25bf83daab9efd36252e3bf804
+          git fsck --no-dangling
+          test -z "$(git status --porcelain)"
+      - name: Compile actual checked census exporter and execute focused regressions
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --test error_census_wire_v1 --test error_path_census -- --nocapture
+          git diff --exit-code
+          git diff --cached --exit-code
+          test "$(git rev-parse HEAD)" = ebf5c99d273bbc3e85ba171a58074fb24b586c81
+          test "$(git write-tree)" = 3b3a1a6f1971fb25bf83daab9efd36252e3bf804
