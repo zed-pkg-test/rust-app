@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 25
     defaults:
       run:
-        working-directory: forge-source
+        working-directory: oreslang-source.forge
     env:
       SOURCE_HEAD: 895479ea01080b878bfb25c9643ccab626ac8746
       SOURCE_TREE: 93020683450ade0dc299f1ea712be51b9658a0d8
@@ -35,8 +35,8 @@ jobs:
         working-directory: .
         run: |
           set -euo pipefail
-          mkdir "$GITHUB_WORKSPACE/forge-source"
-          cd "$GITHUB_WORKSPACE/forge-source"
+          mkdir "$GITHUB_WORKSPACE/oreslang-source.forge"
+          cd "$GITHUB_WORKSPACE/oreslang-source.forge"
           git init -q
           git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git "$SOURCE_HEAD"
           git checkout --detach FETCH_HEAD
