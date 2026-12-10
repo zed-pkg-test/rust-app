@@ -1,2 +1,3 @@
 Public-only test trigger for Cranelift source commit 6b692f98fb233384030da8a984c69498ab575548; verifies the source tree and proof/test blobs before executing formal models and owner storage tests. No source tree copied.
 Re-trigger after correcting exact owner source blob pin.
+Re-trigger stack proof after updating branch-local workflow.
