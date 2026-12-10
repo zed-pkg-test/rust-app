@@ -13,10 +13,10 @@ jobs:
           set -euo pipefail
           unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
           git init source
-          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 9edbb3b365aa394988bc1970b20ac3075c26f057
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git f3d18aa192d015ddb338d1eec5e5e6a350b30373
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 9edbb3b365aa394988bc1970b20ac3075c26f057
-          test "$(git -C source write-tree)" = 1d818d750d1a73c1f39abc687fb2cef8146a382c
+          test "$(git -C source rev-parse HEAD)" = f3d18aa192d015ddb338d1eec5e5e6a350b30373
+          test "$(git -C source write-tree)" = 6e44be76c950cd00d1d21d92d8f6358aafe7629a
           git -C source fsck --no-dangling
       - name: Compile actual exporter and execute direct declaration controls
         working-directory: source
@@ -27,5 +27,5 @@ jobs:
           cargo test --locked --lib actor_stack_bound::tests
           git diff --exit-code
           git diff --cached --exit-code
-          test "$(git rev-parse HEAD)" = 9edbb3b365aa394988bc1970b20ac3075c26f057
-          test "$(git write-tree)" = 1d818d750d1a73c1f39abc687fb2cef8146a382c
+          test "$(git rev-parse HEAD)" = f3d18aa192d015ddb338d1eec5e5e6a350b30373
+          test "$(git write-tree)" = 6e44be76c950cd00d1d21d92d8f6358aafe7629a
