@@ -124,7 +124,7 @@ jobs:
           test "$(git hash-object experiments/park-retire-gate-v1/ready_reservation.cpp)" = 3f3b79dc08d4a8b09c54d17facf7e4c63fe1d189
           test "$(git hash-object experiments/park-retire-gate-v1/partial_write_invariants.smt2)" = 1bb19769f1ed15ca3e46f947b3661ac824118f07
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           d=experiments/park-retire-gate-v1
           scratch=$(mktemp -d "$RUNNER_TEMP/stdio-partial.XXXXXX")
