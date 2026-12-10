@@ -1,0 +1,9 @@
+.github/**
+.vscode/**
+.gitignore
+.zpkg.*
+test/**
+scripts/**
+AGENTS.md
+SECURITY.md
+*.vsix

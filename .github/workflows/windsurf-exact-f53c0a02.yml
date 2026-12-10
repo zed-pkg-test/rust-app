@@ -1,0 +1,30 @@
+name: Public Windsurf exact-tree qualification
+on:
+  push:
+    branches: [ci/windsurf-exact-f53c0a02-20261210]
+  pull_request:
+    paths: ['.github/workflows/windsurf-exact-f53c0a02.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify complete mirror Git tree
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD:windproof)" = "fe1531e0b08730d233bdbe1d8378b2675fe2a513"
+          git ls-tree -r HEAD:windproof
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Execute original lint and all Node tests
+        working-directory: windproof
+        run: npm run check
+      - name: Package original VSIX
+        working-directory: windproof
+        run: npm run package
