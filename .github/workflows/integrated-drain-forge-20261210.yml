@@ -1,0 +1,77 @@
+name: Exact integrated terminal drain and Forge Array
+on:
+  push:
+    branches: ['ci/atto-integrated-drain-forge-20261210-1730']
+    paths: ['.github/workflows/integrated-drain-forge-20261210.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.js
+            sha: 0a9fa26e502e5d37c58e1fb519bf5a4dc641988d
+            tree: 927aed148856b8753ce118fc037447b61bfafa41
+            lane: js
+          - repo: atto-source.forge
+            sha: d88819dcad33b7f7e110b2f9e41e4fef33bbad87
+            tree: e14a2053b46eafe2db2a1ebd8ab5d14292316dd3
+            lane: forge
+    env:
+      SOURCE_REPO: ${{ matrix.repo }}
+      SOURCE_HEAD: ${{ matrix.sha }}
+      SOURCE_TREE: ${{ matrix.tree }}
+      LANE: ${{ matrix.lane }}
+    steps:
+      - name: Fetch public immutable source without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$SOURCE_REPO" in atto-source.js|atto-source.forge) ;; *) exit 1 ;; esac
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$SOURCE_REPO.git" "$SOURCE_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git fsck --full
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Set up Node for exact JS test
+        if: matrix.lane == 'js'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Run material source-owned qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          if [ "$LANE" = js ]; then
+            test "$(git hash-object src/actor-terminal-drain.mjs)" = ce1b68ee19786d57e1d8bd26590468f182811ce3
+            test "$(git hash-object tests/actor-terminal-drain-byte-domain.test.mjs)" = 0ee84a641b91330a7d49e517ca26352ae3e995e7
+            node --version
+            node --test tests/actor-terminal-drain-byte-domain.test.mjs | tee "$RUNNER_TEMP/js.log"
+            grep -F 'PASS JS bounded histories sequences=960800 steps=6565468 terminal=208149 refunds=7422' "$RUNNER_TEMP/js.log"
+          else
+            test "$(git hash-object .github/workflows/native-host-backed-array.yml)" = ccf32200a685ffb66bf9e65576925eff1e999657
+            export EXPECTED_HEAD="$SOURCE_HEAD"
+            # Replay the exact source-owned material step, with no credential-bearing checkout.
+            ruby -ryaml -e 'y=YAML.load_file(ARGV[0]); steps=y.fetch("jobs").fetch("guest").fetch("steps"); s=steps.select{|v|v["name"]=="Build actual compiler, link guest to physical allocation scope, verify scrub and free"}; abort unless s.size==1; print s.first.fetch("run")' .github/workflows/native-host-backed-array.yml > "$RUNNER_TEMP/forge-material.sh"
+            test -s "$RUNNER_TEMP/forge-material.sh"
+            bash "$RUNNER_TEMP/forge-material.sh"
+          fi
+      - name: Verify exact source after qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git write-tree)" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
