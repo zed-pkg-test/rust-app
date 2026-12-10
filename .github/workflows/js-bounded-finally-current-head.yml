@@ -45,7 +45,7 @@ jobs:
           diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
           cat "$RUNNER_TEMP/actual"
           timeout 60 z3 -smt2 formal/caught-arithmetic-type.smt2 > "$RUNNER_TEMP/caught.actual"
-          printf '%s\\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/caught.expected"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/caught.expected"
           diff -u "$RUNNER_TEMP/caught.expected" "$RUNNER_TEMP/caught.actual"
       - name: Execute actual generated ESM and regression tests
         run: |
