@@ -1,0 +1,1 @@
+Trigger corrected exact commit 89c128a690592324ba55b520dc74055e08591052 qualification. The test workflow parses solver tokens independent of trailing newline.
