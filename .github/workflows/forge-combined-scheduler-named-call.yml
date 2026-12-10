@@ -1,0 +1,57 @@
+name: Forge combined scheduler and named call public replay
+on:
+  push:
+    branches: [ci/forge-combined-scheduler-named-call-20261210]
+    paths: [.github/workflows/forge-combined-scheduler-named-call.yml]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compiler: g++
+            san: 'OFF'
+          - compiler: clang++
+            san: 'ON'
+    steps:
+      - name: Fetch and verify public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git f85be585404fd7aa9a67c250146c830175d4df63
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f85be585404fd7aa9a67c250146c830175d4df63
+          git fsck --full --strict
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object runtime/ActorCooperativeScheduler.hpp)" = a1f066c853f85e2f90713f1e8d86d6a93dda0dc7
+          test "$(git hash-object runtime/SharedSpaceDispatch.hpp)" = 4b4b52a1a733ca44af925dc9d744f015da5237b1
+          test "$(git hash-object compiler/frontend.cpp)" = 249c871dac030911662dd094af580601ee79cf9b
+      - name: Execute focused compiler and scheduler regressions
+        env:
+          CXX: ${{ matrix.compiler }}
+          SAN: ${{ matrix.san }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake ninja-build libssl-dev libsqlite3-dev
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DBUILD_TESTING=ON -DCMAKE_CXX_COMPILER="$CXX" -DATTO_FORGE_SANITIZERS="$SAN" -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build "$RUNNER_TEMP/build" --target oresforge oresforge_cooperative_actor_scheduler --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error -R '^(oresforge_named_value_call_guest_42|oresforge_native_asm_executable|forge_cooperative_actor_scheduler_host_v1)$'
+      - name: Execute full regression suite
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cmake --build "$RUNNER_TEMP/build" --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error
+          test "$(git rev-parse HEAD)" = f85be585404fd7aa9a67c250146c830175d4df63
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
