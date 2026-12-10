@@ -1,0 +1,54 @@
+name: Public Atto Rust integrated mailbox reference
+on:
+  push:
+    branches: ['ci/atto-rust-mailbox-writer-integrated-9b723cfd-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: '9b723cfd3f17df5ef1ce2de75052c1bc714bc08b'
+      EXPECTED_TREE: '0b4783b018fd6bc10250d2d174cceabc59c7e1d9'
+    steps:
+      - name: Source-free Rust capacity
+        run: |
+          set -euo pipefail
+          rustc --version
+          printf 'fn main() {}\n' > "$RUNNER_TEMP/probe.rs"
+          rustc "$RUNNER_TEMP/probe.rs" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+      - name: Fetch anonymous exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          git fsck --full
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object .github/workflows/mailbox-writer-guard-v1.yml)" = 'f42822021480d800bba3ac1f294dfcdd30fc5a18'
+          test "$(git hash-object experiments/mailbox-writer-guard-v1.rs)" = '852e1c7d7812a25e99ddc25085d2deed699fadc8'
+          test "$(git hash-object experiments/lexical-child-debt-v1.rs)" = '39ae00b520c42015a6ce853907e477576b85cb5e'
+          test "$(git hash-object experiments/mailbox-writer-guard-compile-fail-v1.sh)" = '09c30c1f8cb94ce66451c7a61966d699d42b520c'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute Rust writer guard and lexical debt references
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" experiments/mailbox-writer-guard-v1.rs -o "$RUNNER_TEMP/guard-$opt"
+            timeout 30 "$RUNNER_TEMP/guard-$opt" --nocapture | tee "$RUNNER_TEMP/guard-$opt.txt"
+            grep -F '6 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/guard-$opt.txt"
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" experiments/lexical-child-debt-v1.rs -o "$RUNNER_TEMP/lexical-$opt"
+            timeout 30 "$RUNNER_TEMP/lexical-$opt" --nocapture | tee "$RUNNER_TEMP/lexical-$opt.txt"
+            grep -F '5 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/lexical-$opt.txt"
+          done
+          bash experiments/mailbox-writer-guard-compile-fail-v1.sh
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          git diff --exit-code HEAD --
+          echo 'INTEGRATED_RUST_MAILBOX_REFERENCE_PASS tests=22'
