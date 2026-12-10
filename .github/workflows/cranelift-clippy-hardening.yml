@@ -34,3 +34,4 @@ jobs:
       - name: Full locked all-target tests
         working-directory: ${{ runner.temp }}/source
         run: cargo test --locked --all-targets
+\n# Retrigger exact-head public qualification after registering the workflow on the default branch.\n
