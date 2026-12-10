@@ -1,0 +1,41 @@
+name: Atto signed remainder proof mirror (source-free)
+on:
+  pull_request:
+    paths:
+      - 'atto-replay/**'
+      - '.github/workflows/atto-signed-remainder-proof.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Execute exact Atto proof artifacts
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git hash-object atto-replay/signed-remainder-bridge-v1.smt2)" = "34286ab7a6469e9570f91309a6ceeaf5a237bfae"
+          test "$(git hash-object atto-replay/signed-remainder-restoring-step-v1.smt2)" = "0293153bf8771cbfe2b1232aabfde8e6e7ff32f5"
+          test "$(git hash-object atto-replay/signed-remainder-restoring-reference-v1.mjs)" = "afede4cf538407b1b7f32d674f2fed14e3a0e6c3"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3 nodejs
+          z3 --version
+          node --version
+          timeout 60s z3 -smt2 atto-replay/signed-remainder-bridge-v1.smt2 > "$RUNNER_TEMP/bridge.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/bridge.out"
+          timeout 60s z3 -smt2 atto-replay/signed-remainder-restoring-step-v1.smt2 > "$RUNNER_TEMP/step.out"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat unsat unsat unsat | diff - "$RUNNER_TEMP/step.out"
+          result=$(timeout 60s node atto-replay/signed-remainder-restoring-reference-v1.mjs)
+          test "$result" = 'RESTORING_REFERENCE_PASS reduced=65280 excluded=256 full=100156 fullExcluded=13 steps=16512 strict=128 subtract=8256 dropped=8255'
+          echo "$result"
+          git diff --exit-code HEAD --
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          echo ATTO_SIGNED_REMAINDER_CARRIER_PASS

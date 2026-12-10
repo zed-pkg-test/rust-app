@@ -1,0 +1,62 @@
+name: Atto Rust exact-head normalization proof (public source, no token)
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-rust-normalization-proof.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch exact public Rust proof commit without credentials
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/atto-lang/atto-source.rs.git "$RUNNER_TEMP/atto-rust"
+          git -C "$RUNNER_TEMP/atto-rust" fetch --no-tags origin formal/normalization-current-main-20261210
+          git -C "$RUNNER_TEMP/atto-rust" checkout --detach 9aa6c662a2aa2fbc95f5e175bf5bdd876c1c723f
+          test "$(git -C "$RUNNER_TEMP/atto-rust" rev-parse HEAD)" = 9aa6c662a2aa2fbc95f5e175bf5bdd876c1c723f
+          git -C "$RUNNER_TEMP/atto-rust" log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute exact Rust proof and mutation controls
+        working-directory: ${{ runner.temp }}/atto-rust
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/named_integer_normalization.smt2)" = ae8b4b17414d1592501e8493c68a764a320ef004
+          test "$(git hash-object verification/named_integer_normalization_bv.smt2)" = b0be94e45b7e552e857744b63890ab810fee1ada
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          timeout 60s z3 -smt2 verification/named_integer_normalization.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof.out"
+          timeout 60s z3 -smt2 verification/named_integer_normalization_bv.smt2 > "$RUNNER_TEMP/proof-bv.out" 2> "$RUNNER_TEMP/proof-bv.err"
+          test ! -s "$RUNNER_TEMP/proof-bv.err"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof-bv.out"
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          cases = [
+              ("named_integer_normalization.smt2", "(ite (< r 0) (ite (> d 0) (+ r d) (- r d)) r)", 8,
+               [("no-adjustment", "r", 0), ("always-add", "(ite (< r 0) (+ r d) r)", 0), ("adjust-positive", "(+ r mag)", 3)]),
+              ("named_integer_normalization_bv.smt2", "(ite (bvslt r zero) (ite (bvsgt d zero) (bvadd r d) (bvsub r d)) r)", 7,
+               [("no-adjustment", "r", 0), ("always-add", "(ite (bvslt r zero) (bvadd r d) r)", 0), ("adjust-positive", "(bvadd r ((_ extract 63 0) mag))", 2)]),
+          ]
+          for name, original, count, mutants in cases:
+              model = (Path("verification") / name).read_text()
+              if model.count(original) != 1:
+                  raise SystemExit("mutation target is not unique: " + name)
+              for tag, replacement, query in mutants:
+                  run = subprocess.run(["z3", "-in", "-smt2"], input=model.replace(original, replacement, 1),
+                                       text=True, capture_output=True, timeout=60, check=True)
+                  out = run.stdout.splitlines()
+                  if run.stderr or len(out) != count or any(x not in ("sat", "unsat") for x in out) or out[query] != "sat":
+                      raise SystemExit(f"undetected or invalid mutation: {name} {tag}: {out}")
+                  print(f"NORMALIZATION_MUTANT_DETECTED {name} {tag} query={query+1}")
+          PY
+          test "$(git rev-parse HEAD)" = 9aa6c662a2aa2fbc95f5e175bf5bdd876c1c723f
+          git diff --exit-code HEAD --
+          echo ATTO_RUST_NORMALIZATION_EXACT_HEAD_PASS
