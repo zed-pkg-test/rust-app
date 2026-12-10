@@ -1,0 +1,34 @@
+name: Atto JS all declaration permutations exact-tree test
+on:
+  push:
+    branches: [ci/atto-js-all-denote-orders-20261210-v1]
+permissions:
+  contents: read
+jobs:
+  graph:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Verify exact public tree and replay all orders
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 4f0a482ab9f1940b7fd49f93d4cacdb8d9ad5993
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4f0a482ab9f1940b7fd49f93d4cacdb8d9ad5993
+          test "$(git rev-parse HEAD^{tree})" = 4226682f9f6817a145dee2dcb830cbf88f073138
+          git fsck --full
+          test "$(git hash-object tests/scalar-denotation-graph-parity.test.mjs)" = 4a8d85d7888781f907e894f3b8e52797ee41827d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain)"
+          node --test tests/scalar-denotation-graph-parity.test.mjs tests/denote-scalar-types-v2.test.mjs tests/primitive-boolean-alias-program-v2.test.mjs | tee "$RUNNER_TEMP/default.txt"
+          node --jitless --test tests/scalar-denotation-graph-parity.test.mjs | tee "$RUNNER_TEMP/jitless.txt"
+          for log in "$RUNNER_TEMP/default.txt" "$RUNNER_TEMP/jitless.txt"; do
+            grep -Fx '# DENOTE_GRAPH_PARITY graphs=216 accepted_orders=300 rejected_orders=996 guest_calls=1350 initializer_rejects=900' "$log"
+          done
+          test -z "$(git status --porcelain)"
