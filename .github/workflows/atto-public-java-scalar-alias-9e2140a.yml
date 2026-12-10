@@ -10,8 +10,8 @@ jobs:
     timeout-minutes: 35
     env:
       GIT_TERMINAL_PROMPT: '0'
-      SOURCE_SHA: 2276700ad52d112da9798737698f286234551bc7
-      SOURCE_TREE: 530e504857f50c9889d200aac55b1d66c2365464
+      SOURCE_SHA: ba519b4a5d9c80fbef794714b8a35d99c7c37807
+      SOURCE_TREE: fe7b6451e0b994e1c8b87a7972c755d63eced85a
     steps:
       - name: Fetch and verify immutable public source
         run: |
@@ -21,7 +21,7 @@ jobs:
           git -C source checkout --detach FETCH_HEAD
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
           test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
-          test "$(git -C source hash-object src/test/java/dev/oreslang/ScalarAliasLocalParityTest.java)" = 79233d8c794015c8f8a311a02185dc89e4774a05
+          test "$(git -C source hash-object src/test/java/dev/oreslang/ScalarAliasLocalParityTest.java)" = 9c6442f4495d02c10dbf045e21396f1ea878e8b3
           test "$(git -C source hash-object src/test/java/dev/oreslang/tool/ToolManifestV1Test.java)" = fbb4a8cca7c66b5d70df29000463412542632ebf
           printf 'SOURCE_SHA=%s\nSOURCE_TREE=%s\n' "$SOURCE_SHA" "$SOURCE_TREE"
       - name: Set up GraalVM
