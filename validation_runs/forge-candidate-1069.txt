@@ -1,0 +1,2 @@
+Candidate atto-lang/atto-source.forge commit 89c128a690592324ba55b520dc74055e08591052; tree 4b6c5db64388356f6630823633b07ade00bd2739.
+Public source is fetched anonymously by the workflow; no credential is used.
