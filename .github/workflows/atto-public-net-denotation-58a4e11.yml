@@ -7,11 +7,11 @@ permissions:
 jobs:
   cil:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       GIT_TERMINAL_PROMPT: '0'
-      SOURCE_SHA: 1e5b912649852229717e831406cc75b5c08fff7c
-      SOURCE_TREE: 27fb7148a394926a6e0538c5febbd5752462fe22
+      SOURCE_SHA: 8e77747213a80c8f32564aa0d52b5c34a777a583
+      SOURCE_TREE: b296b1b72835f8ee58f5d0763815364b4b3e6cb9
     steps:
       - name: Verify immutable public source
         run: |
@@ -21,12 +21,12 @@ jobs:
           git -C source checkout --detach FETCH_HEAD
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
           test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
-          test "$(git -C source hash-object compiler/Atto.Cil.Compiler/Program.cs)" = 18f0f20ef8ca97b4b34deac6f4ce6d3144d1366b
-          test "$(git -C source hash-object scripts/test-scalar-denotation-cil.sh)" = 7b562efbb410674828ae28dbf8a45cafbdc2ceb3
+          test "$(git -C source hash-object compiler/Atto.Cil.Compiler/Program.cs)" = cb055fb91a16bacae60f7925303783cc35c665c1
+          test "$(git -C source hash-object scripts/test-scalar-denotation-cil.sh)" = afbf66776f936b7d245550f68cf679b8e51918ec
       - name: Execute typed CIL scalar denotation guests
         working-directory: source
         run: |
           set -euo pipefail
           dotnet --info
-          bash scripts/test-scalar-denotation-cil.sh
+          QUALIFY_NATIVE_AOT=1 bash scripts/test-scalar-denotation-cil.sh
           git diff --exit-code
