@@ -1,0 +1,2 @@
+Public-only trigger for Cranelift #940 exact source f036f709e6eb5a2a1534bc2aeff0dfec0d73aaeb, source tree e8fe7c091cca271ea5628ce908135cd5e84c132a, and six immutable provider revisions. No source tree copied into carrier repository.
+Re-trigger after correcting immutable Cargo/test blob pins.
