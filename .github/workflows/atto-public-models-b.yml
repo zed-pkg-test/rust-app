@@ -1,0 +1,91 @@
+name: Public Atto exact-head model qualification
+on:
+  push:
+    branches: [qualification/atto-public-models-20261210b]
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: hdl
+            repo: atto-source.hdl
+            sha: b9f8f675455c07a5ca22aca01fb9846263b647b1
+          - lane: guard
+            repo: atto-platform-conformance
+            sha: 000a2fa4cbb6f9a4c90c9e8df4c6f58df9335aeb
+          - lane: stdio
+            repo: atto-platform-conformance
+            sha: d6e0cd70c51d08b810e57307d6543eeb242bce13
+          - lane: lease
+            repo: atto-platform-conformance
+            sha: a1625ba95ac0501fec84c242759504eb3226a82e
+    steps:
+      - name: Fetch exact public commit without credentials
+        env:
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute independently reviewed model commands
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          cd source
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          replay() {
+            local f="$1" u="$2" s="$3"
+            git hash-object "$f"
+            timeout 60s z3 -smt2 "$f" > "$RUNNER_TEMP/out"
+            cat "$RUNNER_TEMP/out"
+            { for ((i=0;i<u;i++)); do echo unsat; done; for ((i=0;i<s;i++)); do echo sat; done; } > "$RUNNER_TEMP/expected"
+            diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/out"
+          }
+          case "$LANE" in
+            hdl)
+              test "$(git hash-object formal/q15-accumulator-induction.smt2)" = 4bde8800e4aee974c6f3f4448a3f8b8f1cddda30
+              timeout 60s z3 -smt2 formal/q15-accumulator-induction.smt2 > "$RUNNER_TEMP/out"
+              cat "$RUNNER_TEMP/out"
+              printf '%s\n' sat unsat sat sat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/out"
+              ;;
+            guard)
+              replay verification/scalar_guard_order.smt2 6 5
+              ;;
+            stdio)
+              replay formal/stdio-append-atomic-u64-v1.smt2 4 4
+              replay formal/stdio-two-producer-v1.smt2 3 3
+              ;;
+            lease)
+              replay verification/lease_u64.smt2 8 5
+              replay verification/lease_inductive.smt2 9 6
+              replay verification/lease_signed_refinement.smt2 9 5
+              cd verification
+              g++ -std=c++20 -O2 -Wall -Wextra -Werror lease_state_model.cpp -o "$RUNNER_TEMP/model"
+              "$RUNNER_TEMP/model"
+              for file in lease_acceptance_oracle lease_reachability lease_concurrent publication_fixed; do
+                g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread "$file.cpp" -o "$RUNNER_TEMP/test"
+                "$RUNNER_TEMP/test"
+                g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=undefined -fno-sanitize-recover=all "$file.cpp" -o "$RUNNER_TEMP/test"
+                "$RUNNER_TEMP/test"
+              done
+              python3 check_publication_interleavings.py
+              cd ..
+              ;;
+            *) exit 1;;
+          esac
+          git diff --exit-code HEAD --
+          echo "HOST_MODEL_ONLY_PASS $LANE"
