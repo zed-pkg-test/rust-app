@@ -1,0 +1,93 @@
+name: Reconciled JS checked multiply and typed traps
+on:
+  push:
+    branches: [ci/js-reconciled-mul-trap-20261210]
+permissions: {}
+jobs:
+  js-959:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch immutable public candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git '89ea37b8f8e26d3820e61b7eb31246acdf5ca7be'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '89ea37b8f8e26d3820e61b7eb31246acdf5ca7be'
+          test "$(git rev-parse 'HEAD^{tree}')" = '4e6fc8086828dd2a562e51c883055f27f79583e9'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact-head inherited and new regression gates
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --test tests/attached-explicit-make.test.mjs tests/attached-fixed-binding.test.mjs tests/attached-fixed-binding-differential.test.mjs tests/attached-binding-replacement.test.mjs tests/contextual-constructor-plan-exhaustive.test.mjs tests/attached-constructor-delegation.test.mjs tests/vrtl-scalar.test.mjs
+          node --jitless --test tests/vrtl-scalar.test.mjs
+          test "$(git hash-object tests/dynamic-mul.mjs)" = 39421751025cccc0174f96298751a669c5e210f0
+          test "$(git hash-object tests/dynamic-mul-controls.mjs)" = 4e5a330cdd7db3a067637ec7797fbbc05a855136
+          node tests/dynamic-mul.mjs --inventory
+          node tests/dynamic-mul-controls.mjs
+          node --jitless tests/dynamic-mul-controls.mjs
+          node tests/dynamic-mul.mjs | tee "$RUNNER_TEMP/default.log"
+          node --jitless tests/dynamic-mul.mjs | tee "$RUNNER_TEMP/jitless.log"
+          grep -Fx 'JS_DYNAMIC_MUL_PASS cases=338 variants=2 values=198 overflows=140' "$RUNNER_TEMP/default.log"
+          cmp "$RUNNER_TEMP/default.log" "$RUNNER_TEMP/jitless.log"
+          npm test
+          npm run check
+          npm run parity:js
+          npm run parity:numeric-js
+          test "$(git rev-parse HEAD)" = '89ea37b8f8e26d3820e61b7eb31246acdf5ca7be'
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  js-961:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch immutable public candidate
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git 'd9e24a9d41117f27ce1f0a9dfc2cccb4f096f941'
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 'd9e24a9d41117f27ce1f0a9dfc2cccb4f096f941'
+          test "$(git rev-parse 'HEAD^{tree}')" = 'ba1ac75e9c75a8324100c3678beefef7175be82f'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact-head inherited and new regression gates
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --test tests/attached-explicit-make.test.mjs tests/attached-fixed-binding.test.mjs tests/attached-fixed-binding-differential.test.mjs tests/attached-binding-replacement.test.mjs tests/contextual-constructor-plan-exhaustive.test.mjs tests/attached-constructor-delegation.test.mjs tests/vrtl-scalar.test.mjs
+          node --jitless --test tests/vrtl-scalar.test.mjs
+          test "$(git hash-object tests/dynamic-mul.mjs)" = 39421751025cccc0174f96298751a669c5e210f0
+          test "$(git hash-object tests/dynamic-mul-controls.mjs)" = 4e5a330cdd7db3a067637ec7797fbbc05a855136
+          node tests/dynamic-mul.mjs --inventory
+          node tests/dynamic-mul-controls.mjs
+          node --jitless tests/dynamic-mul-controls.mjs
+          node tests/dynamic-mul.mjs | tee "$RUNNER_TEMP/default.log"
+          node --jitless tests/dynamic-mul.mjs | tee "$RUNNER_TEMP/jitless.log"
+          grep -Fx 'JS_DYNAMIC_MUL_PASS cases=338 variants=2 values=198 overflows=140' "$RUNNER_TEMP/default.log"
+          cmp "$RUNNER_TEMP/default.log" "$RUNNER_TEMP/jitless.log"
+          test "$(git hash-object tests/typed-mul-trap.mjs)" = 8f98921ac7d90cf066853f4feadba5c56f21e24d
+          node tests/typed-mul-trap.mjs | tee "$RUNNER_TEMP/typed.log"
+          node --jitless tests/typed-mul-trap.mjs | tee "$RUNNER_TEMP/typed-jitless.log"
+          grep -Fx 'JS_TYPED_MUL_TRAP_PASS calls=845 values=99 overflows=70 foreign=5 terminal=1 reuse=1' "$RUNNER_TEMP/typed.log"
+          cmp "$RUNNER_TEMP/typed.log" "$RUNNER_TEMP/typed-jitless.log"
+          npm test
+          npm run check
+          npm run parity:js
+          npm run parity:numeric-js
+          test "$(git rev-parse HEAD)" = 'd9e24a9d41117f27ce1f0a9dfc2cccb4f096f941'
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
