@@ -1,0 +1,171 @@
+name: Atto typed overflow recovery public parity replay
+on:
+  push:
+    branches: [ci/atto-typed-recovery-parity-20261210]
+permissions:
+  contents: read
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Exact public tree verification
+        working-directory: .
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 6231f8971741ae1319a7cf065ace324fe2df1ca3
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 6231f8971741ae1319a7cf065ace324fe2df1ca3
+          test "$(git -C source rev-parse HEAD^{tree})" = 78b1a6ead398af3d0e67c892588f84e84513176c
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/typed-overflow-source-v1.yml)" = 43585cb91daae185f2e0ebc24dce20e6c21204d1
+          test -z "$(git -C source status --porcelain)"
+      - name: Verify exact head and build actual LLVM compiler
+        env:
+          EXPECTED: '6231f8971741ae1319a7cf065ace324fe2df1ca3'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y llvm-18-dev clang-18 clang cmake ninja-build binutils
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config-18 --cmakedir)"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          sha256sum "$RUNNER_TEMP/build/oreslang-llvmc"
+      - name: Fetch public immutable conformance corpus
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/conformance"
+          git -C "$RUNNER_TEMP/conformance" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 8d7cef4b0403330905539b1b9f64ebd8cef3388a
+          git -C "$RUNNER_TEMP/conformance" checkout --detach FETCH_HEAD
+      - name: Compile unchanged sources to verified IR and execute native objects
+        run: |
+          set -euo pipefail
+          bash tests/typed_overflow_recovery_v1.sh "$RUNNER_TEMP/build/oreslang-llvmc" "$RUNNER_TEMP/conformance/fixtures/typed-overflow-recovery/v1"
+          test "$(git status --porcelain --untracked-files=all)" = ""
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  rs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Exact public tree verification
+        working-directory: .
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 4175757951d7e14aec41a7c901174e939a8f6581
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 4175757951d7e14aec41a7c901174e939a8f6581
+          test "$(git -C source rev-parse HEAD^{tree})" = 573fa3d136e3ae9aeee8fcfb7a9f9d31092fb76e
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/typed-overflow-wasm-v1.yml)" = dade711499ba205cb537bbc11e23bec5b76c4505
+          test -z "$(git -C source status --porcelain)"
+      - name: Build actual Rust compiler
+        env:
+          EXPECTED: '4175757951d7e14aec41a7c901174e939a8f6581'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --version
+          cargo build --locked --release --bin attoc --target-dir "$RUNNER_TEMP/build"
+          sha256sum "$RUNNER_TEMP/build/release/attoc"
+      - name: Fetch public exact conformance fixture
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/fixture"
+          git -C "$RUNNER_TEMP/fixture" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 397adb1457bcc24df855b91bc0f7965f1d8057c5
+          git -C "$RUNNER_TEMP/fixture" checkout --detach FETCH_HEAD
+      - name: Prove arithmetic guard formulas and reduced-width multiplication
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          test "$(git hash-object formal/typed_overflow_wasm_guard_v1.smt2)" = 13d5fc6e22a4b400c29d3e9c77331830801e0ac2
+          z3 -smt2 formal/typed_overflow_wasm_guard_v1.smt2 > "$RUNNER_TEMP/guard.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/guard.expected"
+          diff -u "$RUNNER_TEMP/guard.expected" "$RUNNER_TEMP/guard.actual"
+          echo 'RUST_GUARD_MODEL_PASS unsat=6 sat=4 mul_width=8'
+          test "$(git hash-object formal/typed_overflow_mul_fullwidth_v1.smt2)" = 55e32f13446a3dc0b26ccb8f555f615c8142def1
+          z3 -smt2 formal/typed_overflow_mul_fullwidth_v1.smt2 > "$RUNNER_TEMP/mul.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/mul.expected"
+          diff -u "$RUNNER_TEMP/mul.expected" "$RUNNER_TEMP/mul.actual"
+          echo 'RUST_MUL_REFINEMENT_LEMMAS_PASS unsat=6 sat=3 width=64'
+      - name: Execute Rust-generated Wasm and rejection controls
+        run: |
+          set -euo pipefail
+          bash tests/typed_overflow_wasm_v1.sh "$RUNNER_TEMP/build/release/attoc" "$RUNNER_TEMP/fixture/fixtures/nested-typed-recovery"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EXPECTED_HEAD: '9249c7a3766b14de723ff3f74f05ba416d3d1738'
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Exact public tree verification
+        working-directory: .
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 9249c7a3766b14de723ff3f74f05ba416d3d1738
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 9249c7a3766b14de723ff3f74f05ba416d3d1738
+          test "$(git -C source rev-parse HEAD^{tree})" = f8f3347ec495a0f5d14fcc0479d604fa91eb8f20
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/typed-mul-trap.yml)" = 89ebef48b4c917aef68058a1340fe1ba372c838c
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Admit exact source and verify candidate inventory
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/test/java/dev/oreslang/TypedMulTrapPlan.java)" = 108fa45c3e82583b36cbe35f45fff83337ca7fe6
+          test "$(git hash-object src/test/java/dev/oreslang/TypedMulTrapMatrixTest.java)" = b8f50fe151d67b6bae84f42cb04157de95240d31
+          test "$(git hash-object src/test/java/dev/oreslang/tool/ToolManifestV1Test.java)" = fbb4a8cca7c66b5d70df29000463412542632ebf
+          mkdir "$RUNNER_TEMP/typed-plan"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/typed-plan" src/test/java/dev/oreslang/TypedMulTrapPlan.java
+          java -cp "$RUNNER_TEMP/typed-plan" dev.oreslang.TypedMulTrapPlan
+          java -Xint -cp "$RUNNER_TEMP/typed-plan" dev.oreslang.TypedMulTrapPlan
+      - name: Execute actual typed multiplication and terminal panic guests
+        run: |
+          set -euo pipefail
+          rm -f target/surefire-reports/TEST-dev.oreslang.TypedMulTrapMatrixTest.xml target/surefire-reports/TEST-dev.oreslang.tool.ToolManifestV1Test.xml
+          mvn -B -ntp -Dtest=TypedMulTrapMatrixTest,ToolManifestV1Test -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test | tee "$RUNNER_TEMP/typed-mul.log"
+          grep -Fx 'JAVA_TYPED_MUL_TRAP_PASS spelling=trap values=99 overflows=70' "$RUNNER_TEMP/typed-mul.log"
+          grep -Fx 'JAVA_TYPED_MUL_TRAP_PASS spelling=trap! values=99 overflows=70' "$RUNNER_TEMP/typed-mul.log"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          r = ET.parse('target/surefire-reports/TEST-dev.oreslang.TypedMulTrapMatrixTest.xml').getroot()
+          assert (r.get('tests'), r.get('failures'), r.get('errors'), r.get('skipped')) == ('3','0','0','0')
+          assert {x.get('name') for x in r.findall('testcase')} == {'ordinaryTrap','bangTrap','panicRemainsTerminal'}
+          m = ET.parse('target/surefire-reports/TEST-dev.oreslang.tool.ToolManifestV1Test.xml').getroot()
+          assert (m.get('tests'),m.get('failures'),m.get('errors'),m.get('skipped')) == ('6','0','0','0')
+          assert 'rejectsMalformedUnicodeAndInvalidParameterIdentifiers' in {x.get('name') for x in m.findall('testcase')}
+          PY
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'JAVA_TYPED_MUL_TRAP_GUEST_PASS cases=338 terminal_control=1 NativeAOT=NOT_EXECUTED'
