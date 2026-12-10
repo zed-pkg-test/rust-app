@@ -1,0 +1,34 @@
+name: Atto Q15 ARM NEON exact public reference
+on:
+  push:
+    branches: [ci/atto-q15-neon-20261210]
+    paths: [.github/workflows/atto-q15-neon-20261210.yml]
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Install solver and AArch64 emulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3 gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+          z3 --version
+          qemu-aarch64 --version
+      - name: Verify exact public blobs and replay
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          mkdir -p formal/q15-neon .github/workflows
+          sha=331c771c9f3212967f3f2eed01ccabe2752c8652
+          while read -r file expected; do
+            curl --fail --silent --show-error --location --max-time 40 "https://raw.githubusercontent.com/atto-lang/atto-source.llvm/$sha/$file" -o "$file"
+            test "$(git hash-object "$file")" = "$expected"
+            printf 'EXACT_BLOB %s %s\n' "$file" "$expected"
+          done <<'FILES'
+          formal/q15-neon/pair.smt2 3ab9a93231bd6b4512e663b83f3f5300ba9d46d9
+          formal/q15-neon/reference.c 0459d44efe8ca36f52d887f5cf06b6bcfc0b37d2
+          formal/q15-neon/run.sh 0d3841d24e27097e610d9fc9430d39720fa3950e
+          .github/workflows/q15-neon-reference.yml 74c7d0afcbe3fe4edb43519412d66fef0db477c3
+          FILES
+          bash formal/q15-neon/run.sh
