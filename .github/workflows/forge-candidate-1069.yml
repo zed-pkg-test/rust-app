@@ -1,7 +1,7 @@
 name: Forge candidate 1069 named-binding and cross-pool proof qualification
 on:
   push:
-    branches: [forge-candidate-1069-run-20261210, forge-candidate-1075-final-20261210]
+    branches: [forge-candidate-1069-run-20261210, forge-candidate-1075-final2-20261210]
   pull_request:
     branches: [main]
     paths: ['.github/workflows/forge-candidate-1069.yml']
@@ -130,7 +130,7 @@ jobs:
             CXX="$cxx" timeout 900 python3 tests/run_cross_pool_native.py runtime/MultiPoolReservationLedgerV1.hpp tests/cross_pool_native.cpp | tee "$RUNNER_TEMP/cross-$cxx.out"
             grep -Fx 'CROSS_POOL_NATIVE_MATRIX_PASS modes=3 cases=192000 mutants=6' "$RUNNER_TEMP/cross-$cxx.out"
           done
-          test "$(git rev-parse HEAD)" = a633047afb6192a820e0bebc6d95951a308b3fd1
-          test "$(git rev-parse HEAD^{tree})" = dc2a1342bec6d9b53c4b48e43b22e72517cb7bed
+          test "$(git rev-parse HEAD)" = 5f29c43c181e2a0ea298b114abdca27b76f5d228
+          test "$(git rev-parse HEAD^{tree})" = 7ad9b0ed64cbeee392dffc9f3215b687e90a5b5d
           test -z "$(git status --porcelain --untracked-files=all)"
-          echo FORGE_CANDIDATE_1069_ALT_ORG_NATIVE_AND_FORMAL_PASS
+          echo FORGE_CANDIDATE_1075_ALT_ORG_NATIVE_AND_FORMAL_PASS
