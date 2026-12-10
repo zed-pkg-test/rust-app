@@ -1,0 +1,38 @@
+name: Atto public JS checked multiplication guest parity
+on:
+  push:
+    branches: [ci/atto-js-dynamic-mul-20261210-c64b6e3]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Verify exact public tree and execute guest
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git c64b6e38edff67e0057f47460b83f8830bef03b7
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = c64b6e38edff67e0057f47460b83f8830bef03b7
+          test "$(git rev-parse HEAD^{tree})" = 84086f8c3406a9f06ad0e66df95299c6393fd77a
+          git fsck --full
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object tests/dynamic-mul.mjs)" = 39421751025cccc0174f96298751a669c5e210f0
+          test "$(git hash-object tests/dynamic-mul-controls.mjs)" = 4e5a330cdd7db3a067637ec7797fbbc05a855136
+          node tests/dynamic-mul.mjs --inventory
+          node tests/dynamic-mul-controls.mjs
+          node --jitless tests/dynamic-mul-controls.mjs
+          node tests/dynamic-mul.mjs | tee "$RUNNER_TEMP/default.log"
+          node --jitless tests/dynamic-mul.mjs | tee "$RUNNER_TEMP/jitless.log"
+          grep -Fx 'JS_DYNAMIC_MUL_PASS cases=338 variants=2 values=198 overflows=140' "$RUNNER_TEMP/default.log"
+          grep -Fx 'JS_DYNAMIC_MUL_PASS cases=338 variants=2 values=198 overflows=140' "$RUNNER_TEMP/jitless.log"
+          cmp "$RUNNER_TEMP/default.log" "$RUNNER_TEMP/jitless.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
