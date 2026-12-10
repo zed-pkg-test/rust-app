@@ -45,10 +45,10 @@ jobs:
         run: |
           set -euxo pipefail
           git init source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 64d9bbee92f6b953df56afd9d33b87497402d90e
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git dbdfd1f187a88637b9c0d8cc142f748975d933e9
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 64d9bbee92f6b953df56afd9d33b87497402d90e
-          test "$(git -C source rev-parse 'HEAD^{tree}')" = 49870120b29764e202f6033bef4e5ff0a5c21dc1
+          test "$(git -C source rev-parse HEAD)" = dbdfd1f187a88637b9c0d8cc142f748975d933e9
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = f3d57b5b148d5ba5268e296a6db1c0c2a5390b74
       - name: Install solver and identify tools
         run: |
           sudo apt-get update
@@ -83,7 +83,7 @@ jobs:
         working-directory: source/verification/structural-member-namespace
         run: |
           set -euxo pipefail
-          test "$(git hash-object member_namespace.smt2)" = 58744b154d2eb1260fcdbce76d46c49b2525a02d
+          test "$(git hash-object member_namespace.smt2)" = dae39053e55e158fe42794e7f30ffc701a0ab9aa
           timeout 30s z3 -smt2 member_namespace.smt2 | tee "$RUNNER_TEMP/smt_actual"
           diff -u smt_expected.txt "$RUNNER_TEMP/smt_actual"
       - name: Member order SMT
@@ -98,3 +98,38 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: source
         run: git diff --exit-code HEAD --
+  public-source-census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      SOURCE_SHA: dbdfd1f187a88637b9c0d8cc142f748975d933e9
+      SOURCE_TREE: f3d57b5b148d5ba5268e296a6db1c0c2a5390b74
+    steps:
+      - name: Fetch immutable public source without credentials
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test "$(git -C source hash-object tests/native_member_namespace.py)" = 743a6aa002187e41dd3a3899a1fba733a9d968c7
+          printf 'SOURCE_SHA=%s\nSOURCE_TREE=%s\n' "$SOURCE_SHA" "$SOURCE_TREE"
+      - name: Install compiler build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake clang llvm-dev
+      - name: Build actual native LLVM compiler
+        run: |
+          cmake -S source -B "$RUNNER_TEMP/atto-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build "$RUNNER_TEMP/atto-build" --target oreslang-llvmc --parallel 2
+      - name: Execute actual compiler census
+        run: |
+          set -euo pipefail
+          python3 source/tests/native_member_namespace.py --compiler "$RUNNER_TEMP/atto-build/oreslang-llvmc"
+      - name: Execute existing and new scalar alias declaration controls
+        run: |
+          set -euo pipefail
+          python3 source/tests/native_type_only_declarations.py --compiler "$RUNNER_TEMP/atto-build/oreslang-llvmc"
+          git -C source diff --exit-code
