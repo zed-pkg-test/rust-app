@@ -1,0 +1,39 @@
+name: Atto public Cranelift resource proof replay
+on:
+  push:
+    branches: ['ci/atto-cranelift-accounting-proof-cycle5-20261210']
+permissions:
+  contents: read
+jobs:
+  proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public proof blobs and transcripts
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(git hash-object formal/two-owner-scoped-allocation.smt2)" = 890846acb97020efb1e38343e6fb6ef986523c58
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          timeout 60 z3 -smt2 formal/two-owner-scoped-allocation.smt2 > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          test "$(git hash-object formal/versioned-reservation-admission.smt2)" = eaf1cc07f55aa22ba0d72aaba8a890f3b07e27e3
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/expected"
+          timeout 60 z3 -smt2 formal/versioned-reservation-admission.smt2 > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          test "$(git hash-object formal/bounded-version-exhaustion.smt2)" = d499dbab341ea7d01f6da1aacfda8abd628cb328
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          timeout 60 z3 -smt2 formal/bounded-version-exhaustion.smt2 > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          test "$(git hash-object formal/reservation-cleanup-headroom.smt2)" = 78ba3184ae18658c49fdc4aceb8c798e81360f7e
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          timeout 60 z3 -smt2 formal/reservation-cleanup-headroom.smt2 > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
