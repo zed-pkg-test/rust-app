@@ -1,0 +1,162 @@
+name: LLVM #397 actor ledger, compiled guest and mixed stdio exact-head gates
+on:
+  push:
+    branches: ['ci/llvm-397-full-exact-head-v2-20261210']
+    paths: ['.github/workflows/llvm-397-secondary-v2.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_HEAD: cb6083bd42ae9f864c75741d2f73d7611fb52084
+jobs:
+  actor-ledger-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Install strict compiler toolchains
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential clang llvm-dev rustc cargo z3
+      - name: Fetch exact source tree
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/atto-llvm-ledger"
+          cd "$RUNNER_TEMP/atto-llvm-ledger"
+          git init -q
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD"
+          git checkout --detach -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXACT_HEAD_TREE %H %T'
+      - name: GCC and Clang strict native execution
+        working-directory: ${{ runner.temp }}/atto-llvm-ledger
+        run: |
+          set -euo pipefail
+          mkdir -p build/actor-ledger-gate
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++17 -O2 -UNDEBUG -Wall -Wextra -Wpedantic -Werror -Isrc/main/cpp tests/native_actor_execution_ledger_test.cpp -o "build/actor-ledger-gate/test-$cxx"
+            "build/actor-ledger-gate/test-$cxx"
+          done
+      - name: Clang ASan and UBSan ledger
+        working-directory: ${{ runner.temp }}/atto-llvm-ledger
+        run: |
+          clang++ -std=c++17 -O1 -g -UNDEBUG -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/main/cpp tests/native_actor_execution_ledger_test.cpp -o build/actor-ledger-gate/test-sanitized
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 build/actor-ledger-gate/test-sanitized
+      - name: Heap lifecycle and pinned continuation regressions
+        working-directory: ${{ runner.temp }}/atto-llvm-ledger
+        run: |
+          set -euo pipefail
+          gcc -std=c11 -O2 -UNDEBUG -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp -c src/main/cpp/oreslang/runtime/ActorOwnedI64Heap.c -o build/actor-ledger-gate/heap.o
+          for fixture in actor_owned_heap_lifecycle_test pinned_actor_heap_suspend_test; do
+            wrap=()
+            if [ "$fixture" = actor_owned_heap_lifecycle_test ]; then wrap=(-Wl,--wrap=calloc -Wl,--wrap=free); fi
+            g++ -std=c++17 -O2 -UNDEBUG -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp "tests/$fixture.cpp" build/actor-ledger-gate/heap.o "${wrap[@]}" -o "build/actor-ledger-gate/$fixture"
+            "build/actor-ledger-gate/$fixture"
+          done
+      - name: Retained DATA STOP and wake ordering races
+        working-directory: ${{ runner.temp }}/atto-llvm-ledger
+        run: |
+          set -euo pipefail
+          for test in native_actor_retained_data_stop_test native_actor_retained_data_ordering_test native_actor_retained_cleanup_autoadmit_test native_actor_retained_cleanup_unused_reservation_test native_actor_retained_stop_wake_race_test; do
+            gcc -std=c11 -O2 -UNDEBUG -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp "tests/$test.c" src/main/cpp/oreslang/runtime/NativeActorScheduler.c -o "build/actor-ledger-gate/$test"
+            "build/actor-ledger-gate/$test"
+          done
+      - name: Native source actor trace runtime regression
+        working-directory: ${{ runner.temp }}/atto-llvm-ledger
+        run: |
+          set -euo pipefail
+          for tool in gcc clang; do
+            "$tool" -std=c11 -O2 -UNDEBUG -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp tests/source_actor_await_trace_runtime_test.c src/main/cpp/oreslang/runtime/ActorOwnedI64Heap.c src/main/cpp/oreslang/runtime/NativeActorScheduler.c src/main/cpp/oreslang/runtime/NativeOresVM.c src/main/cpp/oreslang/runtime/NativeActorFuture.c src/main/cpp/oreslang/runtime/SourceActorBootstrap.c src/main/cpp/oreslang/runtime/NativeActorLogicalFramesV1.c src/main/cpp/oreslang/runtime/NativeExecutionContextStore.c src/main/cpp/oreslang/runtime/NativeContinuationStore.c src/main/cpp/oreslang/runtime/NativeAwaitTraceBridge.c src/main/cpp/oreslang/runtime/NativeLogicalTrace.c -o "build/actor-ledger-gate/source-trace-$tool"
+            "build/actor-ledger-gate/source-trace-$tool"
+          done
+      - name: Native scheduler DATA WAKE bridge
+        working-directory: ${{ runner.temp }}/atto-llvm-ledger
+        run: |
+          set -euo pipefail
+          for tool in gcc clang; do
+            if [ "$tool" = gcc ]; then cxx=g++; else cxx=clang++; fi
+            "$tool" -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp -c src/main/cpp/oreslang/runtime/NativeActorScheduler.c -o "build/actor-ledger-gate/scheduler-$tool.o"
+            "$cxx" -std=c++17 -O2 -UNDEBUG -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp tests/native_actor_ledger_scheduler_bridge_test.cpp "build/actor-ledger-gate/scheduler-$tool.o" -o "build/actor-ledger-gate/bridge-$tool"
+            "build/actor-ledger-gate/bridge-$tool"
+          done
+      - name: Exact source identity after host gates
+        working-directory: ${{ runner.temp }}/atto-llvm-ledger
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXACT_HEAD_TREE_AFTER %H %T'
+  compiled-ores-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Install LLVM and Rust toolchains
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build clang llvm-dev rustc cargo z3
+      - name: Fetch exact source head
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/atto-llvm-guest"
+          cd "$RUNNER_TEMP/atto-llvm-guest"
+          git init -q
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD"
+          git checkout --detach -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXACT_HEAD_TREE %H %T'
+      - name: Build LLVM compiler
+        working-directory: ${{ runner.temp }}/atto-llvm-guest
+        run: |
+          set -euo pipefail
+          llvm_cmake="$(find /usr/lib/llvm-* -path '*/lib/cmake/llvm/LLVMConfig.cmake' -print 2>/dev/null | sort -V | tail -n 1)"
+          test -f "$llvm_cmake"
+          cmake -S . -B build/actor-ledger-guest -G Ninja -DBUILD_TESTING=OFF -DLLVM_DIR="$(dirname "$llvm_cmake")"
+          cmake --build build/actor-ledger-guest --target oreslang-llvmc --parallel 2
+      - name: Build Rust harness and no-GC IR audit
+        working-directory: ${{ runner.temp }}/atto-llvm-guest
+        run: |
+          cargo build --manifest-path tests/rust-harness/Cargo.toml --locked --release --target-dir build/actor-ledger-rust
+          rustc --edition=2021 -D warnings scripts/audit_no_gc_ir.rs -o build/actor-ledger-no-gc
+      - name: Execute compiled retained guest in release and sanitized modes
+        working-directory: ${{ runner.temp }}/atto-llvm-guest
+        run: |
+          set -euo pipefail
+          build/actor-ledger-rust/release/oreslang-llvm-test-harness retained-guest "$PWD/build/actor-ledger-guest/oreslang-llvmc" clang "$PWD" "$PWD/build/actor-ledger-no-gc" release
+          build/actor-ledger-rust/release/oreslang-llvm-test-harness retained-guest "$PWD/build/actor-ledger-guest/oreslang-llvmc" clang "$PWD" "$PWD/build/actor-ledger-no-gc" sanitize
+      - name: Verify source identity after guest tests
+        working-directory: ${{ runner.temp }}/atto-llvm-guest
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXACT_HEAD_TREE_AFTER %H %T'
+  mixed-stdio-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install Z3 and fetch exact source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          mkdir "$RUNNER_TEMP/atto-llvm-stdio"
+          cd "$RUNNER_TEMP/atto-llvm-stdio"
+          git init -q
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD"
+          git checkout --detach -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+      - name: Verify immutable SMT blobs and execute mixed stdio proofs
+        working-directory: ${{ runner.temp }}/atto-llvm-stdio
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/native_class_string_parity.rs)" = 0a9099632c31ec937ec6246e56c16c272045c23c
+          test "$(git hash-object tests/formal/mixed-stdio-length-v1.smt2)" = b731a06ba506b68bca3108747bf18eee089d551f
+          test "$(git hash-object tests/formal/mixed-stdio-u64-v1.smt2)" = 017a5012a88315dd68838de6a62ae1427f8176b0
+          z3 -smt2 tests/formal/mixed-stdio-length-v1.smt2 > "$RUNNER_TEMP/stdio-length.out"
+          printf '%s\n' unsat unsat unsat sat sat > "$RUNNER_TEMP/stdio-length.expected"
+          diff -u "$RUNNER_TEMP/stdio-length.expected" "$RUNNER_TEMP/stdio-length.out"
+          z3 -smt2 tests/formal/mixed-stdio-u64-v1.smt2 > "$RUNNER_TEMP/stdio-u64.out"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/stdio-u64.expected"
+          diff -u "$RUNNER_TEMP/stdio-u64.expected" "$RUNNER_TEMP/stdio-u64.out"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXACT_HEAD_TREE_AFTER %H %T'
+          printf 'LLVM_397_ACTOR_LEDGER_AND_MIXED_STDIO_PASS %s\n' "$SOURCE_HEAD"
