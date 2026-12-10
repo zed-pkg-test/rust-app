@@ -1,0 +1,56 @@
+name: Q31 reconciled six backend exact reference qualification
+on:
+  push:
+    branches: [qualification/q31-six-reconciled-20261210]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public candidate dependencies and replay both gates
+        run: |
+          set -euo pipefail
+          while read -r backend sha; do
+            for pair in 'formal/q31-chunk-admission.smt2 d73f550b62d78dc236f77ce2b51c811357e60f19' 'tests/q31-chunk-merge-invalid.c 354f661def6c5e3f35bf0c28c7ee5bf5e16238c6' 'tests/q31-chunk-merge-reference.c 5b2707979d6d5259075ccbdfc605ad1bf27ba4cd' '.github/workflows/q31-chunk-admission.yml b41b5a176f38fce8ac6f07ca4aebd5918b881f19' 'formal/q31-chunk-merge.smt2 dc0abf52ab3266145a48395c82a4082473a4a919'; do
+              read -r path hash <<< "$pair"
+              mkdir -p "$(dirname "$path")"
+              curl -fsSL --retry 2 --max-time 30 "https://raw.githubusercontent.com/atto-lang/atto-source.$backend/$sha/$path" -o "$path"
+              test "$(git hash-object "$path")" = "$hash"
+            done
+            echo "EXACT_RECONCILED_REFERENCE $backend $sha"
+          done <<'HEADS'
+          java 81cb67005db6900828f157bdb52355bd7c7929c4
+          rs 6d6703eb3caf700635564a8ca70dc3347b48a3ef
+          net b0783c1c79e98d6de58b21d7aee0e54eb5b00a0c
+          forge 0dca7f40759a1f73fe8535e8c6688886ac30cbf2
+          wasm 5f0a357f008ae7a31ce5bf8a34b59744eef06bd8
+          cranelift 74331e0e38d8916ea42defc98c34d10674fb316d
+          HEADS
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 45s z3 -smt2 formal/q31-chunk-admission.smt2 > actual
+          cat actual
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat | diff - actual
+          timeout 45s z3 -smt2 formal/q31-chunk-merge.smt2 > actual
+          cat actual
+          printf '%s\n' sat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - actual
+          for mode in gcc clang san; do
+            case "$mode" in
+              gcc) cc=gcc; flags=(-O2);;
+              clang) cc=clang; flags=(-O2);;
+              san) cc=clang; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+            esac
+            for file in q31-chunk-merge-reference q31-chunk-merge-invalid; do
+              "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" "tests/$file.c" -o "$RUNNER_TEMP/q31"
+              out="$("$RUNNER_TEMP/q31")"
+              printf '%s\n' "$out"
+              case "$file" in
+                q31-chunk-merge-reference) test "$out" = "$(printf '%s\n' 'PASS inputs=880 merge_checks=11440 denials=10276' 'PASS boundary_pairs=24964 count_denials=13454 random_triples=250000')";;
+                q31-chunk-merge-invalid) test "$out" = 'Q31_INVALID_STATE_PASS states=1573 valid=199 pairs=2474329 admitted=16805 denied=2457524 alias_checks=4948658';;
+              esac
+            done
+          done
+          echo Q31_SIX_RECONCILED_REFERENCE_ONLY_PASS
