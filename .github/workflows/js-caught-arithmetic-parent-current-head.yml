@@ -25,7 +25,7 @@ jobs:
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object formal/caught-arithmetic-type.smt2)" = dfa5d70d5cab680ac456f4a860ea052df9555fff
           test "$(git hash-object tests/caught-arithmetic-type.test.mjs)" = d459f23289e217075673afbc00cff37db3c13c94
-          test "$(git hash-object src/program-v2.mjs)" = 132c727d2b3c28e0db8800d8598941d460a96426
+          test "$(git hash-object src/program-v2.mjs)" = 01aef0df487766ff82b37b858d34f5ca7d415a8e
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.16.0'
