@@ -30,7 +30,14 @@ jobs:
           cd "$RUNNER_TEMP/source"
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends z3
-          timeout 60 z3 formal/multi-pool-ledger-transition-v1.smt2 > "$RUNNER_TEMP/actual"
+          set +e
+          timeout 60 z3 formal/multi-pool-ledger-transition-v1.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/stderr"
+          z3_status=$?
+          set -e
+          echo "Z3_EXIT=$z3_status"
+          cat "$RUNNER_TEMP/stderr"
+          cat "$RUNNER_TEMP/actual"
+          test "$z3_status" -eq 0
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
           echo "ACTUAL_SOLVER_TRANSCRIPT"
           cat "$RUNNER_TEMP/actual"
