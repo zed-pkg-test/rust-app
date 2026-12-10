@@ -13,10 +13,10 @@ jobs:
           set -euo pipefail
           unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
           git init source
-          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 3acf08db8aef0ec0d8f2df54a577b64d7b32ada8
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git de2ab9ab6975752991345e8cd2b3a98337569f68
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 3acf08db8aef0ec0d8f2df54a577b64d7b32ada8
-          test "$(git -C source write-tree)" = b8d2338ff2cb13c22c23315bd64ee0eb16c194c3
+          test "$(git -C source rev-parse HEAD)" = de2ab9ab6975752991345e8cd2b3a98337569f68
+          test "$(git -C source write-tree)" = 7103dd24def8fd597405c6c9d74109430947d416
           git -C source fsck --no-dangling
       - name: Compile checked exception suites and actual guests
         working-directory: source
@@ -54,5 +54,5 @@ jobs:
           done
           git diff --exit-code
           git diff --cached --exit-code
-          test "$(git rev-parse HEAD)" = 3acf08db8aef0ec0d8f2df54a577b64d7b32ada8
-          test "$(git write-tree)" = b8d2338ff2cb13c22c23315bd64ee0eb16c194c3
+          test "$(git rev-parse HEAD)" = de2ab9ab6975752991345e8cd2b3a98337569f68
+          test "$(git write-tree)" = 7103dd24def8fd597405c6c9d74109430947d416
