@@ -20,13 +20,13 @@ jobs:
           cd "$RUNNER_TEMP"
           git init source
           cd source
-          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 3286b3b90bd9de7cdbb077a7ac62dd33f46956b4
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 098c60d76ddefbff545c20f367849735b737b4d2
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 3286b3b90bd9de7cdbb077a7ac62dd33f46956b4
+          test "$(git rev-parse HEAD)" = 098c60d76ddefbff545c20f367849735b737b4d2
           git fsck --full --strict
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object tests/atto_lru_junit_gate.py)" = 87af548fecff20146f27543cf7ddab2171988c2c
-          test "$(git hash-object tests/test_atto_lru_junit_gate.py)" = 75ed683326d1fd75fc6f13075c372fb4001f5dcf
+          test "$(git hash-object tests/atto_lru_junit_gate.py)" = 1ae66b37b8001d26b9a16fa4c0f15be0848dc687
+          test "$(git hash-object tests/test_atto_lru_junit_gate.py)" = e41ec629435f5dbd619d5b88c1a3605ac36dd421
       - name: Execute unit tests and synthetic CTest report compatibility
         run: |
           set -euo pipefail
@@ -47,6 +47,6 @@ jobs:
           ctest --test-dir "$RUNNER_TEMP/synthetic/build" --output-on-failure --no-tests=error --output-junit "$RUNNER_TEMP/synthetic/report.xml"
           echo SYNTHETIC_CTEST_SCHEMA_ONLY
           python3 tests/atto_lru_junit_gate.py "$RUNNER_TEMP/synthetic/report.xml"
-          test "$(git rev-parse HEAD)" = 3286b3b90bd9de7cdbb077a7ac62dd33f46956b4
+          test "$(git rev-parse HEAD)" = 098c60d76ddefbff545c20f367849735b737b4d2
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
