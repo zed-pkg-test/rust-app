@@ -1,0 +1,39 @@
+name: Multi-pool ledger transition public proof replay
+on:
+  push:
+    branches: [ci/multi-pool-ledger-transition-proof-20261210]
+    paths: [.github/workflows/multi-pool-ledger-transition-proof.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Fetch exact public source and verify proof
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 19fd99006c7ea277621366588dd461dfae53a292
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 19fd99006c7ea277621366588dd461dfae53a292
+          git fsck --full --strict
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/multi-pool-ledger-transition-v1.smt2)" = 856e9a6d5c008341660fb9b265442c1d27a01856
+      - name: Execute exact solver transcript and verify immutable source
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 formal/multi-pool-ledger-transition-v1.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          test "$(git rev-parse HEAD)" = 19fd99006c7ea277621366588dd461dfae53a292
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
