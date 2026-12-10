@@ -1,0 +1,111 @@
+name: LLVM #397 full native exact-head qualification
+on:
+  push:
+    branches: ['ci/llvm-397-stacked-full-head-20261210']
+    paths: ['.github/workflows/llvm-397-full-ci.yml']
+permissions:
+  contents: read
+jobs:
+  llvm-full:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SOURCE_HEAD: c47deffd1a4d6a829caa8d1b67531406cd311243
+    steps:
+      - name: Install LLVM toolchain and native linker
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake clang llvm-dev python3
+          cmake --version
+          clang --version
+      - name: Fetch exact public source and verify tree
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/atto-llvm"
+          cd "$RUNNER_TEMP/atto-llvm"
+          git init -q
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD"
+          git checkout --detach -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          git diff --quiet --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
+          echo "EXACT_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')"
+          test "$(git hash-object tests/fixtures/numeric-v1/math-i64-ok.ores)" = "6d02ef593be9888364cc6f64c1c42224dcebbdb9"
+          test "$(git hash-object tests/fixtures/numeric-v1/math-i64-abs-min.ores)" = "f9064fc2ee79a2356dc062841330466c3d0df9c7"
+          test "$(git hash-object tests/fixtures/numeric-v1/math-i64-neg-min.ores)" = "c1d1bff1971351814d8161c36c5a5e18d5ae9e26"
+      - name: Configure
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+      - name: Compile
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: cmake --build build --parallel 2
+      - name: Execute core-four ownership compiler guests O0/O2 and zero-IR negatives
+        working-directory: ${{ runner.temp }}/atto-llvm
+        env:
+          ORESLANG_LLVMC: build/oreslang-llvmc
+          ORES_NO_GC_IR_AUDIT: build/oreslang-no-gc-ir-audit
+        run: |
+          set -euo pipefail
+          test -x "$ORESLANG_LLVMC"
+          test -x "$ORES_NO_GC_IR_AUDIT"
+          bash scripts/test-core-four-llvm-native.sh | tee "$RUNNER_TEMP/core-four-llvm-native-receipt.txt"
+          grep -F 'CORE_FOUR_LLVM_LOCAL_GUEST_PASS' "$RUNNER_TEMP/core-four-llvm-native-receipt.txt" | grep -F 'O0|'
+          grep -F 'CORE_FOUR_LLVM_LOCAL_GUEST_PASS' "$RUNNER_TEMP/core-four-llvm-native-receipt.txt" | grep -F 'O2|'
+          grep -F 'CORE_FOUR_LLVM_LOCAL_MATRIX_PASS' "$RUNNER_TEMP/core-four-llvm-native-receipt.txt"
+          for fixture in borrow-use-after-take borrow-escape borrow-conflicting-loans; do
+            grep -F 'CORE_FOUR_LLVM_BORROW_COMPILER_NEGATIVE' "$RUNNER_TEMP/core-four-llvm-native-receipt.txt" | grep -F "$fixture" | grep -F 'IR=NONE'
+          done
+      - name: Self-test Option-pattern evidence harness
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: python3 -m unittest discover -s scripts -p test_option_pattern_contract.py -v
+      - name: Reject unsupported Option pattern syntax using real compiler
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: |
+          python3 scripts/check_option_pattern_contract.py --backend llvm --revision "$SOURCE_HEAD" --report build/option-pattern-llvm.json -- ./build/oreslang-llvmc '{source}'
+      - name: Symbol native host regression
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: ctest --test-dir build -R '^native_shared_symbol_image_host_only_v1$' --output-on-failure --timeout 90
+      - name: Symbol immutable image ASan/UBSan
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: |
+          set -euo pipefail
+          clang++ -std=c++17 -O1 -g -pthread -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -UNDEBUG -fsanitize=address,undefined -I src/main/cpp tests/native_shared_symbol_literal_image_v1_test.cpp -o build/native-shared-symbol-image-sanitized
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./build/native-shared-symbol-image-sanitized
+      - name: Verify CTest manifest and inventory
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: |
+          python3 -m unittest discover -s tests -p test_ctest_manifest_gate.py -v
+          python3 tests/ctest_manifest_gate.py --build-dir build --min-tests 250
+      - name: Full CTest suite
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: ctest --test-dir build --output-on-failure --timeout 240 --parallel 2
+      - name: Repeat actor stress and cancellation races
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: ctest --test-dir build -R hungry_carrier_async_bounded_cancel --repeat until-fail:12 --output-on-failure
+      - name: Repeat send-stop exactly-once races
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: ctest --test-dir build -R '^native_actor_send_stop_linearizable_race$' --repeat until-fail:12 --output-on-failure --timeout 30
+      - name: Sanitized actor carrier
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: |
+          clang++ -std=c++17 -O1 -g -pthread -fno-omit-frame-pointer -fsanitize=address,undefined -I src/main/cpp tests/hungry_carrier_test.cpp src/main/cpp/oreslang/runtime/HungryCarrier.cpp src/main/cpp/oreslang/runtime/ParkingSignal.cpp -o build/hungry-carrier-sanitized
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./build/hungry-carrier-sanitized
+      - name: Sanitized actor-owned graph heap
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: |
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -fno-omit-frame-pointer -fsanitize=address,undefined -I src/main/cpp tests/actor_owned_graph_heap_test.cpp src/main/cpp/oreslang/runtime/HungryCarrier.cpp src/main/cpp/oreslang/runtime/ParkingSignal.cpp -pthread -o build/actor-owned-graph-heap-sanitized
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./build/actor-owned-graph-heap-sanitized
+      - name: ThreadSanitizer actor data-race stress
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: |
+          g++ -std=c++17 -O1 -g -pthread -fno-omit-frame-pointer -fPIE -pie -fsanitize=thread -I src/main/cpp tests/hungry_carrier_test.cpp src/main/cpp/oreslang/runtime/HungryCarrier.cpp src/main/cpp/oreslang/runtime/ParkingSignal.cpp -o build/hungry-carrier-tsan
+          TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1 ./build/hungry-carrier-tsan
+      - name: Reconfirm exact source tree
+        working-directory: ${{ runner.temp }}/atto-llvm
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          git diff --quiet --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
+          echo "EXACT_SOURCE_TREE_AFTER=$(git rev-parse 'HEAD^{tree}')"
+          printf 'LLVM_397_FULL_NATIVE_EXACT_HEAD_PASS %s\n' "$SOURCE_HEAD"
