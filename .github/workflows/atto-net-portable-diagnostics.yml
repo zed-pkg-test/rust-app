@@ -1,0 +1,44 @@
+name: Public direct CIL diagnostic check qualification
+on:
+  push:
+    branches: ['ci/atto-net-portable-diagnostics-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch public exact candidate without credentials
+        shell: bash
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
+          git init source
+          cd source
+          git fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 085b7a80548fe8b0e69490b53840330ca89f1e50
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 085b7a80548fe8b0e69490b53840330ca89f1e50
+          test "$(git write-tree)" = 711e43dd0d2b22d69774986468750d939bc6bc7e
+          git fsck --no-dangling
+          test -z "$(git status --porcelain)"
+      - name: Install required SDKs and target runtime
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Build actual compiler and test exact portable source pair
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet --version
+          dotnet --list-runtimes
+          dotnet build compiler/Atto.Cil.Compiler/Atto.Cil.Compiler.csproj -c Release -o "$RUNNER_TEMP/atto-cil"
+          python3 scripts/test-portable-diagnostics-v1.py "$RUNNER_TEMP/atto-cil/Atto.Cil.Compiler.dll"
+          git diff --exit-code
+          git diff --cached --exit-code
