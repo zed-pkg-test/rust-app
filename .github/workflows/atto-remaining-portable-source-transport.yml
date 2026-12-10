@@ -1,0 +1,63 @@
+name: Remaining public diagnostic transport parity
+on:
+  push:
+    branches: ['ci/atto-remaining-portable-source-transport-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: llvm
+            repo: atto-source.llvm
+            sha: 5b1062ce5104ad56604a3997992d02e9aa88930b
+            tree: 7c3b6b4bc7918f3eda431fe963c93d04ff2c0fc7
+          - backend: js
+            repo: atto-source.js
+            sha: 03acc186bea548c143223829305137afe4b32ead
+            tree: 2f6191cbc1143fc71cec7fe46c4d3d6e205f86d3
+          - backend: forge
+            repo: atto-source.forge
+            sha: ba82de53b7940e75639962da278e937d96930a57
+            tree: 696201ce51dcea09bfbd682c4b62cdfe7d41a4ff
+    steps:
+      - name: Verify exact public source tree
+        env:
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+          TREE: ${{ matrix.tree }}
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
+          git init source
+          cd source
+          git fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git write-tree)" = "$TREE"
+          git fsck --no-dangling
+      - name: Actual compiler diagnostic tests
+        working-directory: source
+        shell: bash
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -euo pipefail
+          case "$BACKEND" in
+            llvm) cargo test --locked --test portable_diagnostics_v1 ;;
+            js) node --test tests/portable-diagnostics-v1.test.mjs tests/scalar-diagnostic-compat.test.mjs ;;
+            forge)
+              cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+              cmake --build build --target forge_scalar --parallel 2
+              ctest --test-dir build --output-on-failure -R '^scalar_cli_diagnostics$' --no-tests=error
+              python3 tests/portable_source_transport.py "$(realpath build/forge_scalar)" ;;
+          esac
+          git diff --exit-code
+          git diff --cached --exit-code
