@@ -6,9 +6,9 @@ on:
 permissions:
   contents: read
 env:
-  EXPECTED: '5ba281d03f3aebb022b9c69620bd0f4c64f9428a'
-  EXPECTED_HEAD: '5ba281d03f3aebb022b9c69620bd0f4c64f9428a'
-  EXPECTED_TREE: 'aa50b5632816a97e22bf083f17f99f5a69aeeee1'
+  EXPECTED: '26c76b080c1aca587326f41ee8fd5a273b432a8f'
+  EXPECTED_HEAD: '26c76b080c1aca587326f41ee8fd5a273b432a8f'
+  EXPECTED_TREE: '7ff50fb4c5158673db1a22247b269d7575c31745'
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
 jobs:
   model:
@@ -20,10 +20,10 @@ jobs:
         run: |
           set -euo pipefail
           git init .
-          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 5ba281d03f3aebb022b9c69620bd0f4c64f9428a
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 26c76b080c1aca587326f41ee8fd5a273b432a8f
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 5ba281d03f3aebb022b9c69620bd0f4c64f9428a
-          test "$(git rev-parse HEAD^{tree})" = aa50b5632816a97e22bf083f17f99f5a69aeeee1
+          test "$(git rev-parse HEAD)" = 26c76b080c1aca587326f41ee8fd5a273b432a8f
+          test "$(git rev-parse HEAD^{tree})" = 7ff50fb4c5158673db1a22247b269d7575c31745
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Replay source-owned proof and four real formula mutations
@@ -75,10 +75,10 @@ jobs:
         run: |
           set -euo pipefail
           git init .
-          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 5ba281d03f3aebb022b9c69620bd0f4c64f9428a
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 26c76b080c1aca587326f41ee8fd5a273b432a8f
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 5ba281d03f3aebb022b9c69620bd0f4c64f9428a
-          test "$(git rev-parse HEAD^{tree})" = aa50b5632816a97e22bf083f17f99f5a69aeeee1
+          test "$(git rev-parse HEAD)" = 26c76b080c1aca587326f41ee8fd5a273b432a8f
+          test "$(git rev-parse HEAD^{tree})" = 7ff50fb4c5158673db1a22247b269d7575c31745
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
@@ -102,10 +102,10 @@ jobs:
         run: |
           set -euo pipefail
           git init .
-          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 5ba281d03f3aebb022b9c69620bd0f4c64f9428a
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 26c76b080c1aca587326f41ee8fd5a273b432a8f
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 5ba281d03f3aebb022b9c69620bd0f4c64f9428a
-          test "$(git rev-parse HEAD^{tree})" = aa50b5632816a97e22bf083f17f99f5a69aeeee1
+          test "$(git rev-parse HEAD)" = 26c76b080c1aca587326f41ee8fd5a273b432a8f
+          test "$(git rev-parse HEAD^{tree})" = 7ff50fb4c5158673db1a22247b269d7575c31745
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
@@ -131,10 +131,10 @@ jobs:
         run: |
           set -euo pipefail
           git init .
-          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 5ba281d03f3aebb022b9c69620bd0f4c64f9428a
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 26c76b080c1aca587326f41ee8fd5a273b432a8f
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 5ba281d03f3aebb022b9c69620bd0f4c64f9428a
-          test "$(git rev-parse HEAD^{tree})" = aa50b5632816a97e22bf083f17f99f5a69aeeee1
+          test "$(git rev-parse HEAD)" = 26c76b080c1aca587326f41ee8fd5a273b432a8f
+          test "$(git rev-parse HEAD^{tree})" = 7ff50fb4c5158673db1a22247b269d7575c31745
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
@@ -165,3 +165,35 @@ jobs:
             sha256sum "$work/case.atto" "$app"
           done
           echo 'FOREIGN_MATH_NATIVE_PARITY_PASS positive=5'
+  host_pump:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public source checkout (no credentials)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 26c76b080c1aca587326f41ee8fd5a273b432a8f
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 26c76b080c1aca587326f41ee8fd5a273b432a8f
+          test "$(git rev-parse HEAD^{tree})" = 7ff50fb4c5158673db1a22247b269d7575c31745
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: global.json
+      - run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Verify host-only pump relocation and existing managed and NativeAOT regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e runtime/Ores.Net.Runtime/OwnerCompletionPump.cs
+          test "$(git hash-object verification/OwnerCompletionPump/OwnerCompletionPump.cs)" = 5c1aeaa68ce4730ba68be97dcaa1307594bc592a
+          test "$(git hash-object verification/OwnerCompletionPump/Program.cs)" = d33286b4a01a7f46523dac2a9d655b85c123dcea
+          dotnet build runtime/Ores.Net.Runtime/Ores.Net.Runtime.csproj -c Release
+          timeout 90 dotnet run --project verification/OwnerCompletionPump/OwnerCompletionPump.csproj -c Release
+          dotnet publish verification/OwnerCompletionPump/OwnerCompletionPump.csproj -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/pump-aot"
+          file "$RUNNER_TEMP/pump-aot/owner-completion-pump" | grep -F 'ELF 64-bit'
+          timeout 90 "$RUNNER_TEMP/pump-aot/owner-completion-pump"
+          git diff --exit-code HEAD --
