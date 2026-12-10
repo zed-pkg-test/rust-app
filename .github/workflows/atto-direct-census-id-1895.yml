@@ -1,0 +1,31 @@
+name: Actual direct census declaration candidates
+on:
+  push:
+    branches: ['ci/atto-direct-census-id-1895-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public compiler tree
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
+          git init source
+          GIT_TERMINAL_PROMPT=0 git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 6692029e8f1b08c5f64015d922267c72c204a83b
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 6692029e8f1b08c5f64015d922267c72c204a83b
+          test "$(git -C source write-tree)" = 03c31f2f5fbce21b0ea48fe0bade2d0c4e6b3b41
+          git -C source fsck --no-dangling
+      - name: Compile actual exporter and execute direct declaration controls
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test direct_census_identity --test error_census_wire_v1 --test error_path_census --test preview_defer_recover -- --nocapture
+          cargo test --locked --lib incremental_declaration_id::tests
+          cargo test --locked --lib actor_stack_bound::tests
+          git diff --exit-code
+          git diff --cached --exit-code
+          test "$(git rev-parse HEAD)" = 6692029e8f1b08c5f64015d922267c72c204a83b
+          test "$(git write-tree)" = 03c31f2f5fbce21b0ea48fe0bade2d0c4e6b3b41
