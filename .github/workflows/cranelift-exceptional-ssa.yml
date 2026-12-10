@@ -1,0 +1,60 @@
+name: Public Cranelift exceptional SSA proof
+on:
+  push:
+    branches: ['atto-cranelift-929-proof']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch public source at immutable commit
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source remote add origin https://github.com/atto-lang/atto-source.cranelift.git
+          git -C source fetch --no-tags --depth=1 origin 85c8d0be9e8a7e32698fad5bf143cb845812b224
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 85c8d0be9e8a7e32698fad5bf143cb845812b224
+          test "$(git -C source rev-parse HEAD^{tree})" = de6742d22f4406a4f1410d52606b0e0da5d98bf2
+          test "$(git -C source hash-object verification/exceptional-ssa/exceptional_ssa.smt2)" = dc46c18f7de14e9ca670a749dd01e0b3aca950c9
+          test "$(git -C source hash-object verification/exceptional-ssa/expected.txt)" = ed32e24a4c5f7a6b9d7eaf8cde4b120c10e3ce9d
+      - name: Replay proof and four actual formula mutations
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 -I - <<'PY'
+          from pathlib import Path
+          import subprocess
+          model = Path("verification/exceptional-ssa/exceptional_ssa.smt2").read_text()
+          expected = Path("verification/exceptional-ssa/expected.txt").read_text().splitlines()
+          if expected != ["unsat"] * 6 + ["sat"] * 4:
+              raise RuntimeError("unexpected canonical transcript")
+          def solve(source):
+              run = subprocess.run(["z3", "-in", "-smt2"], input=source, text=True,
+                                   capture_output=True, timeout=60, check=True)
+              out = run.stdout.splitlines()
+              if run.stderr or len(out) != 10 or any(x not in ("sat", "unsat") for x in out):
+                  raise RuntimeError("invalid transcript: " + repr((out, run.stderr)))
+              return out
+          if solve(model) != expected:
+              raise RuntimeError("baseline mismatch")
+          mutants = [
+              ("ignore-fault", "(and running (not fault))", "running", 0),
+              ("ignore-running", "(and running (not fault))", "(not fault)", 0),
+              ("always-normal-value", "(ite normal v2 fallback)", "v2", 3),
+              ("earlier-ssa-value", "(ite normal v2 fallback)", "(ite normal v0 fallback)", 5),
+          ]
+          for name, old, new, index in mutants:
+              if model.count(old) != 1 or expected[index] != "unsat":
+                  raise RuntimeError("invalid mutation: " + name)
+              if solve(model.replace(old, new, 1))[index] != "sat":
+                  raise RuntimeError("undetected mutation: " + name)
+              print("EXCEPTIONAL_SSA_MUTANT_DETECTED", name)
+          print("EXCEPTIONAL_SSA_MODEL_PASS 6 UNSAT 4 SAT 4 MUTANTS ABSTRACT_ONLY")
+          PY
