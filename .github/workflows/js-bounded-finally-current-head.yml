@@ -1,0 +1,56 @@
+name: JS bounded finally actual generated ESM qualification
+on:
+  push:
+    branches: [ci/js-bounded-finally-current-head-20261210]
+    paths: [.github/workflows/js-bounded-finally-current-head.yml]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public PR source and verify blobs
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git 215d7dfa19b8fc58279a082daa72dc509b5e1e5d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 215d7dfa19b8fc58279a082daa72dc509b5e1e5d
+          git fsck --full --strict
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object .github/workflows/bounded-finally-stdout.yml)" = 944f47f31d7b84a0770f10d4b81157bc8148b9a0
+          test "$(git hash-object formal/bounded-finally-stdout.smt2)" = b42930d35ab1409b2613a342d9902a11349351f6
+          test "$(git hash-object src/program-v2.mjs)" = 98fbdf3375b784683f3522585763919b2d43df67
+          test "$(git hash-object tests/bounded-finally-stdout.test.mjs)" = b56921fc37a0c9143dad01494f837e8c84dd01a2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute cleanup ordering SMT model
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 -smt2 formal/bounded-finally-stdout.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+      - name: Execute actual generated ESM and regression tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          node --version
+          node --test tests/bounded-finally-stdout.test.mjs tests/caught-arithmetic-type.test.mjs tests/typed-stdout-capability.test.mjs tests/closed-match-literal-defer.test.mjs tests/pending-return-cleanup.test.mjs tests/java-ordinary-catch-parity.test.mjs
+          node --jitless --test tests/bounded-finally-stdout.test.mjs
+      - name: Verify source commit and worktree are unchanged
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = 215d7dfa19b8fc58279a082daa72dc509b5e1e5d
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
