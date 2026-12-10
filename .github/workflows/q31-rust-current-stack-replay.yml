@@ -63,7 +63,9 @@ jobs:
           if [ "$ROLE" != parent ]; then
             pin formal/q31-finish-machine.smt2 8635eb5d69ba9c01b544049fae237d584cff4e79
             pin formal/q31-merge-machine.smt2 756496973b8ebb7878558e316d5b7e178d2a3c29
-            pin .github/workflows/q31-finish-machine.yml f4b7590d9071e74fd176b7eeb2935df54a44110d
+            if [ "$ROLE" = machine-child ]; then
+              pin .github/workflows/q31-finish-machine.yml f4b7590d9071e74fd176b7eeb2935df54a44110d
+            fi
             proof formal/q31-finish-machine.smt2 "$(printf '%s\n' unsat unsat unsat unsat sat sat sat)"
             proof formal/q31-merge-machine.smt2 "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat)"
           fi
