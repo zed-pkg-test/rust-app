@@ -1,0 +1,39 @@
+name: Public LLVM member namespace census
+on:
+  push:
+    branches: [ci/public-llvm-member-census-1466757]
+permissions:
+  contents: read
+jobs:
+  public-source-census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      SOURCE_SHA: 146675715d8ff6e3d6943a5c3d78bc34b22ae603
+      SOURCE_TREE: 1d289aeac009fd3868211e251323b9ebe72c0df1
+    steps:
+      - name: Fetch immutable public source without credentials
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test "$(git -C source hash-object tests/native_member_namespace.py)" = 743a6aa002187e41dd3a3899a1fba733a9d968c7
+          printf 'SOURCE_SHA=%s\nSOURCE_TREE=%s\n' "$SOURCE_SHA" "$SOURCE_TREE"
+      - name: Install compiler build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake clang llvm-dev
+      - name: Build actual native LLVM compiler
+        run: |
+          cmake -S source -B "$RUNNER_TEMP/atto-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build "$RUNNER_TEMP/atto-build" --target oreslang-llvmc --parallel 2
+      - name: Execute actual compiler census and existing declaration controls
+        run: |
+          set -euo pipefail
+          python3 source/tests/native_member_namespace.py --compiler "$RUNNER_TEMP/atto-build/oreslang-llvmc"
+          python3 source/tests/native_type_only_declarations.py --compiler "$RUNNER_TEMP/atto-build/oreslang-llvmc"
+          git -C source diff --exit-code
