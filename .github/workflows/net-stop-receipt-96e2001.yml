@@ -1,0 +1,149 @@
+name: NET exact shared STOP and receipt verification stack
+on:
+  push:
+    branches: ['ci/net-stop-receipt-96e2001-20261210']
+    paths: ['.github/workflows/net-stop-receipt-96e2001.yml']
+permissions:
+  contents: read
+env:
+  EXPECTED_HEAD: '96e20018916a16fdc1dd8669940de1ffb26116b1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+jobs:
+  stop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public candidate without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 96e20018916a16fdc1dd8669940de1ffb26116b1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 96e20018916a16fdc1dd8669940de1ffb26116b1
+          test "$(git rev-parse HEAD^{tree})" = 9a97e4eec32d4f2caf503b10a7d90d812e610fa9
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        with:
+          toolchain: 1.88.0
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Replay exact source STOP proof and Rust reference gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/CarrierStopQuiescenceRank.smt2)" = 780a90fbeaf71d6d138df4c206ff361797d2989d
+          z3 -version
+          timeout 60s z3 -smt2 formal/CarrierStopQuiescenceRank.smt2 > "$RUNNER_TEMP/stop-rank.log" 2> "$RUNNER_TEMP/stop-rank.err"
+          test ! -s "$RUNNER_TEMP/stop-rank.err"
+          cat "$RUNNER_TEMP/stop-rank.log"
+          { for i in {1..10}; do echo unsat; done; for i in {1..7}; do echo sat; done; } | diff - "$RUNNER_TEMP/stop-rank.log"
+          test "$(git hash-object verification/carrier_stop_rank_mutations.rs)" = 69da05cec2e504e50a4eeebd56a4ae1fae83c5a6
+          rustc --edition=2021 -D warnings -C opt-level=0 verification/carrier_stop_rank_mutations.rs -o "$RUNNER_TEMP/stop-rank-debug"
+          "$RUNNER_TEMP/stop-rank-debug"
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/carrier_stop_rank_mutations.rs -o "$RUNNER_TEMP/stop-rank-release"
+          "$RUNNER_TEMP/stop-rank-release"
+          test "$(git hash-object verification/bounded_stop.rs)" = c27a9d45beb40020c22b80b7311589d2b597b4d4
+          rustc --edition=2021 -D warnings -C opt-level=0 verification/bounded_stop.rs -o "$RUNNER_TEMP/stop-bounded-debug"
+          "$RUNNER_TEMP/stop-bounded-debug"
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/bounded_stop.rs -o "$RUNNER_TEMP/stop-bounded-release"
+          "$RUNNER_TEMP/stop-bounded-release"
+          test "$(git hash-object formal/CarrierStopExactLength.smt2)" = 02084952b8f2c4ab2fb78623ccaa054f929b5147
+          timeout 60s z3 -smt2 formal/CarrierStopExactLength.smt2 > "$RUNNER_TEMP/stop-length.log" 2> "$RUNNER_TEMP/stop-length.err"
+          test ! -s "$RUNNER_TEMP/stop-length.err"
+          cat "$RUNNER_TEMP/stop-length.log"
+          { for i in {1..6}; do echo unsat; done; for i in {1..2}; do echo sat; done; } | diff - "$RUNNER_TEMP/stop-length.log"
+          test "$(git hash-object verification/carrier_stop_exact_length_mutations.rs)" = ebc50b801ff18ecf73611c58f7e1b5507480253a
+          rustc --edition=2021 -D warnings -C opt-level=0 verification/carrier_stop_exact_length_mutations.rs -o "$RUNNER_TEMP/stop-length-debug"
+          "$RUNNER_TEMP/stop-length-debug"
+          rustc --edition=2021 -D warnings -C opt-level=3 verification/carrier_stop_exact_length_mutations.rs -o "$RUNNER_TEMP/stop-length-release"
+          "$RUNNER_TEMP/stop-length-release"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: Preserve independent Python reference oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I verification/carrier_stop_rank_mutations.py
+          python3 -I -O verification/carrier_stop_rank_mutations.py
+          python3 -I verification/bounded_stop.py
+          python3 -I -O verification/bounded_stop.py
+          python3 -I verification/carrier_stop_exact_length_mutations.py
+          python3 -I -O verification/carrier_stop_exact_length_mutations.py
+          test -z "$(git status --porcelain --untracked-files=all)"
+  product:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact public candidate without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 96e20018916a16fdc1dd8669940de1ffb26116b1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 96e20018916a16fdc1dd8669940de1ffb26116b1
+          test "$(git rev-parse HEAD^{tree})" = 9a97e4eec32d4f2caf503b10a7d90d812e610fa9
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        with:
+          toolchain: 1.88.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Run source-owned Rust product differential
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          dotnet build verification/receipt-host-product/ReceiptProduct.csproj -c Release -o "$RUNNER_TEMP/receipt-net" --nologo
+          test "$(git hash-object verification/receipt-host-product/replay.rs)" = d7b0c33451e79d1ee4b58c796d9b47148d489944
+          rustc --edition=2021 -D warnings -O --test verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/receipt-replay-tests"
+          timeout 60s "$RUNNER_TEMP/receipt-replay-tests"
+          rustc --edition=2021 -D warnings -O verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/receipt-replay"
+          timeout 150s "$RUNNER_TEMP/receipt-replay" product dotnet "$RUNNER_TEMP/receipt-net/ReceiptProduct.dll"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: Replay legacy Python product oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 verification/receipt-host-product/oracle.py dotnet "$RUNNER_TEMP/receipt-net/ReceiptProduct.dll"
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact public candidate without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 96e20018916a16fdc1dd8669940de1ffb26116b1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 96e20018916a16fdc1dd8669940de1ffb26116b1
+          test "$(git rev-parse HEAD^{tree})" = 9a97e4eec32d4f2caf503b10a7d90d812e610fa9
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        with:
+          toolchain: 1.88.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Replay actual source-owned receipt mutations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/receipt-host-product/replay.rs)" = d7b0c33451e79d1ee4b58c796d9b47148d489944
+          rustc --edition=2021 -D warnings -O --test verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/receipt-replay-tests"
+          timeout 60s "$RUNNER_TEMP/receipt-replay-tests"
+          rustc --edition=2021 -D warnings -O verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/receipt-replay"
+          timeout 240s "$RUNNER_TEMP/receipt-replay" mutations net
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
