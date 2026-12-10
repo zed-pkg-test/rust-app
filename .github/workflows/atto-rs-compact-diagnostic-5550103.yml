@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      EXPECTED_HEAD: b78a9d02d465238fd913f2ce4146f3ceb826a75f
-      EXPECTED_TREE: 00518e43c11cb46bcfe97cab3c95d6e22833d712
+      EXPECTED_HEAD: bb20f97b2222459aa5bf514021bfaff6a1a42073
+      EXPECTED_TREE: adf20a4b63b3958dc7ba0a9280154a7a7d973b14
       GIT_TERMINAL_PROMPT: "0"
     steps:
       - name: Fetch and verify exact public source
@@ -27,7 +27,7 @@ jobs:
         run: rustup toolchain install 1.85.1 --profile minimal --component clippy --target wasm32-unknown-unknown
       - name: Focused diagnostics and error path regressions
         working-directory: source
-        run: cargo +1.85.1 test --locked --test agent_diagnostics --test move_origin_diagnostics --test move_origin_match_diagnostics --test error_path_census --test sequence_v2_ellipsis_lexer
+        run: cargo +1.85.1 test --locked --test agent_diagnostics --test move_origin_diagnostics --test move_origin_match_diagnostics --test error_path_census --test sequence_v2_ellipsis_lexer --test portable_move_spans_v1
       - name: Exhaustive mailbox reference regression
         working-directory: source
         run: cargo +1.85.1 test --locked --lib actor_adt_mailbox_v1
