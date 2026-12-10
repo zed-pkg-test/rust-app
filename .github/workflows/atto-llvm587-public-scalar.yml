@@ -1,0 +1,133 @@
+name: LLVM 587 exact public scalar native qualification
+on:
+  push:
+    branches: [atto-llvm587-public-scalar-0a75157-20261210]
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Source-free capacity
+        run: |
+          set -eu
+          echo SOURCE_FREE_CAPACITY_EXECUTED
+          cmake --version
+          clang --version
+  scalar:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: llvm-source
+    env:
+      SOURCE_HEAD: 0a7515773b8b4f9e304d0bbe68c5286c710927a9
+      SOURCE_TREE: 2f378ac514d3edd70272cc3517e6eeee6b7312cd
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Verify exact public source without credentials
+        working-directory: .
+        run: |
+          set -euo pipefail
+          mkdir "$GITHUB_WORKSPACE/llvm-source"
+          cd "$GITHUB_WORKSPACE/llvm-source"
+          git init -q
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git hash-object .github/workflows/atto-scalar-v1-native.yml)" = 57105921d8b7123da4afa0787b14846b26d38398
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Require committed HEAD before any build or execution
+        shell: bash
+        env:
+          EXPECTED_HEAD: 0a7515773b8b4f9e304d0bbe68c5286c710927a9
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --quiet --exit-code
+          git diff --cached --quiet --exit-code
+          test -z "$(git ls-files --others --exclude-standard)"
+          echo "ATTO_SCALAR_SOURCE_HEAD=$EXPECTED_HEAD"
+          echo "ATTO_SCALAR_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')"
+      - name: Install host LLVM/Clang toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake clang llvm-dev python3 cargo
+          clang --version
+      - name: Verify exact 19 .atto sources and adversarial fixtures with Rust
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --manifest-path tests/rust-harness/Cargo.toml --target-dir build/rust-test-harness-target
+          build/rust-test-harness-target/release/oreslang-llvm-test-harness atto-scalar-source "$PWD"
+          build/rust-test-harness-target/release/oreslang-llvm-test-harness atto-scalar-selftest "$PWD"
+          python3 -m unittest discover -s tests -p 'test_atto_scalar_native_gate.py' -v
+          python3 -O -m unittest discover -s tests -p 'test_atto_scalar_native_gate.py' -v
+          python3 -m unittest discover -s tests -p 'test_atto_scalar_subprocess.py' -v
+          python3 -O -m unittest discover -s tests -p 'test_atto_scalar_subprocess.py' -v
+      - name: Build actual native LLVM compiler from exact source HEAD
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --parallel 2 --target oreslang-llvmc oreslang-rust-test-harness
+      - name: Check native typed-i64, legacy and negative CTest inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build -N > build/atto-scalar-inventory.txt
+          cat build/atto-scalar-inventory.txt
+          for name in atto_scalar_v1_exact_source_only \
+                      atto_scalar_v1_source_integrity_negative_controls \
+                      atto_scalar_canonical_add \
+                      atto_scalar_v1_native_harness_adversarial \
+                      atto_scalar_v1_subprocess_harness_adversarial \
+                      atto_scalar_v1_edge_cases_native \
+                      atto_scalar_v1_full_i64_native \
+                      atto_scalar_v1_source_unit_migration \
+                      atto_scalar_v1_removed_operators_denied \
+                      atto_scalar_precedence atto_scalar_grouping \
+                      atto_scalar_type_first_local \
+                      atto_scalar_typed_const \
+                      atto_scalar_inferred_const \
+                      atto_scalar_legacy_pure_call \
+                      atto_scalar_type_first_parameter
+          do
+            grep -Eq "Test +#[0-9]+: ${name}$" build/atto-scalar-inventory.txt
+          done
+      - name: Execute native LLVM IR/Clang guests and negative compiler gates
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          ctest --test-dir build --output-on-failure -V --timeout 360 \
+            -R '^atto_scalar_' | tee build/atto-scalar-v1-execution.log
+          grep -q 'LLVM_NATIVE_I64_EXECUTED_LOCALLY' build/atto-scalar-v1-execution.log
+          grep -q '"compiled_guest_positives": 10' build/atto-scalar-v1-execution.log
+          grep -q '"negative_sources_checked": 9' build/atto-scalar-v1-execution.log
+          grep -q '"native_positive_executions": 20' build/atto-scalar-v1-execution.log
+          grep -q '"native_optimizations": \["O0", "O2"\]' build/atto-scalar-v1-execution.log
+          # Ten positive sources execute at O0 and O2; fourteen negative sources.
+          grep -Eq '^[0-9]+: ATTO_LLVM_SCALAR_EDGES_GUEST_EXECUTED:20 NEGATIVES_REJECTED:14$' build/atto-scalar-v1-execution.log
+          echo 'ATTO_LLVM_SCALAR_NATIVE_STEPFUL_EXECUTION_OBSERVED'
+      - name: Confirm exact source tree not modified by tests
+        shell: bash
+        env:
+          EXPECTED_HEAD: 0a7515773b8b4f9e304d0bbe68c5286c710927a9
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git diff --quiet --exit-code
+          git diff --cached --quiet --exit-code
+          echo "FINAL_ATTO_SCALAR_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')"
