@@ -1,0 +1,44 @@
+name: Forge symbolic named binder reference
+on:
+  push:
+    branches: [ci/forge-named-binder-symbolic-20261210]
+    paths: [.github/workflows/forge-named-binder-symbolic.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Fetch public candidate and verify exact source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git d545c28b1ad7d683f1372e4972844a6445a1723e
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d545c28b1ad7d683f1372e4972844a6445a1723e
+          git fsck --full --strict
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/named-value-binder-permutation.smt2)" = 7fd20743a9ee1cd001d5ce597f54374bc1f4d4de
+          test "$(git hash-object formal/named-value-binder-step.smt2)" = 77755add3c24c85d2a8ba025661b565da1c7c427
+      - name: Execute both reference proofs and retain clean tree
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 formal/named-value-binder-permutation.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' sat unsat unsat unsat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          timeout 60 z3 formal/named-value-binder-step.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' sat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          test "$(git rev-parse HEAD)" = d545c28b1ad7d683f1372e4972844a6445a1723e
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
