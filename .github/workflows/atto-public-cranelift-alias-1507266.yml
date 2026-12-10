@@ -10,8 +10,8 @@ jobs:
     timeout-minutes: 30
     env:
       GIT_TERMINAL_PROMPT: '0'
-      SOURCE_SHA: 150726678b1866f3121da4908555166de2370d57
-      SOURCE_TREE: 85ebb4e82acfb44d33ff4df6409bf86b149b1893
+      SOURCE_SHA: b50f433ad57c2abf2c9255ddcdc7c4f953245e95
+      SOURCE_TREE: 17b96bb933e3457eb8c79b3f98e4b7c7ff62af9d
     steps:
       - name: Verify immutable public source
         run: |
@@ -21,11 +21,13 @@ jobs:
           git -C source checkout --detach FETCH_HEAD
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
           test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
-          test "$(git -C source hash-object tests/scalar_alias_admission.rs)" = 7c01ee27bf01223227b71407a74ade75793407a7
+          test "$(git -C source hash-object tests/scalar_alias_admission.rs)" = 10bda0c8cb1eb9c1f1ca9967fcb82de0e594acab
+          test "$(git -C source hash-object src/frontend/scalar_denotation.rs)" = 64e7cf2cb9a514c82f3d19748b094a2d0e0b0e18
+          test "$(git -C source hash-object tests/scalar_denotation_native.rs)" = 2f362ef7645ad63b5a672aec45248f6421416aa5
       - name: Execute native compiler admission and scalar guest controls
         working-directory: source
         run: |
           set -euo pipefail
           rustc --version
-          cargo test --locked --test scalar_alias_admission --test portable_scalar_pinned_guest
+          cargo test --locked --test scalar_alias_admission --test portable_scalar_pinned_guest --test scalar_denotation_native
           git diff --exit-code
