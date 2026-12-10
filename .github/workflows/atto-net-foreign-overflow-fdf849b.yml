@@ -1,0 +1,46 @@
+name: Atto public .NET foreign overflow exact-head replay
+on:
+  push:
+    branches: ['ci/atto-net-foreign-overflow-fdf849b-replay']
+  pull_request:
+    paths: ['.github/workflows/atto-net-foreign-overflow-fdf849b.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: atto-net-foreign-overflow-fdf849b
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EXPECTED_HEAD: fdf849bfa1574a7cb33464b19ff1ea6a5753c006
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Fetch exact public source without credentials
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir "$GITHUB_WORKSPACE/source"
+          cd "$GITHUB_WORKSPACE/source"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git "$EXPECTED_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all --ignored=matching)"
+          tree="$(git rev-parse HEAD^{tree})"
+          printf 'EXPECTED_TREE=%s\n' "$tree" >> "$GITHUB_ENV"
+          printf 'SOURCE_HEAD_TREE %s %s\n' "$EXPECTED_HEAD" "$tree"
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          global-json-file: source/global.json
+      - name: Install native prerequisites
+        run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+      - name: Execute original managed and native qualification
+        working-directory: source
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash verification/qualify-foreign-overflow-linux.sh "$EXPECTED_HEAD" "$EXPECTED_TREE" | tee "$RUNNER_TEMP/foreign-overflow.log"
+          grep -Fx "NET_FOREIGN_OVERFLOW_NATIVE_PASS count=11 head=$EXPECTED_HEAD tree=$EXPECTED_TREE" "$RUNNER_TEMP/foreign-overflow.log"
