@@ -1,0 +1,57 @@
+name: Public Atto cross pool Rust NET accounting
+on:
+  push:
+    branches: ['ci/atto-cross-pool-rs-net-cycle8-20261210']
+permissions:
+  contents: read
+jobs:
+  rs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs and replay
+        run: |
+          set -euo pipefail
+          cd rs
+          test "$(git hash-object src/multi_pool_reservation_ledger_v1.rs)" = daba2476d41e4848806ed8cbd4138e05161856d2
+          test "$(git hash-object verification/cross_pool_u64_parity.rs)" = e6d154463b996fb21092a25a52027ba7bc0f31b7
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters src/multi_pool_reservation_ledger_v1.rs)" = daba2476d41e4848806ed8cbd4138e05161856d2
+          test "$(git hash-object --no-filters verification/cross_pool_u64_parity.rs)" = e6d154463b996fb21092a25a52027ba7bc0f31b7
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 -D warnings -C overflow-checks=yes -C opt-level="$opt" verification/cross_pool_u64_parity.rs -o "$RUNNER_TEMP/parity"
+            "$RUNNER_TEMP/parity" | tee "$RUNNER_TEMP/parity-$opt.log"
+            grep -Fx 'RUST_CROSS_POOL_PASS cases=64000 accepted=10136 denied=53864 zero_admissions=3584' "$RUNNER_TEMP/parity-$opt.log"
+          done
+
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs and replay
+        run: |
+          set -euo pipefail
+          cd net
+          test "$(git hash-object runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs)" = 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+          test "$(git hash-object verification/CrossPoolU64Parity/Program.cs)" = 7ba8424ebdb2e5b17a4e61763d00e01e5564c219
+          test "$(git hash-object verification/CrossPoolU64Parity/CrossPoolU64Parity.csproj)" = 52548d7a6f8a0f2e3f6b403055c6e50b10640b51
+          set -euo pipefail
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs)" = 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+          test "$(git hash-object --no-filters verification/CrossPoolU64Parity/Program.cs)" = 7ba8424ebdb2e5b17a4e61763d00e01e5564c219
+          test "$(git hash-object --no-filters verification/CrossPoolU64Parity/CrossPoolU64Parity.csproj)" = 52548d7a6f8a0f2e3f6b403055c6e50b10640b51
+          dotnet --info
+          for mode in Debug Release; do
+            dotnet run --project verification/CrossPoolU64Parity/CrossPoolU64Parity.csproj -c "$mode" | tee "$RUNNER_TEMP/$mode.log"
+            for variant in 0 1 2 3; do
+              grep -Fx "NET_CROSS_POOL_PASS variant=$variant cases=64000 accepted=10136 denied=53864 zero_admissions=3584" "$RUNNER_TEMP/$mode.log"
+            done
+          done
