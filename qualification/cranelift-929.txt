@@ -1,0 +1,1 @@
+Public proof harness trigger. Fetches exact Cranelift PR #929 public commit over HTTPS and checks the immutable model/expected transcript blobs before running Z3 and four mutations.
