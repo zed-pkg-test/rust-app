@@ -1,0 +1,78 @@
+name: Cranelift exact recovery portable metadata qualification
+on:
+  push:
+    branches: [ci/cranelift-recovery-portable-metadata-5158ca5]
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [formatting, formal, recovery, portable, metadata, helper]
+    env:
+      EXPECTED_HEAD: 5158ca5e4c80f83b2167583da296922b5555af0c
+      EXPECTED_TREE: ff397d554b51213a1d9b2777f5c28d6e9ce48b8c
+    steps:
+      - name: Exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git -C source write-tree)" = "$EXPECTED_TREE"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Install exact compiler and independent solver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang libclang-rt-dev binutils z3 python3-yaml
+          rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
+      - name: Replay profile gates without modifying source
+        working-directory: source
+        env:
+          GATE: ${{ matrix.gate }}
+          RUSTUP_TOOLCHAIN: 1.99.1
+        run: |
+          set -euo pipefail
+          export EXPECTED="$EXPECTED_HEAD" GITHUB_WORKSPACE="$PWD"
+          case "$GATE" in
+            formatting) cargo fmt --all -- --check ;;
+            formal)
+              z3 -smt2 formal/linked_arity_profile.smt2 > "$RUNNER_TEMP/arity.out"
+              printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\n' | diff - "$RUNNER_TEMP/arity.out"
+              cat "$RUNNER_TEMP/arity.out"
+              ;;
+            metadata)
+              cargo test --locked --bin orescranelift closed_metadata_scalar_v1::tests
+              cargo test --locked --test metadata_scalar_native -- --nocapture
+              ;;
+            helper)
+              cargo test --locked --test linked_native_eight_args --test linked_named_actual_aot --test closed_public_helper_aot --test structural_ast_depth --test linked_native_integer_intrinsics -- --nocapture
+              ;;
+          esac
+          /usr/bin/python3 - <<'PY'
+          import os, subprocess, yaml
+          from pathlib import Path
+          gates={
+            "recovery":[("linked-overflow-recovery.yml","native")],
+            "portable":[("portable-checked-native.yml","native"),("qualified-provider-division.yml","native")],
+          }
+          for f,j in gates.get(os.environ["GATE"],[]):
+              doc=yaml.safe_load((Path(".github/workflows")/f).read_text())
+              for step in doc["jobs"][j]["steps"]:
+                  if "run" in step:
+                      print("REPLAY_STEP",step.get("name"),flush=True)
+                      subprocess.run(["bash","-euo","pipefail","-c",step["run"]],check=True)
+          PY
+      - name: Source unchanged
+        if: always()
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='FINAL_SOURCE_HEAD_TREE %H %T'
