@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
-          dotnet-version: '10.0.x'
+          global-json-file: mirror/atto-source.net/global.json
       - name: Verify exact public source mirror
         run: |
           set -euo pipefail
@@ -27,6 +27,8 @@ jobs:
           test "$(git hash-object mirror/atto-source.net/OwnerCompletionPump.cs)" = 5c1aeaa68ce4730ba68be97dcaa1307594bc592a
           test "$(git hash-object mirror/atto-source.net/Program.cs)" = 31c37f151a1d52dda4494524c0d6361c74a1b66b
           test "$(git hash-object mirror/atto-source.net/OwnerCompletionPump.csproj)" = e07665099b5005ec5454ee54cb4982bf0d8c1e0c
+          test "$(git hash-object mirror/atto-source.net/global.json)" = ebd0c5d8b48b09a4e74a5c7d5ce485e4eb2b324c
+          test "$(git hash-object mirror/atto-source.net/Directory.Build.props)" = 853937879012114d85f258bbc69658d525e8db03
       - name: Execute managed concurrency and balanced FIFO regressions
         run: |
           set -euo pipefail
