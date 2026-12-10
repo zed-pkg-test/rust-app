@@ -16,8 +16,8 @@ jobs:
       matrix:
         gate: [formal, native, formatting, smoke]
     env:
-      EXPECTED_HEAD: f7a7d92e3b433cdbff0f3dc59f16b0e0ced13bd4
-      EXPECTED_TREE: aafd6545ef6923c93dff8b3787cbd4413c497ae5
+      EXPECTED_HEAD: cf99188a60a23ceaab6630ffd42ea89820f30d32
+      EXPECTED_TREE: bda1a8071367b97800449e96ba6da32e089d47bf
     steps:
       - name: Fetch public source without credentials and verify exact Git tree
         shell: bash
