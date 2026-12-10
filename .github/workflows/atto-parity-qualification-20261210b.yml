@@ -1,7 +1,7 @@
 name: Atto exact public compiler parity qualification
 on:
   push:
-    branches: ['audit/atto-parity-qualification-20261210b']
+    branches: ['audit/atto-parity-current-main-20261210']
 permissions:
   contents: read
 jobs:
@@ -13,8 +13,8 @@ jobs:
       matrix:
         include:
           - repo: atto-source.rs
-            head: d30457a29a0f220fb6ee97921633b04ccc5a28f3
-            tree: da2578874f8aff9c51774c0ee06f39ff84a8ce3c
+            head: 39c1c93ace36fd52fb73b623f0a8bcda2e5c88d1
+            tree: 6431dcfac562ff7e1130e97ba8df7e82a8173fd3
             lane: queue
           - repo: atto-source.llvm
             head: 347fb5e8cc6136aaf7ba6edad68d17b30701f820
@@ -25,8 +25,8 @@ jobs:
             tree: 95ab246c7c028527d280e4799b6a7928aaa795ac
             lane: relational
           - repo: atto-source.cranelift
-            head: d1c7774b46bd74aa28b4eedac5e9928029c9b459
-            tree: e93c9a1d95719888b3a3ca60d961666f4840e998
+            head: e731df76051a1eb7e2884a2f1f1198f309dcd090
+            tree: 13afcda3df05b7fb5606680b87cd735d9f33c5e4
             lane: proof
     steps:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -60,6 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo test --locked --lib
+          cargo build --locked --bin attoc
           cargo build --locked --release --bin attoc
           rustup target add wasm32-unknown-unknown
           cargo build --locked --release --lib --target wasm32-unknown-unknown
