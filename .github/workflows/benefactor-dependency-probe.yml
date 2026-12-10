@@ -23,11 +23,12 @@ jobs:
           npm view css-select version dependencies --json
           npm view svgo version dependencies --json
           npm view astro version dependencies.svgo --json
-          npm update --package-lock-only --ignore-scripts svgo css-select css-what
+          npm pkg set 'overrides.css-what=8.1.0' 'overrides.css-select=7.0.0'
+          npm install --package-lock-only --ignore-scripts
           npm ci --ignore-scripts
           npm audit --omit=dev
           npm test
           CUSTOM_DOMAIN=benefactor.cc npm run build
           node tests/home-motion.browsercheck.mjs
           node --test tests/site-discovery.buildcheck.mjs
-          git diff -- package-lock.json
+          git diff -- package.json package-lock.json
