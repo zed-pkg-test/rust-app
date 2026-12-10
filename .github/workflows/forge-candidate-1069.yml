@@ -1,7 +1,7 @@
 name: Forge candidate 1069 named-binding and cross-pool proof qualification
 on:
   push:
-    branches: [forge-candidate-1069-run-20261210, forge-candidate-1075-final2-20261210]
+    branches: [forge-candidate-1069-run-20261210, forge-candidate-1075-final3-20261210]
   pull_request:
     branches: [main]
     paths: ['.github/workflows/forge-candidate-1069.yml']
@@ -26,8 +26,8 @@ jobs:
     steps:
       - name: Fetch public source exact commit without credentials
         env:
-          SOURCE_HEAD: 5f29c43c181e2a0ea298b114abdca27b76f5d228
-          SOURCE_TREE: 7ad9b0ed64cbeee392dffc9f3215b687e90a5b5d
+          SOURCE_HEAD: be3924ef9304744c56a2e8aa08411e6c6b9e5029
+          SOURCE_TREE: 3192aab568edcc012b2a22c2a1a60729adb1fda7
         run: |
           set -euo pipefail
           mkdir "$GITHUB_WORKSPACE/forge-source"
