@@ -1,0 +1,31 @@
+name: Public JS scalar alias graph parity
+on:
+  push:
+    branches: [ci/public-js-alias-5e5fa57]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      SOURCE_SHA: 5e5fa57186cd2c3540601e2664846e6fa21fd4df
+      SOURCE_TREE: 742e1872df1be41da2c0372dfa636ddc2c985c15
+    steps:
+      - name: Verify immutable public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git "$SOURCE_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test "$(git -C source hash-object tests/scalar-denotation-graph-parity.test.mjs)" = b4a5dd01bd0fa7fdf0999a14fa5540e28fcf1c78
+      - name: Execute production compiler and generated ESM
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --version
+          node --test tests/scalar-denotation-graph-parity.test.mjs tests/denote-scalar-types-v2.test.mjs tests/primitive-boolean-alias-program-v2.test.mjs
+          git diff --exit-code
