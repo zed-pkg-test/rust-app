@@ -1,0 +1,35 @@
+name: Atto signed remainder exact-source proof mirror
+on:
+  push:
+    branches: [ci/atto-signed-remainder-proof-20261210]
+  pull_request:
+    paths:
+      - 'mirror/atto-source-rs/verification/**'
+      - '.github/workflows/atto-signed-remainder-proof.yml'
+permissions:
+  contents: read
+jobs:
+  solver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Exact source identity and QF_LIA proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object mirror/atto-source-rs/verification/named_integer_normalization.smt2)" = ae8b4b17414d1592501e8493c68a764a320ef004
+          test "$(git hash-object mirror/atto-source-rs/verification/named_integer_normalization_bv.smt2)" = b0be94e45b7e552e857744b63890ab810fee1ada
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          timeout 60s z3 -smt2 mirror/atto-source-rs/verification/named_integer_normalization.smt2 > "$RUNNER_TEMP/lia.out" 2> "$RUNNER_TEMP/lia.err"
+          test ! -s "$RUNNER_TEMP/lia.err"
+          diff -u <(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n') "$RUNNER_TEMP/lia.out"
+          timeout 60s z3 -smt2 mirror/atto-source-rs/verification/named_integer_normalization_bv.smt2 > "$RUNNER_TEMP/bv.out" 2> "$RUNNER_TEMP/bv.err"
+          test ! -s "$RUNNER_TEMP/bv.err"
+          diff -u <(printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n') "$RUNNER_TEMP/bv.out"
+          echo "ATTO_SIGNED_REMAINDER_PROOFS_PASS lia=8 bv=7 source_blobs=2"
+          git diff --exit-code HEAD --
