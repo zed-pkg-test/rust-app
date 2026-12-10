@@ -14,10 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gate: [formal, native, formatting, smoke]
+        gate: [formal, native, formatting, smoke, clippy]
     env:
-      EXPECTED_HEAD: b2063ca56e8a571f244584637239c6c48d59ca22
-      EXPECTED_TREE: 7446db68f255928c6f8fbfa3569c85028ece4714
+      EXPECTED_HEAD: 5c5c9146dbb0fddcdb706b84ee5a5b5ab6518c4d
+      EXPECTED_TREE: 263e71036220b6ea7d5c6aa3f65f5ba847730e76
     steps:
       - name: Fetch public source without credentials and verify exact Git tree
         shell: bash
@@ -108,6 +108,12 @@ jobs:
                           command = command.replace("--all-targets", "--all-targets --no-fail-fast")
                       subprocess.run(["bash", "-euo", "pipefail", "-c", command], check=True)
           PY
+      - name: Strict Clippy independently of all-target runtime tests
+        if: matrix.gate == 'clippy'
+        working-directory: source
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal --component clippy
+          cargo +1.99.1 clippy --locked --all-targets -- -D warnings
       - name: Verify source unchanged
         if: always()
         working-directory: source
