@@ -1,0 +1,30 @@
+name: Public Atto scalar state alias forward-port
+on:
+  push:
+    branches: [ci/public-atto-scalar-alias-4e58b68]
+permissions:
+  contents: read
+jobs:
+  state:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 4e58b6831b05304236727df63b035dd41e296f1a
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = 4e58b6831b05304236727df63b035dd41e296f1a
+          test "$(git -C src rev-parse HEAD:src/parser.rs)" = 01a2709d5dc1a1d02ce41f00a20b5262fa18c6ac
+          test "$(git -C src rev-parse HEAD:tests/state_scalar_alias_forwardport.rs)" = e53b2cc982e82f480d15342938b6d7a934519796
+          git -C src rev-parse HEAD^{tree}
+      - name: Compile actual compiler and state regression
+        working-directory: src
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 test --locked --test state_scalar_alias_forwardport --test state_ir_contract
+          cargo +1.85.1 build --locked --release --bin attoc
+          node --test tests/state-runtime-incarnation.test.mjs tests/state-runtime-reader-capacity.test.mjs
+          git diff --exit-code HEAD --
