@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      EXPECTED_HEAD: 44503f40cdbbd7a4041b78c969d7a3641b470a08
-      EXPECTED_TREE: 30cf81003ae03d47a3a5731c9735891509e42e16
+      EXPECTED_HEAD: b78a9d02d465238fd913f2ce4146f3ceb826a75f
+      EXPECTED_TREE: 00518e43c11cb46bcfe97cab3c95d6e22833d712
       GIT_TERMINAL_PROMPT: "0"
     steps:
       - name: Fetch and verify exact public source
