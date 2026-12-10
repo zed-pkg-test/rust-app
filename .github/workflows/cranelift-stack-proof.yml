@@ -15,10 +15,10 @@ jobs:
           set -euo pipefail
           git init source
           git -C source remote add origin https://github.com/atto-lang/atto-source.cranelift.git
-          git -C source fetch --no-tags --depth=1 origin 6b692f98fb233384030da8a984c69498ab575548
+          git -C source fetch --no-tags --depth=1 origin c11663902184cc89f6f89a3187a515c29197120b
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 6b692f98fb233384030da8a984c69498ab575548
-          test "$(git -C source rev-parse HEAD^{tree})" = 11cb5c74542dc9a272d14fbd790f68b5c5885da4
+          test "$(git -C source rev-parse HEAD)" = c11663902184cc89f6f89a3187a515c29197120b
+          test "$(git -C source rev-parse HEAD^{tree})" = eea759053d9a5eaa07c431168119a4ee66262fc4
           test "$(git -C source hash-object src/owner_storage_v1.rs)" = e09d5de8013ec8b0f747ad7aeb0e68198ad9393d
           test "$(git -C source hash-object formal/ContinuationLease.smt2)" = 0864fdb4fc72e94b12c0433fe8539e2c02e6dfe1
           test "$(git -C source hash-object formal/OwnerPrefixTransactionV1.smt2)" = 1312c1df51b47b20d0c13942d3d7021ec15a8b2d
