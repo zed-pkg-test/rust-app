@@ -1,0 +1,55 @@
+name: Current Java rank core and spec reindex proof
+on:
+  push:
+    branches: [ci/atto-java-rank-main-and-spec-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.java
+            sha: 3ebfced12f0f24b4579e8b4a4f3f8bbb16be4f42
+            tree: d3f469ed9514b2a3be8d2badb0d782d4e26e8038
+          - repo: atto-spec
+            sha: e7bbab0cc0d936d854016497589250734c7646e0
+            tree: 24eba5cc14730ef758bc6f3e59ad4fde429f01d5
+    steps:
+      - name: Exact public checkout
+        env:
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+          TREE: ${{ matrix.tree }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          cd source
+          git remote add origin "https://github.com/atto-lang/$REPO.git"
+          git -c credential.helper= fetch --depth=1 origin "$SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+      - uses: actions/setup-java@v4
+        if: matrix.repo == 'atto-source.java'
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Java current-main compiler and targeted tests
+        if: matrix.repo == 'atto-source.java'
+        working-directory: source
+        run: mvn -B -ntp -Dtest=ConstructorDelegationRanksTest,ClassConstructorHardeningTest,ScalarConstructorCrossBackendGuestTest,ArrayConstructorCrossBackendGuestTest -Dsurefire.failIfNoSpecifiedTests=true test
+      - name: Spec abstract model and new rank proof
+        if: matrix.repo == 'atto-spec'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --test tests/struct-construction-v2.test.mjs tests/struct-construction-lifecycle-model.test.mjs tests/struct-construction-nominal-dispatch.test.mjs tests/struct-construction-argument-atomicity.test.mjs
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 formal/struct-delegation-reindex.smt2 | tee /tmp/actual
+          printf '%s\n' unsat unsat sat sat > /tmp/expected
+          diff -u /tmp/expected /tmp/actual
