@@ -1,0 +1,45 @@
+name: Public Forge reconciled FIFO and retirement
+on:
+  push:
+    branches: [ci/public-forge-seeded-fifo-c6d406b]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch immutable public candidate
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git c6d406bfd71a9c792c1fd050ad8c1b3fff9f1d91
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = c6d406bfd71a9c792c1fd050ad8c1b3fff9f1d91
+          test "$(git -C src rev-parse HEAD^{tree})" = 81121a942efc195c8da35a24b11a7c1bf2e2f08d
+          test "$(git -C src rev-parse HEAD:runtime/OwnerCompletionPump.hpp)" = b8e10785736562b3d584dafd02ac7955b4446383
+          test "$(git -C src rev-parse HEAD:verification/owner_completion_differential_test.cpp)" = ba03262ebaafcfa6ebe690c57c9509d83ef67e31
+      - name: Exact host components and independent FIFO oracle
+        working-directory: src
+        run: |
+          set -euo pipefail
+          for test in owner_completion_differential owner_completion_free_index owner_completion_pump carrier_lifetime_identity shared_space_dispatch shared_space_gate shared_space_participant; do
+            for opt in 0 2; do
+              g++ -std=c++17 -O"$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "verification/${test}_test.cpp" -o "$RUNNER_TEMP/$test"
+              timeout 120 "$RUNNER_TEMP/$test" | tee "$RUNNER_TEMP/$test-$opt.log"
+            done
+            clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -Iruntime "verification/${test}_test.cpp" -o "$RUNNER_TEMP/$test-san"
+            ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 120 "$RUNNER_TEMP/$test-san" | tee "$RUNNER_TEMP/$test-san.log"
+          done
+          diff -u "$RUNNER_TEMP/owner_completion_differential-0.log" "$RUNNER_TEMP/owner_completion_differential-2.log"
+          diff -u "$RUNNER_TEMP/owner_completion_differential-0.log" "$RUNNER_TEMP/owner_completion_differential-san.log"
+      - name: Warm allocation and actual guarded stack scheduler
+        working-directory: src
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -Wno-mismatched-new-delete -pthread -Iruntime verification/owner_completion_allocation_test.cpp -o "$RUNNER_TEMP/allocation"
+          timeout 90 "$RUNNER_TEMP/allocation"
+          cmake -S . -B build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build --target oresforge_cooperative_actor_scheduler --parallel 2
+          ctest --test-dir build -R '^forge_cooperative_actor_scheduler_host_v1$' --no-tests=error --output-on-failure
+          git diff --exit-code HEAD --
