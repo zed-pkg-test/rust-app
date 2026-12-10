@@ -1,0 +1,99 @@
+{
+  "schema": "atto.source.git-blob-mirror.v1",
+  "source_repository": "atto-lang/atto-source.rs",
+  "source_repository_id": 1448702852,
+  "source_head": "99c203ec9fc433a991623d3fc4f622ba3603e313",
+  "source_tree": "4fac55f9752ad4802650c9d6474d07d596081f09",
+  "source_pr": 1900,
+  "scope": "focused native Cargo crate: manifest, lockfile, rustfmt config, native/src and source_control_admission integration test; not full source repository tree",
+  "blobs": [
+    {
+      "path": "native/Cargo.lock",
+      "sha": "c31749ea7648955c46b06a603b4a8330d8fdb85d"
+    },
+    {
+      "path": "native/Cargo.toml",
+      "sha": "7f60f92ddb00f138a5b164779af11208489f9a8e"
+    },
+    {
+      "path": "native/rustfmt.toml",
+      "sha": "df9dbb3952252b9a5061dae902adab3f18347148"
+    },
+    {
+      "path": "native/src/bin/atto_telemetry_ids.rs",
+      "sha": "5e16e64cca54e41b28cdd491b413b2beb727010a"
+    },
+    {
+      "path": "native/src/bin/ci_verify.rs",
+      "sha": "00a3a829244c79b87455ce35c8dccabb12c76ef0"
+    },
+    {
+      "path": "native/src/cfg.rs",
+      "sha": "bec0b3aebba3778fd320eb606743bfab7d363ee0"
+    },
+    {
+      "path": "native/src/checked_i32_admission.rs",
+      "sha": "a645a62f27bcfbe631a158eef8c2ae00382a3009"
+    },
+    {
+      "path": "native/src/codegen.rs",
+      "sha": "cff0f0c33045fc5fcaefefae6856ed2585f21f2c"
+    },
+    {
+      "path": "native/src/effects.rs",
+      "sha": "e43133e7708390e7aca5aca466ef4bcab3909729"
+    },
+    {
+      "path": "native/src/flow.rs",
+      "sha": "8da7e26e8c77c3ef4ecbf31979442874e6eb70c1"
+    },
+    {
+      "path": "native/src/frontend.rs",
+      "sha": "cffaab976b3ab855d624fff50a6ea823d1d4c4b5"
+    },
+    {
+      "path": "native/src/lib.rs",
+      "sha": "38d9038699d0f89fa1efb25af02e7498d3a70bb4"
+    },
+    {
+      "path": "native/src/main.rs",
+      "sha": "6c11c2c891cfe460e55e5b589cc7bf977d7de2f7"
+    },
+    {
+      "path": "native/src/mir.rs",
+      "sha": "c6e91306b4bd6cc0fae0a357a9ec20cae8816b28"
+    },
+    {
+      "path": "native/src/profile.rs",
+      "sha": "6b27e3d51b44cb489e7d5dca8ad41dcda9c225af"
+    },
+    {
+      "path": "native/src/ref_codegen.rs",
+      "sha": "4a2eed1ff1fd0f83acf9bc11f2635348f646b0c1"
+    },
+    {
+      "path": "native/src/ref_layout.rs",
+      "sha": "57c7bfb0e85b8e7a8131a47f3d905ef8aa8155dd"
+    },
+    {
+      "path": "native/src/safety.rs",
+      "sha": "c8c7c6caa2ad1e444d4e407a6e38304340983089"
+    },
+    {
+      "path": "native/src/source_identity.rs",
+      "sha": "2fb6e573592909128301451f09a526413ab74e6f"
+    },
+    {
+      "path": "native/src/static_facts.rs",
+      "sha": "b392c606e9acecddd114391bf5084b097f5324f8"
+    },
+    {
+      "path": "native/src/tiering.rs",
+      "sha": "74f13e21ea10ce126fdd6278531e4360f7b4555c"
+    },
+    {
+      "path": "native/tests/source_control_admission.rs",
+      "sha": "ad7f7abf79a7e51fe2e6e179906da083c84822c3"
+    }
+  ]
+}
