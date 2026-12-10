@@ -1,0 +1,129 @@
+name: Four-backend reservation ledger concurrent history replay
+on:
+  push:
+    branches: [ci/vector-ledger-four-backend-concurrent-history-20261210]
+    paths: [.github/workflows/vector-ledger-four-backend.yml]
+permissions:
+  contents: read
+jobs:
+  ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - backend: llvm
+            repo: atto-source.llvm
+            head: 515729d51254b0cc194d3782f6a8afde4b95c2ba
+            impl: 88677b213ef1f0fde8b7924d93df7208a49593d5
+            test: 85e226c02b3aee66a42bd7d0c06e5a7b9f17f04f
+          - backend: java
+            repo: atto-source.java
+            head: 952ae910cd118fc34df0c9286d8ddbd21b5901f8
+            impl: 316cf61e29f7dc42355d9d99633d376d560cac5c
+            test: a61fd6b86b0d52795bcd8bd14420310ef6b2a9da
+          - backend: rust
+            repo: atto-source.rs
+            head: 765d6210ea2960189d6fcc931aa32785564d3dec
+            impl: daba2476d41e4848806ed8cbd4138e05161856d2
+            test: 8f454d52e35a85c583e4ddfa73b727cc30f2a0c3
+          - backend: net
+            repo: atto-source.net
+            head: d40a4e59539e6c2a8f53e902d7eafae5a3160ab1
+            impl: 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+            test: c9e3103d2886d65b9d16911003e035e2dd6fc25f
+    steps:
+      - name: Fetch exact public source anonymously
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          IMPL_SHA: ${{ matrix.impl }}
+          TEST_SHA: ${{ matrix.test }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --full --strict
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          case "$REPO" in
+            atto-source.llvm)
+              test "$(git hash-object src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp)" = "$IMPL_SHA"
+              test "$(git hash-object verification/reservation-concurrent-history.cpp)" = "$TEST_SHA";;
+            atto-source.java)
+              test "$(git hash-object src/main/java/dev/atto/runtime/memory/MultiPoolReservationLedgerV1.java)" = "$IMPL_SHA"
+              test "$(git hash-object verification/MultiPoolConcurrentHistory.java)" = "$TEST_SHA";;
+            atto-source.rs)
+              test "$(git hash-object src/multi_pool_reservation_ledger_v1.rs)" = "$IMPL_SHA"
+              test "$(git hash-object verification/multi-pool-concurrent-history.rs)" = "$TEST_SHA";;
+            atto-source.net)
+              test "$(git hash-object runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs)" = "$IMPL_SHA"
+              test "$(git hash-object verification/MultiPoolConcurrentHistory/Program.cs)" = "$TEST_SHA";;
+          esac
+      - name: Install native verification toolchains
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential clang openjdk-17-jdk zlib1g-dev nodejs
+          g++ --version | head -1
+          clang++ --version | head -1
+          java -version
+          rustc --version
+          dotnet --info
+      - name: Execute C++ host ledger histories
+        if: matrix.backend == 'llvm'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          h=src/main/cpp/oreslang/runtime
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I"$h" verification/reservation-concurrent-history.cpp -o "$RUNNER_TEMP/ledger-gcc"
+          "$RUNNER_TEMP/ledger-gcc" | grep -Fx 'LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I"$h" verification/reservation-concurrent-history.cpp -o "$RUNNER_TEMP/ledger-clang"
+          "$RUNNER_TEMP/ledger-clang" | grep -Fx 'LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+      - name: Execute Java host ledger histories
+        if: matrix.backend == 'java'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          mkdir -p "$RUNNER_TEMP/classes"
+          javac --release 17 -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/atto/runtime/memory/MultiPoolReservationLedgerV1.java verification/MultiPoolConcurrentHistory.java
+          java -cp "$RUNNER_TEMP/classes" MultiPoolConcurrentHistory | grep -Fx 'JAVA_LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296'
+          java -Xint -cp "$RUNNER_TEMP/classes" MultiPoolConcurrentHistory | grep -Fx 'JAVA_LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296'
+      - name: Execute Rust host ledger histories
+        if: matrix.backend == 'rust'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          for opt in 0 3; do
+            rustc --edition=2021 -D warnings -C opt-level="$opt" -C overflow-checks=yes verification/multi-pool-concurrent-history.rs -o "$RUNNER_TEMP/history-$opt"
+            timeout 120 "$RUNNER_TEMP/history-$opt" | grep -Fx 'RUST_LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+          done
+      - name: Execute .NET managed, NativeAOT and abstract histories
+        if: matrix.backend == 'net'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          d=verification/MultiPoolConcurrentHistory
+          node "$d/four-op-model.mjs" | grep -Fx 'FOUR_OP_HISTORY_PASS configs=162 schedules=2520 histories=408240 violations=0 controls=2 forbidden_outcome_histories=270216'
+          for profile in Debug Release; do
+            dotnet build "$d/MultiPoolConcurrentHistory.csproj" -c "$profile" --nologo
+            timeout 180 dotnet "$d/bin/$profile/net8.0/MultiPoolConcurrentHistory.dll" | grep -Fx 'NET_LEDGER_HISTORY_PASS histories=3888 stale=7776 duplicate_races=3888 receipt_modes=3 ordering_controls=2'
+          done
+          dotnet publish "$d/MultiPoolConcurrentHistory.csproj" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/MultiPoolConcurrentHistory" | grep -F 'ELF 64-bit'
+          timeout 180 "$RUNNER_TEMP/native/MultiPoolConcurrentHistory" | grep -Fx 'NET_LEDGER_HISTORY_PASS histories=3888 stale=7776 duplicate_races=3888 receipt_modes=3 ordering_controls=2'
+      - name: Verify exact source tree unchanged
+        env:
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
