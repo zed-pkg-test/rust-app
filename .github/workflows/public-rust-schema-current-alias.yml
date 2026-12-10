@@ -1,0 +1,25 @@
+name: Public Rust protected schema qualification
+on:
+  push:
+    branches: [ci/public-rust-schema-current-alias-9634e20]
+permissions:
+  contents: read
+jobs:
+  schema:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify public immutable source and execute schema regressions
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 9634e2050491d64ff9faf9c53448351600569f16
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = 9634e2050491d64ff9faf9c53448351600569f16
+          test "$(git -C src rev-parse HEAD:src/check.rs)" = 892c74b3db78b46633220ce10c9dbcc89709ffc0
+          test "$(git -C src rev-parse HEAD:tests/state_schema_current_alias.rs)" = 1525fa596df7d34f206cbbc741a413e96f569ce9
+          git -C src rev-parse HEAD^{tree}
+          cd src
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 test --locked --test state_schema_current_alias --test state_scalar_alias_forwardport --test state_ir_contract
+          git diff --exit-code HEAD --
