@@ -1,0 +1,48 @@
+name: Zed Atto exact public lock and adapter qualification
+on:
+  push:
+    branches: ['ci/zed-atto-lock-and-adapter-20261210']
+permissions: {}
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch immutable public interface source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/zed-pkg/zed-interfaces.git f714b9d06d760f724198e55051c70bb96a5e2e9f
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = f714b9d06d760f724198e55051c70bb96a5e2e9f
+          test "$(git -C source rev-parse HEAD^{tree})" = 85e20cbe7fc3b718b1322da173ba837f8bc0f50d
+          test "$(git -C source hash-object src/rust/foreign_dependency.rs)" = 82c9f5d55374305a81746ad5b57083ad1bea8c84
+      - name: Run actual interface tests and format
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.98.1 --profile minimal --component rustfmt
+          cargo +1.98.1 test --locked -p zed-interfaces foreign_dependency -- --nocapture
+          cargo +1.98.1 fmt --all -- --check
+  adapter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact reconciled public adapter
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/zed-pkg/zed-e2e.git d013bc61ce7449d36523ce9313ea1eed428c2da8
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = d013bc61ce7449d36523ce9313ea1eed428c2da8
+          test "$(git -C source rev-parse HEAD^{tree})" = 0fac9ee7c20717dd83920e9c8e38e63524490b15
+      - name: Execute existing host-only adapter tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p 'test_attolang_frozen_exec.py' -v
+          bash -n suites/cli/attolang-source-package-boundary.sh
+          bash -n suites/cli/attolang-canonical-source-package-boundary.sh
+          echo ADAPTER_HOST_ONLY
