@@ -1,0 +1,50 @@
+name: Atto constructor mainline promotion qualification
+on:
+  push:
+    branches: [ci/atto-constructor-mainline-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            sha: 873c904d2b3ff1d00846f1c8278c1d75c8934f45
+            tree: 3113a604dbb1ec16e8182dc1364b4367498b48b1
+          - repo: atto-source.llvm
+            sha: 347fb5e8cc6136aaf7ba6edad68d17b30701f820
+            tree: e94bf31f1ea32c0472908fe885867f67fed95b9b
+    steps:
+      - name: Checkout and verify exact source and tree
+        env:
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+          TREE: ${{ matrix.tree }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          cd source
+          git remote add origin "https://github.com/atto-lang/$REPO.git"
+          git -c credential.helper= fetch --depth=1 origin "$SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+      - name: All-target compiler tests and actual guests
+        working-directory: source
+        env:
+          REPO: ${{ matrix.repo }}
+        run: |
+          if [ "$REPO" = atto-source.llvm ]; then cd frontend; fi
+          cargo test --locked --all-targets
+          cargo build --locked --release --bin attoc
+          ATTOC=target/release/attoc node tests/struct_with_value_guest.mjs
+          if [ "$REPO" = atto-source.rs ]; then
+            ATTOC=target/release/attoc ATTO_STRUCT_TARGET=js node tests/struct_with_value_guest.mjs
+            ATTOC=target/release/attoc node tests/constructor-alias-parity.mjs
+          else
+            ATTOC=target/release/attoc node tests/typed-braced-return-match-guest.mjs
+          fi
