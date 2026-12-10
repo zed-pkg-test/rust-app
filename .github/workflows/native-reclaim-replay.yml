@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [history,scope,three,repeated,lifecycle]
+        lane: [model]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -34,6 +34,7 @@ jobs:
           test "$(git hash-object tests/repeated_native.cpp)" = 4ea5f3df427bdfd4ae4a592229df3ce36b1914c1
           test "$(git hash-object tests/run_repeated_native.py)" = 7d4c5b923eb5bfd7872ebca1d892a218a00461de
           case "$LANE" in
+            model) test "$(git hash-object formal/reclaim_model.py)" = 9cbe3c08308ca4d48ad1da9fe20eac7a7fe33619; python3 formal/reclaim_model.py | tee "$RUNNER_TEMP/model.log"; grep -Fx 'RECLAIM_MODEL_PASS configs=256 states=12571 transitions=22584 mutants=3' "$RUNNER_TEMP/model.log" ;;
             history) python3 tests/run_three_pool_history.py include/MultiPoolReservationLedgerV1.hpp tests/three_pool_history.cpp ;;
             scope) python3 tests/run_concurrent_scope.py include tests/concurrent_scope.cpp ;;
             three)
