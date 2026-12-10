@@ -1,0 +1,33 @@
+name: Atto Q15 machine finish exact public reference
+on:
+  push:
+    branches: [ci/atto-q15-machine-finish-20261210]
+    paths: [.github/workflows/atto-q15-machine-finish-20261210.yml]
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install solver and compilers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3 gcc clang
+          z3 --version
+      - name: Verify exact public blobs and replay
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          mkdir -p formal/q15-machine-finish .github/workflows
+          sha=cc566172b163a89b8a68f616c553ce1db46289fe
+          while read -r file expected; do
+            curl --fail --silent --show-error --location --max-time 40 "https://raw.githubusercontent.com/atto-lang/atto-source.wasm/$sha/$file" -o "$file"
+            test "$(git hash-object "$file")" = "$expected"
+            printf 'EXACT_BLOB %s %s\n' "$file" "$expected"
+          done <<'FILES'
+          formal/q15-machine-finish/finish.smt2 39567e3fc1f4ef88e1a2720d7700c4236c424d45
+          formal/q15-machine-finish/reference.c 9dbb88adaa4b40fac2186b5226635ff66f99205b
+          formal/q15-machine-finish/run.sh 9cff99346631f89deee068788b9d43acdb936fa7
+          .github/workflows/q15-machine-finish.yml 455c77b6e15f38a88db7bce20406dc5d3e5ca995
+          FILES
+          bash formal/q15-machine-finish/run.sh
