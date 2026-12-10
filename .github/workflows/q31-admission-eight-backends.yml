@@ -1,0 +1,76 @@
+name: Q31 eight public backend reference replay
+on:
+  push:
+    branches: [ci/q31-admission-eight-backends-20261210]
+    paths: [.github/workflows/q31-admission-eight-backends.yml]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - backend: rs
+            head: 64a16426186d737224f808a4fb4ca06860b3198e
+          - backend: llvm
+            head: 55b023c34655de7b26b775dffe63196309ad6161
+          - backend: cranelift
+            head: 57f3d43d6ee2a9e2c26d6a9ef77415eb75e2e6cb
+          - backend: java
+            head: 87bed14607ef612e018bcd2b908b7da282018ea7
+          - backend: net
+            head: 7d1f40aa46dd1b2d89353108b628f31d92f6356e
+          - backend: js
+            head: e53d9c9d6ef7b3fd3edf457cfec966964448063e
+          - backend: wasm
+            head: 58ca7630670cc1fa9af26e7d128ed781318ec2da
+          - backend: forge
+            head: aeb89536bd6b8357fe497d72e2ed52584753e42c
+    steps:
+      - name: Verify public candidate commit and blobs without credentials
+        env:
+          BACKEND: ${{ matrix.backend }}
+          SOURCE_HEAD: ${{ matrix.head }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$SOURCE_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          git fsck --full --strict
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/q31-chunk-merge-reference.c)" = 5b2707979d6d5259075ccbdfc605ad1bf27ba4cd
+          test "$(git hash-object formal/q31-admission-oracle.smt2)" = 703f54fee9868a1a3ce5c522818c8554f6fbf6c4
+          test "$(git hash-object formal/q31-chunk-merge.smt2)" = dc0abf52ab3266145a48395c82a4082473a4a919
+      - name: Run exact host reference and SMT proofs
+        env:
+          SOURCE_HEAD: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(timeout 60 z3 formal/q31-admission-oracle.smt2)" = "$(printf '%s\n' sat sat unsat unsat unsat unsat unsat sat sat sat sat)"
+          test "$(timeout 60 z3 formal/q31-chunk-merge.smt2)" = "$(printf '%s\n' sat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+          for mode in gcc clang san; do
+            case "$mode" in
+              gcc) cc=gcc; flags=(-O2);;
+              clang) cc=clang; flags=(-O2);;
+              san) cc=clang; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+            esac
+            "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-chunk-merge-reference.c -o "$RUNNER_TEMP/q31-$mode"
+            out="$("$RUNNER_TEMP/q31-$mode")"
+            printf '%s\n' "$mode" "$out"
+            test "$out" = "$(printf '%s\n' 'PASS inputs=880 merge_checks=11440 denials=10276' 'PASS boundary_pairs=24964 count_denials=13454 random_triples=250000')"
+          done
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo Q31_HOST_REFERENCE_ONLY_PASS
