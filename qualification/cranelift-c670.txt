@@ -1,0 +1,1 @@
+Public-only exact-source qualification trigger. The actual source is fetched from atto-lang/atto-source.cranelift by immutable commit SHA in the workflow on the base branch.
