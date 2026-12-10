@@ -1,0 +1,55 @@
+name: LLVM #2137 UTF-8 source admission exact-head regression
+on:
+  push:
+    branches: ['ci/llvm-source-input-2137-exact-head-20261210']
+    paths: ['.github/workflows/llvm-source-input-2137.yml']
+permissions:
+  contents: read
+jobs:
+  source-input:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Install strict C++ toolchains
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential clang
+          g++ --version
+          clang++ --version
+      - name: Fetch exact public source tree
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/atto-source-input"
+          cd "$RUNNER_TEMP/atto-source-input"
+          git init -q
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git b291fb318c452d3723144128c49a9dd9f893934a
+          git checkout --detach -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = b291fb318c452d3723144128c49a9dd9f893934a
+          test "$(git hash-object src/main/cpp/oreslang/frontend/SourceInput.hpp)" = 4b911d9748d1c0b73d385c2d393c5e495d704c48
+          git log -1 --format='EXACT_SOURCE_HEAD_TREE %H %T'
+      - name: GCC exhaustive source admission corpus
+        working-directory: ${{ runner.temp }}/atto-source-input
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -Isrc/main/cpp tests/native_source_input_admission.cpp -o "$RUNNER_TEMP/source-input-gcc"
+          "$RUNNER_TEMP/source-input-gcc"
+      - name: Clang exhaustive source admission corpus
+        working-directory: ${{ runner.temp }}/atto-source-input
+        run: |
+          set -euo pipefail
+          clang++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -Isrc/main/cpp tests/native_source_input_admission.cpp -o "$RUNNER_TEMP/source-input-clang"
+          "$RUNNER_TEMP/source-input-clang"
+      - name: Clang ASan and UBSan exhaustive corpus
+        working-directory: ${{ runner.temp }}/atto-source-input
+        run: |
+          set -euo pipefail
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -fno-omit-frame-pointer -fsanitize=address,undefined -Isrc/main/cpp tests/native_source_input_admission.cpp -o "$RUNNER_TEMP/source-input-sanitized"
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 "$RUNNER_TEMP/source-input-sanitized"
+      - name: Confirm source immutability
+        working-directory: ${{ runner.temp }}/atto-source-input
+        run: |
+          test "$(git rev-parse HEAD)" = b291fb318c452d3723144128c49a9dd9f893934a
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXACT_SOURCE_HEAD_TREE_AFTER %H %T'
+          printf 'LLVM_SOURCE_INPUT_2137_EXACT_HEAD_PASS %s\n' b291fb318c452d3723144128c49a9dd9f893934a
