@@ -1,0 +1,80 @@
+name: Forge 45 exact public host qualification
+on:
+  push:
+    branches: [atto-forge45-public-qualification-87c0774-20261210]
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Source-free runner capacity
+        run: |
+          set -eu
+          printf 'SOURCE_FREE_CAPACITY_EXECUTED\n'
+          uname -s
+          g++ --version
+          clang++ --version
+  host:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SOURCE_HEAD: 87c077459e12be67b471105fc920a9b4428d5af4
+      SOURCE_TREE: e2af4e68879fe22b7d32a6663cb95e26f63a7cf6
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Verify public source revision and exact tree without credentials
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/forge"
+          cd "$RUNNER_TEMP/forge"
+          git init -q
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git "$SOURCE_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object runtime/OwnerCompletionPump.hpp)" = b8e10785736562b3d584dafd02ac7955b4446383
+          test "$(git hash-object verification/owner_completion_pump_test.cpp)" = fb3eb92a9d6dab64df79691d2d87e48d916a2957
+          test "$(git hash-object shared/oreslang/runtime/NativeSelectContinuationFence.hpp)" = b32c6f198d00cdcb1e40df40cb3829fcc2dc814c
+          test "$(git hash-object tests/native_continuation_external_lease.cpp)" = bd817f09c5c03e6e852d11950892855a06f6d346
+          test "$(git hash-object verification/formal/external_lease_accounting.smt2)" = f95e64784987e3679a013ed77512ba9d8e1d7e38
+      - name: Execute native completion pump and external lease tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          for opt in -O0 -O2 -O3; do
+            g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime verification/owner_completion_pump_test.cpp -o "$RUNNER_TEMP/pump"
+            timeout 90 "$RUNNER_TEMP/pump" | tee "$RUNNER_TEMP/pump-$opt.out"
+            grep -F 'OWNER_PUMP_PASS 20000 completions; 256 cancel/complete races' "$RUNNER_TEMP/pump-$opt.out"
+          done
+          clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime verification/owner_completion_pump_test.cpp -o "$RUNNER_TEMP/pump-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/pump-san" | tee "$RUNNER_TEMP/pump-san.out"
+          grep -F 'OWNER_PUMP_PASS 20000 completions; 256 cancel/complete races' "$RUNNER_TEMP/pump-san.out"
+          for cxx in g++ clang++; do
+            for mode in optimized sanitized; do
+              flags=(-O2)
+              if [ "$mode" = sanitized ]; then flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all); fi
+              "$cxx" -std=c++20 -pthread -Wall -Wextra -Wpedantic -Werror "${flags[@]}" -Ishared tests/native_continuation_external_lease.cpp -o "$RUNNER_TEMP/lease"
+              timeout 90 "$RUNNER_TEMP/lease" | tee "$RUNNER_TEMP/lease-$cxx-$mode.out"
+              grep -Fx 'EXTERNAL_LEASE_DIRECTED_PASS cases=5' "$RUNNER_TEMP/lease-$cxx-$mode.out"
+            done
+          done
+      - name: Execute aggregate lease model and mutation controls
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/forge"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 verification/formal/replay_external_lease_accounting.py | tee "$RUNNER_TEMP/lease-model.out"
+          grep -Fx 'EXTERNAL_LEASE_MODEL_PASS unsat=8 sat=4 mutants=5' "$RUNNER_TEMP/lease-model.out"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf 'FORGE45_NATIVE_HOST_ONLY_EXECUTED\n'
