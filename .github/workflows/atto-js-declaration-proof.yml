@@ -1,0 +1,58 @@
+name: Exact public JS declaration census and proofs
+on:
+  push:
+    branches: ['ci/atto-js-declaration-proof-20261210-8bd61eb']
+permissions:
+  contents: read
+jobs:
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Verify source tree and execute real encoder and framing suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          dir="$RUNNER_TEMP/atto-js-source"
+          git init -q "$dir"
+          cd "$dir"
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 8bd61eb6ab35d90dcc856c01ea687c5ae390102c
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 8bd61eb6ab35d90dcc856c01ea687c5ae390102c
+          test "$(git rev-parse 'HEAD^{tree}')" = e3736af35aa3b36827c260c33201d0199ab026bf
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git hash-object --no-filters src/incremental-declaration-id.mjs)" = 8e1166d3ba97a51c95689fca0a32cf314acea5cf
+          test "$(git hash-object --no-filters tests/declaration-framing-model.test.mjs)" = 02f8804c1d5428779afc504ad5ed114346fdd719
+          test "$(git hash-object --no-filters tests/declaration-identity-framing-model.test.mjs)" = 987327a1608b084e81128d86eb733b281c24b845
+          test "$(git hash-object --no-filters tests/declaration-identity-unicode-census.test.mjs)" = 3c7d4f4a23f643aecb36d445cec5dd133455276d
+          test "$(git hash-object --no-filters tests/formal/declaration-framing-bounds-v1.smt2)" = f4226c55f9d538bd004785a94aba3b86b72996da
+          test "$(git hash-object --no-filters tests/identity-census.mjs)" = a2010bfed3847d2c794f8075d8c979dcb09db532
+          test "$(git hash-object --no-filters tests/identity-negative-census.test.mjs)" = 80d24d96da5676df3db840ba5ef58db0f24ab1c5
+          test "$(git hash-object --no-filters tests/incremental-declaration-id-bounds.test.mjs)" = 5ba559675137908a86ba698f4ff569a8b96828d6
+          test "$(git hash-object --no-filters tests/incremental-declaration-id.test.mjs)" = 6cc5082bc10ea14bace2867048999fa427efab49
+          test "$(git hash-object --no-filters tests/incremental-declaration-parity.test.mjs)" = 6ff53d0233e3d03beb68db5d304f1c5b0f2060e7
+          node --version
+          node tests/identity-census.mjs
+          node --test tests/declaration-framing-model.test.mjs tests/declaration-identity-framing-model.test.mjs tests/declaration-identity-unicode-census.test.mjs tests/identity-negative-census.test.mjs tests/incremental-declaration-id-bounds.test.mjs tests/incremental-declaration-id.test.mjs tests/incremental-declaration-parity.test.mjs
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Replay exact framing proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-js-source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60s z3 -smt2 tests/formal/declaration-framing-bounds-v1.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          echo 'MODEL_ONLY JS_FRAMING_PASS queries=10'
+          test "$(git rev-parse HEAD)" = 8bd61eb6ab35d90dcc856c01ea687c5ae390102c
+          test "$(git rev-parse 'HEAD^{tree}')" = e3736af35aa3b36827c260c33201d0199ab026bf
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
