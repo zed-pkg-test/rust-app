@@ -90,7 +90,26 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends z3
           z3 --version
-          python3 verification/formal/replay_external_lease_accounting.py | tee "$RUNNER_TEMP/external-lease-smt.out"
+          z3 verification/formal/external_lease_accounting.smt2 2>&1 | tee "$RUNNER_TEMP/external-lease-direct.out"
+          test "$(grep -Ec '^(sat|unsat)
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo FORGE45_INTEGRATED_MAIN_NATIVE_EXECUTED
+ "$RUNNER_TEMP/external-lease-direct.out")" = 12
+          test "$(grep -Ec '^unsat
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo FORGE45_INTEGRATED_MAIN_NATIVE_EXECUTED
+ "$RUNNER_TEMP/external-lease-direct.out")" = 8
+          test "$(grep -Ec '^sat
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo FORGE45_INTEGRATED_MAIN_NATIVE_EXECUTED
+ "$RUNNER_TEMP/external-lease-direct.out")" = 4
+          python3 -u verification/formal/replay_external_lease_accounting.py 2>&1 | tee "$RUNNER_TEMP/external-lease-smt.out"
           grep -Fx 'EXTERNAL_LEASE_MODEL_PASS unsat=8 sat=4 mutants=5' "$RUNNER_TEMP/external-lease-smt.out"
           test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
