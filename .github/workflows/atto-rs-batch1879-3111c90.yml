@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      EXPECTED_HEAD: "3111c90cab959c9fddf66aca0618785473808881"
-      EXPECTED_TREE: "c034766045c5d944b722262c2728ffce1006bc52"
+      EXPECTED_HEAD: "77800cebc2b488c633d4181a5ca9ea2f5be88e9c"
+      EXPECTED_TREE: "466eadd17d59f7e074689d85e61a9d6f851c7f0f"
       GIT_TERMINAL_PROMPT: "0"
     steps:
       - name: Fetch exact public compiler tree without cross-org credentials
