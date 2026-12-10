@@ -1,0 +1,54 @@
+name: Signed i64 product fit public reference replay
+on:
+  push:
+    branches: [ci/signed-i64-product-fit-three-repos-20261210]
+    paths: [.github/workflows/signed-i64-product-fit-three-repos.yml]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - repo: atto-source.llvm
+            head: beea8ec7dd00dac92c2f35b02e36ced677035948
+          - repo: atto-source.cranelift
+            head: b2adeeaa244aa0440092b37700979047a336f26e
+          - repo: atto-platform-conformance
+            head: 4317720014bb10c4ef02288bccc1870f7c5c7189
+    steps:
+      - name: Verify exact public candidate
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --full --strict
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/checked-i64-product-fit.smt2)" = f89c3c1dfbaec5c024649e40e81c1c9e0d654e29
+      - name: Execute signed range reference lemma
+        env:
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 formal/checked-i64-product-fit.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
