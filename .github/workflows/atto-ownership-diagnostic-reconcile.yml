@@ -1,7 +1,7 @@
 name: Public integrated ownership diagnostics
 on:
   push:
-    branches: ['ci/atto-ownership-diagnostic-reconcile-20261210']
+    branches: ['ci/atto-llvm-ownership-retest-20261210']
 permissions: {}
 jobs:
   qualify:
@@ -11,10 +11,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - backend: rust
-            repo: atto-source.rs
-            sha: bcb6664507db1726b9f700bdf0fcf7f7e55dd8cd
-            tree: 7adc0951825dc9a605d4c42f5de9c7375e1996fe
           - backend: llvm
             repo: atto-source.llvm
             sha: 7b47b86dbd9a74d912c0813af57b5359a4a7664f
@@ -62,7 +58,16 @@ jobs:
         run: |
           set -euo pipefail
           cmake -S . -B build -G Ninja -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm
-          cmake --build build --target oreslang-llvmc --parallel 2
+          cmake --build build --target oreslang-llvmc oreslang-native-ownership-bang-aliases-test --parallel 2
+          for file in tests/fixtures/class-double-borrow-reject.ores tests/fixtures/ownership-bang-v1/take-after-use-spaced-reject.atto tests/fixtures/native-name-arity-conflicting-loans.ores; do
+            printf 'DIAGNOSTIC_FIXTURE %s\n' "$file"
+            set +e
+            build/oreslang-llvmc "$file" > "$RUNNER_TEMP/ownership.stdout" 2> "$RUNNER_TEMP/ownership.stderr"
+            rc=$?
+            set -e
+            printf 'exit=%s stdout_bytes=%s\n' "$rc" "$(wc -c < "$RUNNER_TEMP/ownership.stdout")"
+            cat "$RUNNER_TEMP/ownership.stderr"
+          done
           ctest --test-dir build --output-on-failure -R '^(native_ownership_bang_use_after_move_reject|class_reject_overlapping_borrows|native_loan_read_ir|native_loan_exclusive_ir)$' --no-tests=error
       - name: Recheck tracked source identity
         shell: bash
