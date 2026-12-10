@@ -1,0 +1,33 @@
+name: Constructor snapshot budget proof
+on:
+  push:
+    branches: [ci/atto-constructor-slot-budget-20261210]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public specification tree
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          git init source
+          git -C source remote add origin https://github.com/atto-lang/atto-spec.git
+          git -C source -c credential.helper= fetch --depth=1 origin cca7b798d59787146870c99235e889bc626bb3b5
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = cca7b798d59787146870c99235e889bc626bb3b5
+          test "$(git -C source rev-parse HEAD^{tree})" = 169c6e0a2c7e1a4c410abbe5115ff25c35dc9359
+          test "$(git -C source hash-object formal/struct-delegation-slot-budget.smt2)" = 03c4fa3a4aa4550c5a03ee8a15f10e76b4e37117
+      - name: Execute lifecycle and symbolic obligations
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --test tests/struct-construction-v2.test.mjs tests/struct-construction-lifecycle-model.test.mjs tests/struct-construction-nominal-dispatch.test.mjs tests/struct-construction-argument-atomicity.test.mjs
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          z3 formal/struct-delegation-slot-budget.smt2 | tee /tmp/actual
+          printf '%s\n' unsat unsat unsat unsat sat sat > /tmp/expected
+          diff -u /tmp/expected /tmp/actual
