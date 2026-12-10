@@ -1,7 +1,7 @@
 name: Atto public project workspace exact-head replay
 on:
   push:
-    branches: ['audit/atto-project-workspace-replay-20261210']
+    branches: ['audit/atto-project-workspace-main-replay-20261210']
 permissions:
   contents: read
 jobs:
@@ -24,7 +24,7 @@ jobs:
             test "$(git -C "$1" rev-parse HEAD^{tree})" = "$4"
             git -C "$1" log -1 --format='SOURCE_HEAD_TREE %H %T'
           }
-          fetch_public website https://github.com/atto-lang/atto-lang.github.io.git cf258c0096c2cd83f3dc60ef1689372de649e64f 0a9506fb80a7611eb2e68d24c9729ceb1563b5a6
+          fetch_public website https://github.com/atto-lang/atto-lang.github.io.git 2da544963e1dd7f19c6f3df37a0ca163a29cc3e0 3ad5c93e66acd63ac4fe7c7897a4f89a994b67f2
           fetch_public compiler https://github.com/atto-lang/atto-source.rs.git bc772bbd5f3765052baf93f4c0390c524757d8dd ad444455c929fbb1226506e7fe554884d5f7cec9
           (cd website/play && npm test)
           cd compiler
