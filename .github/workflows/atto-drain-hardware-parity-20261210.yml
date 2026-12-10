@@ -1,0 +1,77 @@
+name: Exact public terminal drain and hardware predicate parity
+on:
+  push:
+    branches: ['audit/atto-drain-hardware-parity-20261210']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.js
+            head: f9e550a74a0f168463ecd4a19e53319370e649fa
+            tree: 2c63721f46a6b7ac6d00663a9a4e628ab3114715
+            lane: js-drain
+          - repo: atto-source.llvm
+            head: 2a4628a25bf2b729f6914b557081409fdd571f4b
+            tree: 7a296b251fa3685c7fe344028bd9d0b8e52933b8
+            lane: llvm-drain
+          - repo: atto-source.java
+            head: 5299f54e4b294db2d8d84d53133de613d57a6235
+            tree: 4170d7bac1f70e3780102fc3fe787d495372e70c
+            lane: java-drain
+          - repo: atto-source.rs
+            head: 14f274a9ca25d1348b7c6cd3a61d2325eb83f4e6
+            tree: 65d4b7d83b76ad8465758c8805dbd13c7107b6fb
+            lane: rust-hardware
+          - repo: atto-source.js
+            head: a998e6d66f8653a658b8f7f0548acca58ed90d36
+            tree: ff64c66054ec806fafabdd118a96ee183292636c
+            lane: js-hardware
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Exact public source checkout
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$TREE_SHA"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute bounded production reducer or compiled guest
+        working-directory: source
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          case "$LANE" in
+            js-drain) node --test tests/actor-terminal-drain-byte-domain.test.mjs ;;
+            llvm-drain)
+              g++ -std=c++20 -Wall -Wextra -Werror -pedantic -O2 -Isrc/main/cpp tests/actor_terminal_drain_byte_domain.cpp -o /tmp/atto-drain-proof
+              /tmp/atto-drain-proof
+              clang++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/main/cpp tests/actor_terminal_drain_byte_domain.cpp -o /tmp/atto-drain-sanitize
+              /tmp/atto-drain-sanitize ;;
+            java-drain)
+              java -version
+              javac --release 21 -Xlint:all -Werror -d "$RUNNER_TEMP" verification/terminal-drain/TerminalDrainReference.java verification/terminal-drain/TerminalDrainReferenceTest.java
+              java -cp "$RUNNER_TEMP" TerminalDrainReferenceTest ;;
+            rust-hardware)
+              test "$(git hash-object --no-filters tests/fixtures/hardware-mailbox-predicate-v1.json)" = 97b232054b6c68675c1fe49a293754ff46f0a0b5
+              cargo build --locked --bin attoc
+              ATTOC=target/debug/attoc node tests/hardware-mailbox-predicate-guest.mjs ;;
+            js-hardware) node --test tests/hardware-mailbox-predicate.test.mjs ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code HEAD --
