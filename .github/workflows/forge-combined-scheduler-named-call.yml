@@ -52,6 +52,12 @@ jobs:
           cd "$RUNNER_TEMP/source"
           cmake --build "$RUNNER_TEMP/build" --parallel 2
           ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error
+          echo POST_TEST_HEAD
+          git rev-parse HEAD
+          echo POST_TEST_TRACKED_DIFF
+          git diff --stat HEAD
+          echo POST_TEST_WORKTREE_STATUS
+          git status --porcelain --untracked-files=all
           test "$(git rev-parse HEAD)" = f85be585404fd7aa9a67c250146c830175d4df63
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
