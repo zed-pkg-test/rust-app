@@ -1,0 +1,20 @@
+[package]
+name = "oreslang-source-rs"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[dependencies]
+logos = "0.16.1"
+cranelift = { version = "0.136.3", features = ["module", "object", "native"] }
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+libc = "0.2"
+
+[[bin]]
+name = "oresc"
+path = "src/main.rs"
+
+[[bin]]
+name = "atto_telemetry_ids"
+path = "src/bin/atto_telemetry_ids.rs"

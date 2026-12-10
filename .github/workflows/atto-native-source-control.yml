@@ -1,0 +1,67 @@
+name: Atto native source-control exact-head mirror
+on:
+  push:
+    branches:
+      - ci/atto-native-control-38d51484
+  pull_request:
+    paths:
+      - 'mirror/atto-source-rs/**'
+      - '.github/workflows/atto-native-source-control.yml'
+permissions:
+  contents: read
+concurrency:
+  group: atto-native-control-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  exact-mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - name: Verify source receipt and exact Git blob identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          mirror=mirror/atto-source-rs
+          test "$(jq -r .source_head "$mirror/SOURCE-RECEIPT.json")" = "858d4235c0674387f70e2a44775631c3c7e6b282"
+          test "$(jq -r .source_tree "$mirror/SOURCE-RECEIPT.json")" = "44c15c437a1264babce24eab946328cd6e73fc62"
+          count=0
+          while read -r expected path; do
+            actual="$(git hash-object "$mirror/$path")"
+            test "$actual" = "$expected"
+            count=$((count+1))
+          done < "$mirror/SOURCE-BLOBS.sha"
+          test "$count" -eq 22
+          echo "EXACT_SOURCE_BLOB_RECEIPT_PASS files=$count source_head=99c203ec9fc433a991623d3fc4f622ba3603e313 source_tree=4fac55f9752ad4802650c9d6474d07d596081f09"
+      - name: Format exact mirrored native crate
+        working-directory: mirror/atto-source-rs/native
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+      - name: Execute native source admission tests
+        working-directory: mirror/atto-source-rs/native
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --test source_control_admission -- --nocapture
+      - name: Clippy focused native library and regression test
+        working-directory: mirror/atto-source-rs/native
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy --locked --lib --test source_control_admission -- -D warnings
+      - name: Verify no mirror mutation
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code HEAD --
+          git status --porcelain --untracked-files=all
+          echo "EXECUTED_CARRIER_HEAD_TREE $(git rev-parse HEAD) $(git rev-parse HEAD^{tree})"
