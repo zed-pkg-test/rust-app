@@ -49,11 +49,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends z3
           z3 --version
-          timeout 60 z3 formal/named-value-binder-permutation.smt2 > "$RUNNER_TEMP/permutation.out"
-          printf '%s\\n' sat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/permutation.out"
-          timeout 60 z3 formal/named-value-binder-step.smt2 > "$RUNNER_TEMP/step.out"
-          printf '%s\\n' sat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/step.out"
-          cat "$RUNNER_TEMP/permutation.out" "$RUNNER_TEMP/step.out"
+          permutation="$(timeout 60 z3 formal/named-value-binder-permutation.smt2 | paste -sd ' ' -)"
+          test "$permutation" = 'sat unsat unsat unsat sat sat'
+          step="$(timeout 60 z3 formal/named-value-binder-step.smt2 | paste -sd ' ' -)"
+          test "$step" = 'sat unsat unsat unsat unsat unsat sat sat sat'
+          printf '%s\\n' "$permutation" "$step"
           echo NAMED_BINDER_FORMAL_PASS outcomes=15
       - name: Replay cross-pool bit-vector obligations and six mutations
         working-directory: forge-source
