@@ -1,0 +1,42 @@
+name: Public conservative move-origin join verification
+on:
+  push:
+    branches: ['ci/atto-move-origin-join-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact public source tree
+        shell: bash
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN GIT_ASKPASS SSH_ASKPASS
+          git init source
+          cd source
+          git fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 2e4923b2c875a88a5d4341d320cfcebe5fa92f31
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 2e4923b2c875a88a5d4341d320cfcebe5fa92f31
+          test "$(git write-tree)" = 998a3e703b9aab344fcbb0c61c4d5c79c3f2e484
+          git fsck --no-dangling
+      - name: Execute reference join census
+        working-directory: source
+        run: node --test tests/move-origin-join-reference-v1.test.mjs
+      - name: Verify formal properties and nonvacuity
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(git hash-object formal/move-origin-join-v1.smt2)" = d6bf9667b3bd1951f9a4410554cde3aabfefdc98
+          result="$(z3 formal/move-origin-join-v1.smt2 | paste -sd ' ' -)"
+          echo "$result"
+          test "$result" = "unsat unsat unsat unsat unsat unsat unsat sat sat sat"
+          git diff --exit-code
+          git diff --cached --exit-code
