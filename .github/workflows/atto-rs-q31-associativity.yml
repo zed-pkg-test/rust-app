@@ -1,0 +1,36 @@
+name: Atto shared Q31 associativity exact proof
+on:
+  push:
+    branches: [ci/atto-rs-q31-associativity-20261210]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: 579d18617dd34bb595b8dec2e34b9fd7d9b8fdfc
+      EXPECTED_TREE: be93cf0d5cbb849d0e57eac3129e52a0a6da9be5
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git -C source status --porcelain)"
+      - name: Execute exact Q31 obligations
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/q31-three-way-associativity.smt2)" = 6f3b36eb5faca3f4b98a6cb9b3f8bc54f5b182a7
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 45s z3 -smt2 formal/q31-three-way-associativity.smt2 > "$RUNNER_TEMP/q31-assoc.out"
+          cat "$RUNNER_TEMP/q31-assoc.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/q31-assoc.out"
+          test -z "$(git status --porcelain --untracked-files=all)"
