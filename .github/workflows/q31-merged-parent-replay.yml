@@ -1,0 +1,86 @@
+name: Q31 merged parent and retargeted child replay
+on:
+  push:
+    branches: ['ci/q31-merged-parent-replay-20261210']
+    paths: ['.github/workflows/q31-merged-parent-replay.yml']
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: cranelift
+            parent: 5cadb098f66932d33e98045ecba2b2cfe4ad8781
+            child: db6518dd725f248daa39a97c6c86e104d2d36aab
+          - backend: llvm
+            parent: a6bf1d97615c0e5dc533edee0efaf23467c65cd6
+            child: 56c95539c2f4248b97c83f84edad0a85d49343c5
+          - backend: wasm
+            parent: 8a0561aecc6f341ce518e0d88a7bd2367b613f74
+            child: a297f9625e8dcc5c0b0e11a42742a315e5ba725f
+    env:
+      BACKEND: ${{ matrix.backend }}
+      PARENT: ${{ matrix.parent }}
+      CHILD: ${{ matrix.child }}
+    steps:
+      - name: Install solver and identify tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          gcc --version
+          clang --version
+      - name: Replay exact public parent and child models and C references
+        run: |
+          set -euo pipefail
+          case "$BACKEND" in java|rs|net|cranelift|llvm|wasm|js|forge) ;; *) exit 1;; esac
+          check_blob() { test "$(git hash-object "$1")" = "$2"; }
+          proof() {
+            local file="$1" expected="$2" actual
+            actual="$(timeout 90s z3 -smt2 "$file")"
+            printf '%s\n' "$actual"
+            test "$actual" = "$expected"
+          }
+          for role in parent child; do
+            if [ "$role" = parent ]; then head="$PARENT"; else head="$CHILD"; fi
+            test "${#head}" = 40
+            dir="$RUNNER_TEMP/q31-$role"
+            mkdir "$dir"
+            cd "$dir"
+            git init -q
+            git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$head"
+            git checkout -q --detach FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "$head"
+            test -z "$(git status --porcelain --untracked-files=all)"
+            git log -1 --format='SOURCE_HEAD_TREE %H %T'
+            check_blob formal/q31-chunk-admission.smt2 d73f550b62d78dc236f77ce2b51c811357e60f19
+            check_blob tests/q31-chunk-merge-invalid.c 354f661def6c5e3f35bf0c28c7ee5bf5e16238c6
+            check_blob tests/q31-chunk-merge-reference.c 5b2707979d6d5259075ccbdfc605ad1bf27ba4cd
+            check_blob formal/q31-finish-order.smt2 f9ff4aa6e1d244138da5ba471ea9c22ffe519a9f
+            proof formal/q31-chunk-admission.smt2 "$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat)"
+            proof formal/q31-finish-order.smt2 "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+            if [ "$role" = child ]; then
+              check_blob formal/q31-finish-machine.smt2 8635eb5d69ba9c01b544049fae237d584cff4e79
+              check_blob formal/q31-merge-machine.smt2 756496973b8ebb7878558e316d5b7e178d2a3c29
+              proof formal/q31-finish-machine.smt2 "$(printf '%s\n' unsat unsat unsat unsat sat sat sat)"
+              proof formal/q31-merge-machine.smt2 "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat)"
+            fi
+            for mode in gcc clang san; do
+              case "$mode" in gcc) cc=gcc; flags=(-O2);; clang) cc=clang; flags=(-O2);; san) cc=clang; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);; esac
+              "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-chunk-merge-invalid.c -o "$RUNNER_TEMP/q31-invalid"
+              out="$("$RUNNER_TEMP/q31-invalid")"
+              printf '%s\n' "$out"
+              test "$out" = 'Q31_INVALID_STATE_PASS states=1573 valid=199 pairs=2474329 admitted=16805 denied=2457524 alias_checks=4948658'
+              "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-chunk-merge-reference.c -o "$RUNNER_TEMP/q31-ref"
+              "$RUNNER_TEMP/q31-ref"
+            done
+            test "$(git rev-parse HEAD)" = "$head"
+            test -z "$(git status --porcelain --untracked-files=all)"
+            git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+            printf 'Q31_EXACT_PUBLIC_REPLAY_PASS %s %s %s\n' "$BACKEND" "$role" "$head"
+          done
