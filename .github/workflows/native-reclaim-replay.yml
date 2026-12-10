@@ -34,10 +34,28 @@ jobs:
           test "$(git hash-object tests/repeated_native.cpp)" = 4ea5f3df427bdfd4ae4a592229df3ce36b1914c1
           test "$(git hash-object tests/run_repeated_native.py)" = 7d4c5b923eb5bfd7872ebca1d892a218a00461de
           case "$LANE" in
-            history) python3 tests/run_three_pool_history.py include tests/three_pool_history.cpp ;;
+            history) python3 tests/run_three_pool_history.py include/MultiPoolReservationLedgerV1.hpp tests/three_pool_history.cpp ;;
             scope) python3 tests/run_concurrent_scope.py include tests/concurrent_scope.cpp ;;
-            three) python3 tests/run_three_owner_native.py include tests/three_owner_native.cpp ;;
-            repeated) python3 tests/run_repeated_native.py include tests/repeated_native.cpp ;;
+            three)
+              python3 tests/run_three_owner_native.py include tests/three_owner_native.cpp
+              g++ -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=thread -fno-pie -no-pie -pthread -Iinclude tests/three_owner_native.cpp -o "$RUNNER_TEMP/tsan"
+              "$RUNNER_TEMP/tsan" | tee "$RUNNER_TEMP/tsan.log"
+              grep -Fx 'THREE_OWNER_NATIVE_PASS rounds=162 release_callbacks=486 denial_probes=2592 success=162 first_fail=162 second_fail=162' "$RUNNER_TEMP/tsan.log"
+              ;;
+            repeated)
+              python3 tests/run_repeated_native.py include tests/repeated_native.cpp
+              d=$(mktemp -d)
+              cp include/MultiPoolScopedAllocationV1.hpp tests/repeated_native.cpp "$d/"
+              sed 's/e.generation == std::numeric_limits<std::uint64_t>::max()/e.generation == RETIREMENT_LIMIT/' include/MultiPoolReservationLedgerV1.hpp > "$d/MultiPoolReservationLedgerV1.hpp"
+              for limit in 2 3 4 8; do
+                g++ -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=thread -fno-pie -no-pie -pthread -DRETIREMENT_LIMIT="$limit" "$d/repeated_native.cpp" -o "$d/tsan"
+                "$d/tsan" > "$d/tsan.out" 2> "$d/tsan.err"
+                cat "$d/tsan.out"
+                test ! -s "$d/tsan.err"
+                n=$((limit-1))
+                grep -Fx "REPEATED_NATIVE_PASS limit=$limit rounds=$((18*n)) release_callbacks=$((36*n)) denial_probes=$((192*n)) success=$((12*n)) first_fail=$((12*n)) second_fail=$((12*n))" "$d/tsan.out"
+              done
+              ;;
             lifecycle)
               for opt in 0 2; do
                 g++ -std=c++20 -Wall -Wextra -Werror -pthread -O"$opt" lifecycle/test.cpp -o "$RUNNER_TEMP/life"
