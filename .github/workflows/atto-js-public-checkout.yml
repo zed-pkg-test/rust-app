@@ -1,0 +1,73 @@
+name: Atto JS exact-source public mirror qualification
+on:
+  pull_request:
+    branches: [ci/atto-js-public-checkout-base-20261210]
+    paths: ['MIRROR_SOURCE_REVISION.txt']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Fetch the public source commit without cross-org credentials
+        run: |
+          set -euo pipefail
+          git init mirror/atto-source.js
+          git -C mirror/atto-source.js remote add origin https://github.com/atto-lang/atto-source.js.git
+          git -C mirror/atto-source.js fetch --no-tags --depth=1 origin 07bea7c519e648400fabc127b6d6086041e8e207
+          git -C mirror/atto-source.js checkout --detach FETCH_HEAD
+          test "$(git -C mirror/atto-source.js rev-parse HEAD)" = 07bea7c519e648400fabc127b6d6086041e8e207
+          test "$(git -C mirror/atto-source.js rev-parse 'HEAD^{tree}')" = 27675dacc1644c2d6ca2b79d59683c5a336fe3fa
+          cat MIRROR_SOURCE_REVISION.txt
+          git -C mirror/atto-source.js log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+      - name: Execute optimization and compiler parity guests
+        working-directory: mirror/atto-source.js
+        run: |
+          set -euo pipefail
+          node --version
+          node --test --test-reporter=tap \
+            tests/checked-i32-guard-boundary-matrix-v1.test.mjs \
+            tests/checked-i32-interval-v1.test.mjs \
+            tests/checked-i32-scale-composition.test.mjs \
+            tests/checked-i32-shift-emission.test.mjs \
+            tests/checked-i32-strength-reduction.test.mjs \
+            tests/graph-cell-atto.test.mjs \
+            tests/shared-relational-v1.test.mjs \
+            tests/structural-capability-flags.test.mjs \
+            tests/structural-width-finite-refinement.test.mjs
+          node tests/typed-mul-trap.mjs
+          node --jitless tests/typed-mul-trap.mjs
+      - name: Execute formal proof corpus
+        working-directory: mirror/atto-source.js
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          check_model() {
+            model="$1"; expected="$2"
+            z3 -smt2 "$model" > "$RUNNER_TEMP/actual"
+            printf '%b' "$expected" > "$RUNNER_TEMP/expected"
+            diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+            printf 'FORMAL_MODEL_PASS %s\n' "$model"
+          }
+          test "$(git hash-object formal/checked-i32-strength-reduction-factor.smt2)" = 6c877ac5af0e931582d561142e477eb36ea70f42
+          check_model formal/checked-i32-strength-reduction-factor.smt2 'unsat\nunsat\nsat\nsat\nsat\n'
+          test "$(git hash-object formal/checked-i32-signed-factor-classifier.smt2)" = 0ec101dd501ec0d6b99363cc197b9068623e2a25
+          check_model formal/checked-i32-signed-factor-classifier.smt2 'unsat\nunsat\nsat\nsat\nunsat\nunsat\nsat\n'
+          test "$(git hash-object formal/CheckedI32ShortCircuitEffects.smt2)" = e40d196c2785ea45b056ed1f6c23d5949fffc8d4
+          check_model formal/CheckedI32ShortCircuitEffects.smt2 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n'
+          test "$(git hash-object formal/q31-three-way-associativity.smt2)" = 6f3b36eb5faca3f4b98a6cb9b3f8bc54f5b182a7
+          check_model formal/q31-three-way-associativity.smt2 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n'
+      - name: Preserve exact source checkout
+        run: |
+          test "$(git -C mirror/atto-source.js rev-parse HEAD)" = 07bea7c519e648400fabc127b6d6086041e8e207
+          test "$(git -C mirror/atto-source.js rev-parse 'HEAD^{tree}')" = 27675dacc1644c2d6ca2b79d59683c5a336fe3fa
