@@ -1,0 +1,56 @@
+name: Q31 full-width admission nine-backend reference qualification
+on:
+  push:
+    branches: [qualification/q31-admission-nine-20261210]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public model and C reference identities
+        run: |
+          set -euo pipefail
+          while read -r repo sha; do
+            for pair in 'formal/q31-chunk-admission.smt2 d73f550b62d78dc236f77ce2b51c811357e60f19' 'tests/q31-chunk-merge-invalid.c 354f661def6c5e3f35bf0c28c7ee5bf5e16238c6' 'tests/q31-chunk-merge-reference.c b7e4795a1be7728fb400b1e8ed0e0f94227911e6' '.github/workflows/q31-chunk-admission.yml 6d465ae54e7378b0bdff63ddbf12e9e0b1447723'; do
+              read -r path hash <<< "$pair"
+              mkdir -p "$(dirname "$path")"
+              curl -fsSL --retry 2 --max-time 30 "https://raw.githubusercontent.com/atto-lang/$repo/$sha/$path" -o "$path"
+              test "$(git hash-object "$path")" = "$hash"
+            done
+            echo "EXACT_PUBLIC_REFERENCE $repo $sha"
+          done <<'HEADS'
+          atto-platform-conformance ffe912602c9033b4d46d3cc4396c9990721e73b0
+          atto-source.java 17c9589bc07e228ff4c0ecd5556f74df6f904d57
+          atto-source.llvm 061559fa5c0d6b87815be90c132499afd78efd32
+          atto-source.rs d45d3b8260bfb66833819f8b01622805a58e61b6
+          atto-source.js 919c489372be3eecd9604ce3fae23baef2ebaa3e
+          atto-source.net fec76451d1078c7ac0f8990c96f59feacfa1af81
+          atto-source.forge 51f51da5ee870db8a65fa42eee0920565a5e0d9a
+          atto-source.wasm 0077c6551a2d76d9c825446f4d0067e9f9b9d23c
+          atto-source.cranelift 2e311514c168e6c7983bcd7de6dfb16f42e99fc6
+          atto-source.hdl 4414ae3ee6eafe688de1c623925768a6da4e7fe8
+          HEADS
+      - name: Run exact independent oracle and solver
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 45s z3 -smt2 formal/q31-chunk-admission.smt2 > actual
+          cat actual
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat | diff - actual
+          for mode in gcc clang san; do
+            case "$mode" in
+              gcc) cc=gcc; flags=(-O2);;
+              clang) cc=clang; flags=(-O2);;
+              san) cc=clang; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+            esac
+            "$cc" --version | head -1
+            "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-chunk-merge-invalid.c -o "$RUNNER_TEMP/q31-$mode"
+            out="$("$RUNNER_TEMP/q31-$mode")"
+            echo "$mode $out"
+            test "$out" = 'Q31_INVALID_STATE_PASS states=1573 valid=199 pairs=2474329 admitted=16805 denied=2457524 alias_checks=4948658'
+          done
+          echo Q31_ADMISSION_REFERENCE_ONLY_PASS
