@@ -1,0 +1,41 @@
+; Two representative pools; remaining pools summarized by other-fit.
+; Atomic operation under one lock, initially consistent ledger, valid slot.
+(set-logic QF_BV)
+(declare-const c0 (_ BitVec 64))
+(declare-const c1 (_ BitVec 64))
+(declare-const u0 (_ BitVec 64))
+(declare-const u1 (_ BitVec 64))
+(declare-const q0 (_ BitVec 64))
+(declare-const q1 (_ BitVec 64))
+(declare-const p0 Bool)
+(declare-const p1 Bool)
+(declare-const other-selected Bool)
+(declare-const other-fit Bool)
+(declare-const free-slot Bool)
+(define-fun z () (_ BitVec 64) (_ bv0 64))
+(define-fun d0 () (_ BitVec 64) (ite p0 q0 z))
+(define-fun d1 () (_ BitVec 64) (ite p1 q1 z))
+(define-fun fit0 () Bool (bvule d0 (bvsub c0 u0)))
+(define-fun fit1 () Bool (bvule d1 (bvsub c1 u1)))
+(assert (and (bvule u0 c0) (bvule u1 c1)))
+(define-fun admit () Bool (and (or p0 p1 other-selected) free-slot fit0 fit1 other-fit))
+(define-fun n0 () (_ BitVec 64) (ite admit (bvadd u0 d0) u0))
+(define-fun n1 () (_ BitVec 64) (ite admit (bvadd u1 d1) u1))
+(define-fun wide ((x (_ BitVec 64))) (_ BitVec 65) ((_ zero_extend 1) x))
+; No accepted component overflows or exceeds capacity.
+(push)(assert (or (bvugt n0 c0) (bvugt n1 c1)))(check-sat)(pop)
+(push)(assert (and admit (or (distinct (wide n0) (bvadd (wide u0) (wide d0))) (distinct (wide n1) (bvadd (wide u1) (wide d1))))))(check-sat)(pop)
+; No partial debit on rejection and no phantom charge on absent component.
+(push)(assert (and (not admit) (or (distinct n0 u0) (distinct n1 u1))))(check-sat)(pop)
+(push)(assert (or (and (not p0) (distinct n0 u0)) (and (not p1) (distinct n1 u1))))(check-sat)(pop)
+; No absent request, unavailable slot or failing peer pool may admit.
+(push)(assert (and admit (not (or p0 p1 other-selected))))(check-sat)(pop)
+(push)(assert (and admit (not free-slot)))(check-sat)(pop)
+(push)(assert (and admit (not other-fit)))(check-sat)(pop)
+; All eligible requests admit, both local charges exactly recorded.
+(push)(assert (and (or p0 p1 other-selected) free-slot fit0 fit1 other-fit (not admit)))(check-sat)(pop)
+; Nonvacuous zero selection, absent component, peer denial and max charge.
+(push)(assert (and admit p0 (not p1) (= q0 z) (not other-selected)))(check-sat)(pop)
+(push)(assert (and admit (not p0) p1 (distinct q0 z) (distinct q1 z)))(check-sat)(pop)
+(push)(assert (and p0 p1 fit0 fit1 free-slot (not other-fit) (not admit)))(check-sat)(pop)
+(push)(assert (and admit p0 (= n0 #xffffffffffffffff) (distinct d0 z)))(check-sat)(pop)
