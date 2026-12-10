@@ -1,0 +1,202 @@
+name: Atto exact public native settlement batch
+on:
+  push:
+    branches: [ci/atto-public-native-settlement-batch-20261210]
+permissions:
+  contents: read
+jobs:
+  multi-pool:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact source and native qualification
+        env:
+          EXPECTED: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp)" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object tests/multi_pool_concurrent_receipt_test.cpp)" = 0e21539a8f5ad8cbc446dc03896bc1c2c5a219bf
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          h=src/main/cpp/oreslang/runtime
+          t=tests/multi_pool_concurrent_receipt_test.cpp
+          for p in "$h/MultiPoolReservationLedgerV1.hpp" "$t"; do
+            test "$(git hash-object --no-filters "$p")" = "$(git rev-parse "HEAD:$p")"
+          done
+          for opt in 0 2; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror -pthread -I"$h" "$t" -o "$RUNNER_TEMP/ledger-$opt"
+            timeout 30 "$RUNNER_TEMP/ledger-$opt" | tee "$RUNNER_TEMP/ledger-$opt.log"
+            grep -Fx 'MULTI_POOL_CONCURRENT_PASS rounds=256 reserve_attempts=2048 admissions=768 refund_attempts=1536 refunds=768' "$RUNNER_TEMP/ledger-$opt.log"
+          done
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -I"$h" "$t" -o "$RUNNER_TEMP/ledger-san"
+          timeout 30 "$RUNNER_TEMP/ledger-san" | tee "$RUNNER_TEMP/ledger-san.log"
+          grep -Fx 'MULTI_POOL_CONCURRENT_PASS rounds=256 reserve_attempts=2048 admissions=768 refund_attempts=1536 refunds=768' "$RUNNER_TEMP/ledger-san.log"
+          ulimit -c 0
+          python3 - "$h" "$t" <<'PY'
+          from pathlib import Path
+          import subprocess,sys,tempfile,shutil,signal
+          p=Path(sys.argv[1])/'MultiPoolReservationLedgerV1.hpp'
+          test=Path(sys.argv[2])
+          s=p.read_text()
+          mutants=[
+              ('stale-generation','if (!e.active || e.generation != r.generation_) return false;','if (!e.active) return false;'),
+              ('wrong-owner','if (r.owner_ != this || r.slot_ >= Slots) return false;','if (r.slot_ >= Slots) return false;'),
+              ('omit-second-capacity','if (*request[i] > cap_[i] - used_[i]) return std::nullopt;','if (i == 0 && *request[i] > cap_[i] - used_[i]) return std::nullopt;'),
+              ('missing-generation-advance','++e.generation;','(void)e.generation;')]
+          for name,old,new in mutants:
+              assert s.count(old)==1,name
+              with tempfile.TemporaryDirectory() as tmp:
+                  d=Path(tmp)
+                  (d/p.name).write_text(s.replace(old,new))
+                  shutil.copy(test,d)
+                  subprocess.run(['g++','-std=c++20','-O2','-Wall','-Wextra','-Werror','-pthread',test.name,'-o','test'],cwd=d,check=True,timeout=30)
+                  r=subprocess.run([str(d/'test')],cwd=d,capture_output=True,timeout=15)
+                  assert r.returncode==-signal.SIGABRT,(name,r.returncode)
+                  print('CONCURRENT_LEDGER_MUTANT_DETECTED',name)
+          print('CONCURRENT_LEDGER_MUTATION_PASS mutants=4')
+          PY
+          git diff --exit-code HEAD --
+  two-slot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact source and native qualification
+        env:
+          EXPECTED: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp)" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object formal/two-slot-ledger.smt2)" = 21b315add5334e268d2741273b7979fc815fff84
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/two-slot-ledger.smt2)" = "$(git rev-parse HEAD:formal/two-slot-ledger.smt2)"
+          test "$(git hash-object src/main/cpp/oreslang/runtime/MultiPoolReservationLedgerV1.hpp)" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s=Path('formal/two-slot-ledger.smt2').read_text()
+          def solve(t):
+              p=subprocess.run(['z3','-in'],input=t,text=True,capture_output=True,check=True,timeout=30)
+              assert not p.stderr,p.stderr
+              out=p.stdout.split()
+              assert len(out)==12 and all(x in ('sat','unsat') for x in out),out
+              return out
+          assert solve(s)==['unsat']*8+['sat']*4
+          mutants=[
+              ('retired-reuse','(not l0) (< g0 lim)','(not l0) (<= g0 lim)',0),
+              ('omit-second-capacity','(<= (+ b0 b1 rb) cb)','true',1),
+              ('double-admission','fits (not free0) free1','fits free1',2),
+              ('skip-free-slot','selected fits free0','selected fits false',3),
+              ('cross-slot-refund','owner (= slot 1) l1','owner (= slot 0) l1',4),
+              ('foreign-receipt','(define-fun f0 () Bool (and (= op 2) owner','(define-fun f0 () Bool (and (= op 2) true',5),
+              ('block-cleanup','(= slot 0) l0 (= token g0)))','(= slot 0) l0 (< g1 lim) (= token g0)))',6),
+              ('lost-generation','(ite f0 (+ g0 1) g0)','g0',7)]
+          for name,old,new,i in mutants:
+              assert s.count(old)==1,name
+              assert solve(s.replace(old,new))[i]=='sat',name
+              print('TWO_SLOT_MUTANT_DETECTED',name)
+          print('TWO_SLOT_LEDGER_PASS unsat=8 sat=4 mutants=8')
+          PY
+  partial-write:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact source and native qualification
+        env:
+          EXPECTED: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object experiments/park-retire-gate-v1/partial_write.cpp)" = 793c2a38eb0058987dd440d371b75dddb9d1eb92
+          test "$(git hash-object experiments/park-retire-gate-v1/ready_reservation.cpp)" = 3f3b79dc08d4a8b09c54d17facf7e4c63fe1d189
+          test "$(git hash-object experiments/park-retire-gate-v1/partial_write_invariants.smt2)" = 1bb19769f1ed15ca3e46f947b3661ac824118f07
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          d=experiments/park-retire-gate-v1
+          scratch=$(mktemp -d "$RUNNER_TEMP/stdio-partial.XXXXXX")
+          sed '/^static void boundaries()/,$d' "$d/ready_reservation.cpp" > "$scratch/ready_table.hpp"
+          cp "$d/partial_write.cpp" "$scratch/"
+          test "$(git hash-object "$scratch/ready_table.hpp")" = 5399c18934aa899913b2c9ed7c1002c3c1480038
+          for opt in O0 O3; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread "-$opt" "$scratch/partial_write.cpp" -o "$scratch/test"
+            timeout 30 "$scratch/test"
+          done
+          clang++ -std=c++20 -Wall -Wextra -Werror -pedantic -pthread -O1 -g -fsanitize=address,undefined "$scratch/partial_write.cpp" -o "$scratch/san"
+          timeout 30 "$scratch/san"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 experiments/park-retire-gate-v1/partial_write_invariants.smt2 > "$RUNNER_TEMP/proof"
+          printf "%s\n" unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof"
+          echo PARTIAL_PROOF_PASS_UNSAT_6_SAT_3
+  rust-observation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact source and native qualification
+        env:
+          EXPECTED: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/supervisor-observation/reference.rs)" = 9456df6fbe1c2cabc864674a4883c732e594f0b1
+          set -euo pipefail
+          for opt in 0 3; do
+            rustc --edition=2021 -D warnings -C opt-level="$opt" verification/supervisor-observation/reference.rs -o "$RUNNER_TEMP/ref"
+            timeout 60 "$RUNNER_TEMP/ref" | tee "$RUNNER_TEMP/result"
+            grep -Fx '20250 cases: 180 advances, 24 read-only replays, 20046 rejected; 14 invalid controls' "$RUNNER_TEMP/result"
+          done
+  rust-mailbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact source and native qualification
+        env:
+          EXPECTED: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/mailbox_receipt_ledger_v1.rs)" = cf0b01a9346e0d9ce30d77d33b223e6e00684820
+          set -euo pipefail
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" src/mailbox_receipt_ledger_v1.rs -o "$RUNNER_TEMP/ledger"
+            timeout 60 "$RUNNER_TEMP/ledger" --nocapture | tee "$RUNNER_TEMP/result"
+            grep -F '2 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/result"
+          done
+  rust-task:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact source and native qualification
+        env:
+          EXPECTED: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/actor_task_lifecycle.rs)" = cc9d6bf6e0a0723fd0f58e8198ce7775a6ddc7ed
+          test "$(git hash-object tests/actor_task_lifecycle_product.rs)" = f902de03c3c80d16363f7c68cf0bf882369450a0
+          set -euo pipefail
+          rustc --edition=2021 --test -O tests/actor_task_lifecycle_product.rs -o "$RUNNER_TEMP/product"
+          timeout 120 "$RUNNER_TEMP/product" --nocapture | tee "$RUNNER_TEMP/product.log"
+          grep -Fx 'RUST_CLEANUP_IDENTITY_PASS histories=161051 operations=805255 denials=589656 wrong_identity=94 quarantines=18384 retirements=2' "$RUNNER_TEMP/product.log"
+          grep -E 'test result: ok\..*0 failed; 0 ignored' "$RUNNER_TEMP/product.log"
