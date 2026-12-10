@@ -1,0 +1,33 @@
+name: Atto Q15 accumulator reference exact public blobs
+on:
+  push:
+    branches: [ci/atto-q15-accumulator-20261210]
+    paths: [.github/workflows/atto-q15-accumulator-20261210.yml]
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3 gcc clang
+          z3 --version
+      - name: Verify public candidate blob identities and replay reference qualification
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          mkdir -p formal tests .github/workflows
+          sha=19ddce970e9128678f1f08cdd7dce45b8ef43dc1
+          while read -r file expected; do
+            curl --fail --silent --show-error --location --max-time 40 "https://raw.githubusercontent.com/atto-lang/atto-source.forge/$sha/$file" -o "$file"
+            test "$(git hash-object "$file")" = "$expected"
+            printf 'EXACT_BLOB %s %s\n' "$file" "$expected"
+          done <<'FILES'
+          formal/q15-accumulator-refinement.smt2 88079eeed14a0c97443bb7b0c62fb8cae76ecb89
+          tests/q15-accumulator-reference.c 69cdbd13303c74390f3d8def230ccf0d179bd393
+          tests/run-q15-accumulator.sh 623d77c8d6274acf8a163ee12d273f1047a4c2b5
+          .github/workflows/q15-accumulator-refinement.yml 0b9c93eed61eb67ff91168e0933a68f2a453a201
+          FILES
+          bash tests/run-q15-accumulator.sh
