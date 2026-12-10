@@ -1,0 +1,44 @@
+name: Atto Rust production named remainder guest (public source, no token)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/atto-rust-production-guest.yml'
+      - 'atto-replay/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  production-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch public exact source commit without credentials
+        env:
+          SOURCE_SHA: 488f0fd93435b40cea815b90113c7f44200c2c4b
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/atto-lang/atto-source.rs.git "$RUNNER_TEMP/atto-source.rs"
+          git -C "$RUNNER_TEMP/atto-source.rs" fetch --no-tags origin integration/named-integer-rem-mod-current-20261210
+          git -C "$RUNNER_TEMP/atto-source.rs" checkout --detach "$SOURCE_SHA"
+          test "$(git -C "$RUNNER_TEMP/atto-source.rs" rev-parse HEAD)" = "$SOURCE_SHA"
+          git -C "$RUNNER_TEMP/atto-source.rs" log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Build exact Rust compiler candidate
+        working-directory: ${{ runner.temp }}/atto-source.rs
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          node --version
+          cargo check --locked --lib --bins
+      - name: Execute named remainder and modulo compiler guests
+        working-directory: ${{ runner.temp }}/atto-source.rs
+        run: |
+          set -euo pipefail
+          timeout 15m cargo test --locked --test named_integer_remainder -- --nocapture
+          timeout 15m cargo test --locked --test named_integer_remainder_guest -- --nocapture
+          git diff --exit-code HEAD --
+          test "$(git rev-parse HEAD)" = 488f0fd93435b40cea815b90113c7f44200c2c4b
+          echo ATTO_RUST_NAMED_REMAINDER_EXACT_HEAD_PASS
