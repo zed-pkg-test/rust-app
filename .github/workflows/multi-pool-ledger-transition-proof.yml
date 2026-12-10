@@ -18,12 +18,12 @@ jobs:
           cd "$RUNNER_TEMP"
           git init source
           cd source
-          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git ea2bb546ff8efd1b7257f5e647880c2d7b4c429f
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git b327577b90b018aa94327e30a1d5bc7eba51d917
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = ea2bb546ff8efd1b7257f5e647880c2d7b4c429f
+          test "$(git rev-parse HEAD)" = b327577b90b018aa94327e30a1d5bc7eba51d917
           git fsck --full --strict
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object formal/multi-pool-ledger-transition-v1.smt2)" = 234625e6e32da62d0198609d7cbd8f444ab9f7f9
+          test "$(git hash-object formal/multi-pool-ledger-transition-v1.smt2)" = 151f1f28cc1c54d66bb7d4421fdc30c516f0eb80
       - name: Execute exact solver transcript and verify immutable source
         run: |
           set -euo pipefail
@@ -44,6 +44,6 @@ jobs:
           echo "EXPECTED_SOLVER_TRANSCRIPT"
           cat "$RUNNER_TEMP/expected"
           diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
-          test "$(git rev-parse HEAD)" = ea2bb546ff8efd1b7257f5e647880c2d7b4c429f
+          test "$(git rev-parse HEAD)" = b327577b90b018aa94327e30a1d5bc7eba51d917
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
