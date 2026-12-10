@@ -20,7 +20,8 @@ jobs:
           test "$(git -C source rev-parse HEAD)" = f036f709e6eb5a2a1534bc2aeff0dfec0d73aaeb
           test "$(git -C source rev-parse HEAD^{tree})" = e8fe7c091cca271ea5628ce908135cd5e84c132a
           test "$(git -C source hash-object src/sqlite_fenced_host_v1.rs)" = 3ff118cd2f94097863ce8fccc993260f0273f949
-          test "$(git -C source hash-object Cargo.toml)" = 3c8b45a2e7d7e3ebd6f8ec0d0aa
+          test "$(git -C source hash-object tests/lock_policy.rs)" = 9243ad2b24e4077c29b778b2e13ae6fbf110996d
+          test "$(git -C source hash-object Cargo.toml)" = 4a50856a8c80e139ea221bca42c43d5f8266c889
           git -C source log -1 --format='SQLITE_SOURCE_HEAD_TREE %H %T'
       - name: Fetch and verify immutable public SQLite providers
         env:
