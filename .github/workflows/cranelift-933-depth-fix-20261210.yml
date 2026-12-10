@@ -1,0 +1,39 @@
+name: Cranelift exact scalar entry and AST depth repair
+on:
+  push:
+    branches: ['ci/cranelift-933-depth-fix-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 5d18823c738e6bc48920a9bae443166749688609
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 5d18823c738e6bc48920a9bae443166749688609
+          test "$(git rev-parse HEAD^{tree})" = 77b3a09081991dd2eafe16c1590c35ac7c77e604
+          git fsck --full
+          test -z "$(git status --porcelain)"
+      - name: Execute scalar and linked entry, signed corpus and depth boundary
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --test parameterized_integer_entry_native
+          cargo test --locked --test checked_i64_shared_corpus
+          cargo test --locked --test named_integer_helper_native
+          cargo test --locked --test structural_ast_depth
+          rustfmt --edition 2024 --check tests/parameterized_integer_entry_native.rs
+      - name: Run full regression suite
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --all-targets
+          cargo clippy --locked --all-targets -- -D warnings
+          git diff --exit-code HEAD
+          git log -1 --format='QUALIFIED_HEAD %H TREE %T'
