@@ -1,0 +1,34 @@
+name: Atto public Rust mailbox escrow exact tree integration
+on:
+  push:
+    branches: [ci/atto-public-rust-escrow-integration-20261210]
+permissions:
+  contents: read
+jobs:
+  escrow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public tree and actual crate module tests
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/mailbox_receipt_ledger_v1.rs)" = cf0b01a9346e0d9ce30d77d33b223e6e00684820
+          test "$(git hash-object src/lib.rs)" = b653d8f076199b94ed33eeca25cc5b6d5f970fc0
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git a451e7ce7903426943c33491d5e031d75c67582e
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          test "$(git -C "$scratch" rev-parse HEAD)" = a451e7ce7903426943c33491d5e031d75c67582e
+          test "$(git -C "$scratch" rev-parse HEAD^{tree})" = d025060dc5771b5903a8d4df6e6cbd19da428366
+          cmp src/mailbox_receipt_ledger_v1.rs "$scratch/src/mailbox_receipt_ledger_v1.rs"
+          cmp src/lib.rs "$scratch/src/lib.rs"
+          cd "$scratch"
+          cargo test --locked --lib mailbox_receipt_ledger_v1::tests -- --nocapture | tee "$RUNNER_TEMP/escrow.log"
+          grep -F 'escrow_receipt_domain_restart_and_phase_fencing ... ok' "$RUNNER_TEMP/escrow.log"
+          grep -F 'escrow_generation_exhaustion_allows_reclamation ... ok' "$RUNNER_TEMP/escrow.log"
+          grep -F '2 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/escrow.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
