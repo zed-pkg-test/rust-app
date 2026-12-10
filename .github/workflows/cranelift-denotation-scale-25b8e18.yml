@@ -1,0 +1,73 @@
+name: Cranelift exact denotation wrapper and scale qualification
+on:
+  push:
+    branches: [ci/cranelift-denotation-scale-25b8e18]
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [formatting, formal, alias-line, wrapper, guarded-scale]
+    env:
+      EXPECTED_HEAD: 25b8e18986320e690b5942ce4ea7719b5538ae34
+      EXPECTED_TREE: 890c95c109546c887ef526007b94ba19ab9cd508
+    steps:
+      - name: Verify public exact source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git -C source write-tree)" = "$EXPECTED_TREE"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Install qualification tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang binutils z3 python3-yaml
+          rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
+      - name: Execute exact rustfmt gate
+        if: matrix.gate == 'formatting'
+        working-directory: source
+        run: cargo +1.99.1 fmt --all -- --check
+      - name: Execute original solver and native gates
+        if: matrix.gate != 'formatting'
+        working-directory: source
+        env:
+          GATE: ${{ matrix.gate }}
+          RUSTUP_TOOLCHAIN: 1.99.1
+        run: |
+          set -euo pipefail
+          export EXPECTED="$EXPECTED_HEAD"
+          /usr/bin/python3 - <<'PY'
+          import yaml, subprocess, os
+          from pathlib import Path
+          gates={
+              "formal":[("scalar-alias-graph-census.yml","census","Exact SMT transcript"),("scalar-wrapper-elision.yml","native","Execute abstract named-argument barrier proof")],
+              "alias-line":[("scalar-alias-graph-census.yml","census","Exact source and actual Rust resolver"),("line-ending-guest-v1.yml","parity","Verify source and build actual compiler"),("line-ending-guest-v1.yml","parity","Execute shared native JIT guests and negative object emission")],
+              "wrapper":[("scalar-wrapper-elision.yml","native","Verify candidate and execute linked IR, JIT and AOT differential")],
+              "guarded-scale":[("guarded-i32-native.yml","native","Build and execute independent native guests")],
+          }
+          gate=os.environ["GATE"]
+          for f,j,n in gates[gate]:
+              doc=yaml.safe_load((Path(".github/workflows")/f).read_text())
+              steps=[s["run"] for s in doc["jobs"][j]["steps"] if s.get("name")==n]
+              assert len(steps)==1
+              print("REPLAY_STEP",n,flush=True)
+              subprocess.run(["bash","-euo","pipefail","-c",steps[0]],check=True)
+          if gate=="alias-line":
+              subprocess.run(["cargo","test","--locked","--test","scalar_alias_admission","--test","scalar_denotation_aot","--test","scalar_denotation_native"],check=True)
+          PY
+      - name: Verify source unchanged
+        if: always()
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='FINAL_SOURCE_HEAD_TREE %H %T'
