@@ -8,7 +8,7 @@ a645a62f27bcfbe631a158eef8c2ae00382a3009 native/src/checked_i32_admission.rs
 cff0f0c33045fc5fcaefefae6856ed2585f21f2c native/src/codegen.rs
 e43133e7708390e7aca5aca466ef4bcab3909729 native/src/effects.rs
 8da7e26e8c77c3ef4ecbf31979442874e6eb70c1 native/src/flow.rs
-cffaab976b3ab855d624fff50a6ea823d1d4c4b5 native/src/frontend.rs
+8384db0caed3259a43572008ef7223f7ca318ab1 native/src/frontend.rs
 38d9038699d0f89fa1efb25af02e7498d3a70bb4 native/src/lib.rs
 6c11c2c891cfe460e55e5b589cc7bf977d7de2f7 native/src/main.rs
 c6e91306b4bd6cc0fae0a357a9ec20cae8816b28 native/src/mir.rs
@@ -19,4 +19,4 @@ c8c7c6caa2ad1e444d4e407a6e38304340983089 native/src/safety.rs
 2fb6e573592909128301451f09a526413ab74e6f native/src/source_identity.rs
 b392c606e9acecddd114391bf5084b097f5324f8 native/src/static_facts.rs
 74f13e21ea10ce126fdd6278531e4360f7b4555c native/src/tiering.rs
-ad7f7abf79a7e51fe2e6e179906da083c84822c3 native/tests/source_control_admission.rs
+e00cfdf782076c08946f95258019b2bcff9935e8 native/tests/source_control_admission.rs

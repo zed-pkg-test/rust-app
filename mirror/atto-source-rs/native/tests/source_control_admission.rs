@@ -24,7 +24,11 @@ fn rejects_nul_and_reports_first_forbidden_byte() {
         ("\0\u{007f}", "source_admission"),
         ("x\r\n\u{007f}\0", "invalid_source_control"),
     ] {
-        let expected = source.as_bytes().iter().position(|b| matches!(*b, 0 | 0x1b | 0x7f)).unwrap();
+        let expected = source
+            .as_bytes()
+            .iter()
+            .position(|b| matches!(*b, 0 | 0x1b | 0x7f))
+            .unwrap();
         let e = frontend::parse(source).expect_err("forbidden source byte must be denied");
         assert_eq!(e.class, expected_class);
         assert_eq!(e.offset, expected);

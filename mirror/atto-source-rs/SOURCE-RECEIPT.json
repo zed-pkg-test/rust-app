@@ -2,8 +2,8 @@
   "schema": "atto.source.git-blob-mirror.v1",
   "source_repository": "atto-lang/atto-source.rs",
   "source_repository_id": 1448702852,
-  "source_head": "99c203ec9fc433a991623d3fc4f622ba3603e313",
-  "source_tree": "4fac55f9752ad4802650c9d6474d07d596081f09",
+  "source_head": "858d4235c0674387f70e2a44775631c3c7e6b282",
+  "source_tree": "44c15c437a1264babce24eab946328cd6e73fc62",
   "source_pr": 1900,
   "scope": "focused native Cargo crate: manifest, lockfile, rustfmt config, native/src and source_control_admission integration test; not full source repository tree",
   "blobs": [
@@ -49,7 +49,7 @@
     },
     {
       "path": "native/src/frontend.rs",
-      "sha": "cffaab976b3ab855d624fff50a6ea823d1d4c4b5"
+      "sha": "8384db0caed3259a43572008ef7223f7ca318ab1"
     },
     {
       "path": "native/src/lib.rs",
@@ -93,7 +93,7 @@
     },
     {
       "path": "native/tests/source_control_admission.rs",
-      "sha": "ad7f7abf79a7e51fe2e6e179906da083c84822c3"
+      "sha": "e00cfdf782076c08946f95258019b2bcff9935e8"
     }
   ]
 }

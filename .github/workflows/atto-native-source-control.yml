@@ -30,8 +30,8 @@ jobs:
         run: |
           set -euo pipefail
           mirror=mirror/atto-source-rs
-          test "$(jq -r .source_head "$mirror/SOURCE-RECEIPT.json")" = "99c203ec9fc433a991623d3fc4f622ba3603e313"
-          test "$(jq -r .source_tree "$mirror/SOURCE-RECEIPT.json")" = "4fac55f9752ad4802650c9d6474d07d596081f09"
+          test "$(jq -r .source_head "$mirror/SOURCE-RECEIPT.json")" = "858d4235c0674387f70e2a44775631c3c7e6b282"
+          test "$(jq -r .source_tree "$mirror/SOURCE-RECEIPT.json")" = "44c15c437a1264babce24eab946328cd6e73fc62"
           count=0
           while read -r expected path; do
             actual="$(git hash-object "$mirror/$path")"

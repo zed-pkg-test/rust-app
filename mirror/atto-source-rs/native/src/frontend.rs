@@ -442,7 +442,10 @@ fn parse_scalar(
         let (class, message) = if byte == 0 {
             ("source_admission", "source contains NUL byte")
         } else {
-            ("invalid_source_control", "source contains terminal control byte")
+            (
+                "invalid_source_control",
+                "source contains terminal control byte",
+            )
         };
         return Err(ParseError {
             offset,
