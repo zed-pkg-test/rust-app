@@ -32,8 +32,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends z3
           timeout 60 z3 formal/multi-pool-ledger-transition-v1.smt2 > "$RUNNER_TEMP/actual"
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
-          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          echo "ACTUAL_SOLVER_TRANSCRIPT"
           cat "$RUNNER_TEMP/actual"
+          echo "EXPECTED_SOLVER_TRANSCRIPT"
+          cat "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
           test "$(git rev-parse HEAD)" = ea2bb546ff8efd1b7257f5e647880c2d7b4c429f
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
