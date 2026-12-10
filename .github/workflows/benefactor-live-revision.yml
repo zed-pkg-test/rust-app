@@ -1,0 +1,40 @@
+name: Benefactor public revision gate qualification
+on:
+  push:
+    branches: [qualification/benefactor-live-revision-20261210]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Fetch exact public candidate and exercise gate
+        run: |
+          set -euo pipefail
+          git init pages
+          cd pages
+          git fetch --depth=1 https://github.com/benefactor-cc/benefactor-cc.github.io.git d9a8be6a70fd8436de6f5537ba2349051e13dcd6
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d9a8be6a70fd8436de6f5537ba2349051e13dcd6
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          bash -n .github/scripts/public-revision.sh
+          bash -n .github/scripts/public-revision.test.sh
+          bash .github/scripts/public-revision.test.sh
+          python3 - <<'PY'
+          import yaml, subprocess
+          with open('.github/workflows/sync-public-source.yml') as f:
+              workflow = yaml.safe_load(f)
+          for name, job in workflow['jobs'].items():
+              for step in job.get('steps', []):
+                  if 'run' in step:
+                      subprocess.run(['bash','-n'],input=step['run'],text=True,check=True)
+          print('PASS all workflow shell syntax')
+          PY
+          source .github/scripts/public-revision.sh
+          if public_revision_matches 76442053ccfd36b6b03587c3e8181f110ba136cf; then
+            echo 'LIVE_NEW_SOURCE_CONFIRMED'
+          else
+            echo 'LIVE_NEW_SOURCE_NOT_CONFIRMED'
+          fi
+          git diff --exit-code HEAD --
