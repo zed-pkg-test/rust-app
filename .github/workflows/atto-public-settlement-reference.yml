@@ -1,0 +1,20 @@
+name: Atto public settlement reference
+on:
+  push:
+    branches: [ci/atto-public-settlement-reference-20261210]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public source and run model
+        run: |
+          set -eu
+          test "$(git hash-object tests/settlement-durable-credit-product.bounded.mjs)" = e98a1985121d193260af1cbc43fc5bd38fa9276d
+          node tests/settlement-durable-credit-product.bounded.mjs
+          git log -1 --format='CARRIER_HEAD_TREE %H %T'
