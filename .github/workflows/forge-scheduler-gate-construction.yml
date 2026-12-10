@@ -1,0 +1,58 @@
+name: Forge scheduler gate construction comparison
+on:
+  push:
+    branches: [ci/forge-scheduler-gate-construction-20261210]
+    paths: [.github/workflows/forge-scheduler-gate-construction.yml]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: baseline
+            head: 488203a8db277eb5b9f16f2cc406acb3fd296f16
+            compiler: g++
+            san: 'OFF'
+          - profile: repair-gcc
+            head: c82efe0de627375f62c74c95d0a54448e8921082
+            compiler: g++
+            san: 'OFF'
+          - profile: repair-clang
+            head: c82efe0de627375f62c74c95d0a54448e8921082
+            compiler: clang++
+            san: 'ON'
+    steps:
+      - name: Fetch and verify exact public source
+        env:
+          HEAD_SHA: ${{ matrix.head }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --full --strict
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Build and execute real scheduler tests with warnings intact
+        env:
+          CXX: ${{ matrix.compiler }}
+          SAN: ${{ matrix.san }}
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake ninja-build libssl-dev libsqlite3-dev
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DBUILD_TESTING=ON -DCMAKE_CXX_COMPILER="$CXX" -DATTO_FORGE_SANITIZERS="$SAN" -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build "$RUNNER_TEMP/build" --target oresforge_cooperative_actor_scheduler --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error -R 'cooperative_actor_scheduler'
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
