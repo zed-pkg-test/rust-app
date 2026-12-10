@@ -1,0 +1,53 @@
+name: Public supervisor handoff exact-head qualification
+on:
+  push:
+    branches:
+      - ci/public-supervisor-handoff-20261209
+permissions: {}
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch public Java exact head
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          mkdir source && cd source && git init
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 43216da18ac4c8e157dc863b129937c5d4aa3cbd
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "43216da18ac4c8e157dc863b129937c5d4aa3cbd"
+          git rev-parse HEAD HEAD^{tree}
+      - name: Execute full standalone effect gate
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          cd source
+          bash tools/formal-standalone/verify-effects.sh
+          git diff --exit-code
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch public LLVM exact head
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          mkdir source && cd source && git init
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git f76584c52e3832ff73c92576c7fbcdb1bd3dd844
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "f76584c52e3832ff73c92576c7fbcdb1bd3dd844"
+          git rev-parse HEAD HEAD^{tree}
+      - name: Execute native handoff reference
+        run: |
+          set -euo pipefail
+          cd source
+          t=verification/supervisor-handoff-native-v1.cpp
+          for opt in 0 3; do
+            g++ -std=c++20 -O"$opt" -pthread -Wall -Wextra -Werror "$t" -o "$RUNNER_TEMP/handoff-$opt"
+            timeout 60 "$RUNNER_TEMP/handoff-$opt" | grep -Fx 'PASS 2000 four-contender supervisor handoffs; HOST_ONLY'
+          done
+          clang++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all "$t" -o "$RUNNER_TEMP/handoff-san"
+          ASAN_OPTIONS=detect_leaks=1 timeout 60 "$RUNNER_TEMP/handoff-san" | grep -Fx 'PASS 2000 four-contender supervisor handoffs; HOST_ONLY'
+          git diff --exit-code
