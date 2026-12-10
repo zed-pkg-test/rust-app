@@ -1,0 +1,1 @@
+Trigger exact candidate public-source validation on current test organization runner.
