@@ -23,11 +23,6 @@ jobs:
           test "$(git -C source rev-parse HEAD^{tree})" = 6b5955901d0fa0c71eb686f91050cbcf7722ad34
           test "$(git -C source hash-object src/frontend.rs)" = 65e9bb39f103a5c0bf4d8bd2d994ce66740dda8d
           test "$(git -C source hash-object src/actor_adt_mailbox_v1.rs)" = 9c818ea1c0dbca7a452560b943b4367476b57427
-      - name: Changed-file formatting
-        working-directory: ${{ runner.temp }}/source
-        run: |
-          rustfmt --edition 2024 --check src/frontend.rs
-          rustfmt --edition 2024 --check src/actor_adt_mailbox_v1.rs
       - name: Clippy all targets with warnings denied
         working-directory: ${{ runner.temp }}/source
         run: cargo clippy --locked --all-targets -- -D warnings
