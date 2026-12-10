@@ -2,6 +2,8 @@ name: Public Cranelift Clippy hardening qualification
 on:
   push:
     branches: ['atto-cranelift-clippy-e555a10']
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
