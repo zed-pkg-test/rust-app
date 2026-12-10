@@ -1,0 +1,162 @@
+name: Atto strict CONTROL and shared receipt replay qualification
+on:
+  push:
+    branches: [ci/atto-public-strict-control-replay-20261210]
+permissions:
+  contents: read
+jobs:
+  java-control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: 'graalvm'
+      - name: Exact public tree and actual focused qualification
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 3bf38145af0a9ac5ec1ab67673a8f9f88a347433
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = 3bf38145af0a9ac5ec1ab67673a8f9f88a347433
+          test "$(git rev-parse HEAD^{tree})" = 72c70a5fa4d1c89010c7675e67d1df1e74fec01d
+          bash scripts/verify-supervisor-control-lane-port.sh
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  replay-cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public tree and actual focused qualification
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 45455f7eeb5c4d1c321ca78b8dfe772ed4ccd4eb
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = 45455f7eeb5c4d1c321ca78b8dfe772ed4ccd4eb
+          test "$(git rev-parse HEAD^{tree})" = aa9c9552fd335fb993b1d4eeb823125eab726ebd
+          test "$(git hash-object verification/receipt-host-product/replay.rs)" = d7b0c33451e79d1ee4b58c796d9b47148d489944
+          rustc --edition=2021 -D warnings -O --test verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/replay-tests"
+          timeout 60 "$RUNNER_TEMP/replay-tests"
+          rustc --edition=2021 -D warnings -O verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/replay"
+          rustc --edition=2021 -D warnings -C opt-level=3 -C overflow-checks=yes verification/receipt-host-product/adapter.rs -o "$RUNNER_TEMP/receipt"
+          timeout 150 "$RUNNER_TEMP/replay" product "$RUNNER_TEMP/receipt"
+          timeout 240 "$RUNNER_TEMP/replay" mutations cranelift
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  replay-forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public tree and actual focused qualification
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 231044da56c52806b4527237a0736ef4525d441e
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = 231044da56c52806b4527237a0736ef4525d441e
+          test "$(git rev-parse HEAD^{tree})" = ac6f99dde51cea67f273de8d510a21254ca66ba7
+          test "$(git hash-object verification/receipt-host-product/replay.rs)" = d7b0c33451e79d1ee4b58c796d9b47148d489944
+          rustc --edition=2021 -D warnings -O --test verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/replay-tests"
+          timeout 60 "$RUNNER_TEMP/replay-tests"
+          rustc --edition=2021 -D warnings -O verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/replay"
+          g++ -std=c++20 -Wall -Wextra -Werror -O2 -pthread -Iruntime verification/receipt-host-product/adapter.cpp -o "$RUNNER_TEMP/receipt"
+          timeout 150 "$RUNNER_TEMP/replay" product "$RUNNER_TEMP/receipt"
+          timeout 240 "$RUNNER_TEMP/replay" mutations forge
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  replay-llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public tree and actual focused qualification
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 8bc1c3d12892e556a7398f08fdbe3e67dceeb326
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = 8bc1c3d12892e556a7398f08fdbe3e67dceeb326
+          test "$(git rev-parse HEAD^{tree})" = 9144c4a1f0f615eabf6b4ccf55f7000a6c10913d
+          test "$(git hash-object verification/receipt-host-product/replay.rs)" = d7b0c33451e79d1ee4b58c796d9b47148d489944
+          rustc --edition=2021 -D warnings -O --test verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/replay-tests"
+          timeout 60 "$RUNNER_TEMP/replay-tests"
+          rustc --edition=2021 -D warnings -O verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/replay"
+          g++ -std=c++20 -Wall -Wextra -Werror -O2 -pthread -Isrc/main/cpp/oreslang/runtime verification/receipt-host-product/adapter.cpp -o "$RUNNER_TEMP/receipt"
+          timeout 150 "$RUNNER_TEMP/replay" product "$RUNNER_TEMP/receipt"
+          timeout 240 "$RUNNER_TEMP/replay" mutations llvm
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  replay-net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public tree and actual focused qualification
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 5b99b12a5cc9a2d82559bd7840f41c4795763008
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = 5b99b12a5cc9a2d82559bd7840f41c4795763008
+          test "$(git rev-parse HEAD^{tree})" = 28169e69d6ab30c0876723a505764992a1c4119f
+          test "$(git hash-object verification/receipt-host-product/replay.rs)" = d7b0c33451e79d1ee4b58c796d9b47148d489944
+          rustc --edition=2021 -D warnings -O --test verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/replay-tests"
+          timeout 60 "$RUNNER_TEMP/replay-tests"
+          rustc --edition=2021 -D warnings -O verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/replay"
+          dotnet build verification/receipt-host-product/ReceiptProduct.csproj -c Release -o "$RUNNER_TEMP/receipt-net" --nologo
+          timeout 150 "$RUNNER_TEMP/replay" product dotnet "$RUNNER_TEMP/receipt-net/ReceiptProduct.dll"
+          timeout 240 "$RUNNER_TEMP/replay" mutations net
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  replay-java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public tree and actual focused qualification
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 236846af393c3df7bfe25c2f32b48af87ce4371f
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = 236846af393c3df7bfe25c2f32b48af87ce4371f
+          test "$(git rev-parse HEAD^{tree})" = e57fd2ab89a63a22331aab9bd51633291fa26679
+          test "$(git hash-object verification/receipt-host-product/replay.rs)" = d7b0c33451e79d1ee4b58c796d9b47148d489944
+          rustc --edition=2021 -D warnings -O --test verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/replay-tests"
+          timeout 60 "$RUNNER_TEMP/replay-tests"
+          rustc --edition=2021 -D warnings -O verification/receipt-host-product/replay.rs -o "$RUNNER_TEMP/replay"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/receipt-java" src/main/java/dev/atto/runtime/memory/MultiPoolReservationLedgerV1.java verification/receipt-host-product/ReceiptProductAdapter.java
+          timeout 150 "$RUNNER_TEMP/replay" product java -cp "$RUNNER_TEMP/receipt-java" ReceiptProductAdapter
+          timeout 240 "$RUNNER_TEMP/replay" mutations java
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
