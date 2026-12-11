@@ -1,0 +1,59 @@
+name: Atto Cranelift strict incremental and Unicode predicate recovery
+on:
+  push:
+    branches: [ci/atto-cranelift-clippy-957-3f593ec-20261211]
+    paths: ['.github/workflows/atto-cranelift-clippy-957-3f593ec.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_HEAD: 3f593ec25820749ec3b5727aa06d9775931b37a6
+  SOURCE_TREE: d53e8d41bd1066aaf7e773ea004420d621edd810
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact public source without credentials
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original incremental gate and strict Clippy
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          run_nonempty() {
+            cargo test --color never --locked "$@" -- --nocapture | tee "$log"
+            grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed;' "$log"
+          }
+          run_nonempty --bin orescranelift incremental_object_tests::exact_native_object_reuse
+          run_nonempty --lib sha256::tests::
+          run_nonempty --lib compiler_cache_key::tests::
+          run_nonempty --lib compiler_artifact_receipt::tests::
+          run_nonempty --lib compiler_artifact_store::tests::
+          run_nonempty --lib compiler_artifact_store::linked_session::tests::
+          run_nonempty --lib linked_native::aot_objects::tests::
+          run_nonempty --lib incremental_object::tests::
+          run_nonempty --lib compiler_cache_key_policy::tests::
+          run_nonempty --lib compiler_cache_ledger::tests::
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Execute native Boolean predicate tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test ordinary_unicode_predicate -- --nocapture | tee "$RUNNER_TEMP/predicate.log"
+          grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed;' "$RUNNER_TEMP/predicate.log"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
