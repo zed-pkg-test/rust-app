@@ -1,7 +1,7 @@
-name: Full pinned public TenantVM compiler and guest qualification
+name: Full public TenantVM qualification retry
 on:
   push:
-    branches: ['ci/public-tenant-full-20261211-1855']
+    branches: ['ci/public-tenant-full-retry-20261211-1859']
 permissions: {}
 jobs:
   tenant-vm:
@@ -15,14 +15,11 @@ jobs:
       GIT_TERMINAL_PROMPT: '0'
       GIT_CONFIG_NOSYSTEM: '1'
       GIT_CONFIG_GLOBAL: /dev/null
-    defaults:
-      run:
-        working-directory: ${{ runner.temp }}/src
     steps:
       - name: Fetch immutable public compiler tree
-        working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP"
           mkdir src
           cd src
           git init --quiet
@@ -39,6 +36,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/src"
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang-18 lld-18 llvm-18-dev libzstd-dev wabt cmake cargo
           sudo ln -sf /usr/bin/clang-18 /usr/local/bin/clang
@@ -47,6 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/src"
           cmake -S . -B build/compiler -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm
           cmake --build build/compiler --target oreslang-llvmc -j4
           test -x build/compiler/oreslang-llvmc
@@ -61,6 +60,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/src"
           cmake -S tests/tenant-vm -B build/tv -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTENANT_VM_REQUIRE_FULL_COVERAGE=ON -DTENANT_VM_ATTO_COMPILER="$PWD/build/compiler/oreslang-llvmc"
           cmake --build build/tv -j4
@@ -95,6 +95,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/src"
           cmake -S tests/tenant-vm -B build/tv-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTENANT_VM_SANITIZE=ON -DTENANT_VM_REQUIRE_FULL_COVERAGE=ON -DTENANT_VM_ATTO_COMPILER="$PWD/build/compiler/oreslang-llvmc"
           cmake --build build/tv-asan -j4
@@ -103,6 +104,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/src"
           cmake -S tests/tenant-vm -B build/tv-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DTENANT_VM_TSAN=ON
           cmake --build build/tv-tsan --target tenant_vm_test -j4
           TENANT_VM_FUZZ_ROUNDS=60 TSAN_OPTIONS=halt_on_error=1 build/tv-tsan/tenant_vm_test
