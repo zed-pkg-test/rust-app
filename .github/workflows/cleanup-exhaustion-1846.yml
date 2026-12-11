@@ -1,0 +1,44 @@
+name: Finite cleanup epoch exact public replay
+on:
+  push:
+    branches: ['ci/cleanup-exhaustion-1846-20261211']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 30494942baa6b48d5512c4dd73149cf98b0338c7
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 30494942baa6b48d5512c4dd73149cf98b0338c7
+          git -C source fsck --full
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git -C source hash-object .github/workflows/cleanup-epoch-exhaustion.yml)" = 2f9c515050e20618a92bc45b0f8240c155731953
+      - name: Replay exact proof and checked C reference
+        env:
+          EXPECTED_HEAD: 30494942baa6b48d5512c4dd73149cf98b0338c7
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/cleanup-epoch-exhaustion/model.smt2)" = a748fa2ad33dcbc298cd6d7a98270485fa162daa
+          test "$(git hash-object formal/cleanup-epoch-exhaustion/reference.c)" = cf31679f60d2e74c10c0d19c0514871e8895434a
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 clang
+          z3 -smt2 formal/cleanup-epoch-exhaustion/model.smt2 > "$RUNNER_TEMP/proof.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/proof.expected"
+          diff -u "$RUNNER_TEMP/proof.expected" "$RUNNER_TEMP/proof.actual"
+          for opt in 0 2; do
+            clang -std=c11 -Wall -Wextra -Werror -O"$opt" -fsanitize=undefined -fno-sanitize-recover=all formal/cleanup-epoch-exhaustion/reference.c -o "$RUNNER_TEMP/epoch"
+            "$RUNNER_TEMP/epoch" | tee "$RUNNER_TEMP/reference.log"
+            grep -Fx 'EPOCH_EXHAUSTION_PASS transitions=512 stale_checks=32385 boundary64=4' "$RUNNER_TEMP/reference.log"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
