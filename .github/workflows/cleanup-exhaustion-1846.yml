@@ -14,15 +14,15 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 30494942baa6b48d5512c4dd73149cf98b0338c7
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 337ab53f3637698139047f82309c0c51719b4259
           git -C source checkout -q --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 30494942baa6b48d5512c4dd73149cf98b0338c7
+          test "$(git -C source rev-parse HEAD)" = 337ab53f3637698139047f82309c0c51719b4259
           git -C source fsck --full
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git -C source hash-object .github/workflows/cleanup-epoch-exhaustion.yml)" = 2f9c515050e20618a92bc45b0f8240c155731953
       - name: Replay exact proof and checked C reference
         env:
-          EXPECTED_HEAD: 30494942baa6b48d5512c4dd73149cf98b0338c7
+          EXPECTED_HEAD: 337ab53f3637698139047f82309c0c51719b4259
         working-directory: source
         run: |
           set -euo pipefail
