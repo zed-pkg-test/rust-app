@@ -1,53 +1,9 @@
 name: Public managed and Rust continuation parity
 on:
   push:
-    branches: ['ci/public-managed-rust-continuation-parity-20261211']
+    branches: ['ci/public-cranelift-current-history-20261211']
 permissions: {}
 jobs:
-  net:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      GIT_TERMINAL_PROMPT: '0'
-      GIT_CONFIG_NOSYSTEM: '1'
-      GIT_CONFIG_GLOBAL: /dev/null
-    steps:
-      - name: Verify exact public source commit and tree
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          mkdir src
-          cd src
-          git init --quiet
-          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git b653595710ce8cf9ca2945db5d2b0e8588d0766b
-          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = b653595710ce8cf9ca2945db5d2b0e8588d0766b
-          test "$(git rev-parse HEAD^{tree})" = c9f81e7773fa037d8709337a9b3b868f6092b22b
-          git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test -z "$(git status --porcelain --untracked-files=all)"
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        with:
-          dotnet-version: '8.0.x'
-      - name: Execute original host test commands
-        env:
-          EXPECTED_HEAD: b653595710ce8cf9ca2945db5d2b0e8588d0766b
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/src"
-          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test -z "$(git status --porcelain --untracked-files=all)"
-          git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object verification/ContinuationMultiLeaseModel/Program.cs)" = 7bc474a4146eeb7081ad0a4244d3922bc7978885
-          test "$(git hash-object runtime/Ores.Net.Runtime/SelectContinuationFence.cs)" = 11e2420add6ea67308c8d382367ce3d33523d742
-          test "$(git hash-object verification/ContinuationMultiLeaseModel/ContinuationMultiLeaseModel.csproj)" = d850dae215e727b5282c11a27563c1b5a4bf589b
-          for mode in Debug Release; do
-            dotnet build verification/ContinuationMultiLeaseModel/ContinuationMultiLeaseModel.csproj -c "$mode"
-            timeout 120 dotnet run --no-build --project verification/ContinuationMultiLeaseModel/ContinuationMultiLeaseModel.csproj -c "$mode" > "$RUNNER_TEMP/$mode.out" 2> "$RUNNER_TEMP/$mode.err"
-            test ! -s "$RUNNER_TEMP/$mode.err"
-            cat "$RUNNER_TEMP/$mode.out"
-            printf '%s\n' 'MULTI_LEASE_PASS initial=one profile=0 words=50625 steps=202500 calls=198804 two_held=18 partial_release=0 third_admission=10 stale_claims=648 exhausted=0' 'MULTI_LEASE_PASS initial=one profile=1 words=50625 steps=202500 calls=175390 two_held=22297 partial_release=2038 third_admission=2138 stale_claims=17093 exhausted=0' 'MULTI_LEASE_PASS initial=one profile=2 words=50625 steps=202500 calls=175390 two_held=143542 partial_release=22068 third_admission=2138 stale_claims=27006 exhausted=0' 'MULTI_LEASE_PASS initial=near_max profile=0 words=50625 steps=202500 calls=198804 two_held=18 partial_release=0 third_admission=10 stale_claims=645 exhausted=1171' 'MULTI_LEASE_PASS initial=near_max profile=1 words=50625 steps=202500 calls=175390 two_held=22297 partial_release=2038 third_admission=2138 stale_claims=17093 exhausted=53' 'MULTI_LEASE_PASS initial=near_max profile=2 words=50625 steps=202500 calls=175390 two_held=143542 partial_release=22068 third_admission=2138 stale_claims=27006 exhausted=2' | diff - "$RUNNER_TEMP/$mode.out"
-          done
-          git diff --exit-code HEAD --
   cranelift:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -63,15 +19,15 @@ jobs:
           mkdir src
           cd src
           git init --quiet
-          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 36eeeaf9deeecc2dc533608db582d88bfb8453cf
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git ae407ef5c133df2a8e4b02c6e71eb691cf4dbf62
           git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 36eeeaf9deeecc2dc533608db582d88bfb8453cf
-          test "$(git rev-parse HEAD^{tree})" = 1385fa2e56c2a56b54c2925dbb1ddc43d66de32a
+          test "$(git rev-parse HEAD)" = ae407ef5c133df2a8e4b02c6e71eb691cf4dbf62
+          test "$(git rev-parse HEAD^{tree})" = d4b65b58fe886a2955b300759d5abf3e55572e36
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test -z "$(git status --porcelain --untracked-files=all)"
       - name: Execute original host test commands
         env:
-          EXPECTED_HEAD: 36eeeaf9deeecc2dc533608db582d88bfb8453cf
+          EXPECTED_HEAD: ae407ef5c133df2a8e4b02c6e71eb691cf4dbf62
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/src"
@@ -87,71 +43,3 @@ jobs:
           done
           git diff --exit-code HEAD --
           git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
-  rust_smt:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      GIT_TERMINAL_PROMPT: '0'
-      GIT_CONFIG_NOSYSTEM: '1'
-      GIT_CONFIG_GLOBAL: /dev/null
-    steps:
-      - name: Verify exact public source commit and tree
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          mkdir src
-          cd src
-          git init --quiet
-          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git fc45d247baab8f25f7606c0bfc0c564a5115075a
-          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = fc45d247baab8f25f7606c0bfc0c564a5115075a
-          test "$(git rev-parse HEAD^{tree})" = fab63d394a97aa3b3e983b0edba79553d358e39d
-          git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test -z "$(git status --porcelain --untracked-files=all)"
-      - name: Independently replay public serialized reference
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/src"
-          git hash-object formal/ContinuationLease.smt2
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends z3
-          z3 --version
-          timeout 60s z3 -smt2 formal/ContinuationLease.smt2 > "$RUNNER_TEMP/lease.out" 2> "$RUNNER_TEMP/lease.err"
-          test ! -s "$RUNNER_TEMP/lease.err"
-          cat "$RUNNER_TEMP/lease.out"
-          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/lease.out"
-          test -z "$(git status --porcelain --untracked-files=all)"
-  cranelift_smt:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      GIT_TERMINAL_PROMPT: '0'
-      GIT_CONFIG_NOSYSTEM: '1'
-      GIT_CONFIG_GLOBAL: /dev/null
-    steps:
-      - name: Verify exact public source commit and tree
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          mkdir src
-          cd src
-          git init --quiet
-          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 533d3a263c56b44f1aa1c07cdf9923ae90deaea7
-          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 533d3a263c56b44f1aa1c07cdf9923ae90deaea7
-          test "$(git rev-parse HEAD^{tree})" = 104717f8dc87d5bf6ae03abaa5eae3774dbca6af
-          git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test -z "$(git status --porcelain --untracked-files=all)"
-      - name: Independently replay public serialized reference
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/src"
-          git hash-object formal/ContinuationLease.smt2
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends z3
-          z3 --version
-          timeout 60s z3 -smt2 formal/ContinuationLease.smt2 > "$RUNNER_TEMP/lease.out" 2> "$RUNNER_TEMP/lease.err"
-          test ! -s "$RUNNER_TEMP/lease.err"
-          cat "$RUNNER_TEMP/lease.out"
-          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/lease.out"
-          test -z "$(git status --porcelain --untracked-files=all)"
