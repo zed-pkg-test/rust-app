@@ -1,0 +1,86 @@
+name: Exact public native hot-upgrade witnesses
+on:
+  push:
+    branches: ['ci/public-native-upgrade-20261211']
+permissions: {}
+jobs:
+  tenant:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Verify immutable public commit and tree
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src"
+          git init --quiet
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 5480f376e56796cab941cd3479cf39a13204d316
+          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 5480f376e56796cab941cd3479cf39a13204d316
+          test "$(git rev-parse HEAD^{tree})" = 807fd8fc868d959daaec9386e5646d8b86f683b7
+          git log -1 --format='SOURCE_HEAD_TREE tenant %H %T'
+      - name: Execute scoped upgrade tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          test "$(git hash-object tests/tenant-vm/tenant_vm_test.cpp)" = 8bea757277f69c051ad581cf886182f2bb3baffe
+          for mode in plain sanitized; do
+            flags=()
+            if test "$mode" = sanitized; then flags=(-DTENANT_VM_SANITIZE=ON); fi
+            cmake -S tests/tenant-vm -B "$RUNNER_TEMP/tv-$mode" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "${flags[@]}"
+            cmake --build "$RUNNER_TEMP/tv-$mode" --target tenant_vm_test -j2
+            for case_name in hot_upgrade_switches_code_and_keeps_state an_inflight_turn_finishes_on_the_old_code upgrade_refuses_unsafe_changes upgrade_under_load_stress; do
+              ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 120 "$RUNNER_TEMP/tv-$mode/tenant_vm_test" "$case_name" | tee "$RUNNER_TEMP/$mode-$case_name.log"
+              grep -Fx '1 cases, 0 failed' "$RUNNER_TEMP/$mode-$case_name.log"
+            done
+            echo "TENANT_UPGRADE_FOCUSED_PASS $mode cases=4"
+          done
+          git diff --exit-code HEAD --
+  pic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Verify immutable public commit and tree
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src"
+          git init --quiet
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 5ac732c5ac34bd0e181340986ec2f81323385ba2
+          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 5ac732c5ac34bd0e181340986ec2f81323385ba2
+          test "$(git rev-parse HEAD^{tree})" = 3407bdaea3753e353fbc7babe1892021feeb413e
+          git log -1 --format='SOURCE_HEAD_TREE pic %H %T'
+      - name: Execute scoped upgrade tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          test "$(git hash-object tests/actor_hot_upgrade_gate_test.cpp)" = 408e598927394efcaad94f54c6e1bed64a2632f2
+          test "$(git hash-object tests/native_hot_aot_pic_loader_host_test.cpp)" = 423c569930cd3b468aeb5ee2ddeee7c95a73fbc6
+          test "$(git hash-object tests/actor_hot_upgrade_transaction_model.cpp)" = 4334f11b2bba532e8ade6a1975961351ea0afbe7
+          for mode in plain sanitized; do
+            flags=(-std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -UNDEBUG -pthread)
+            if test "$mode" = sanitized; then flags+=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all); fi
+            out="$RUNNER_TEMP/$mode"
+            mkdir "$out"
+            clang++ "${flags[@]}" -Isrc/main/cpp tests/actor_hot_upgrade_gate_test.cpp -o "$out/gate"
+            timeout 60 "$out/gate"
+            for fixture in old new incompatible; do
+              clang++ "${flags[@]}" -shared -fPIC "tests/fixtures/hot_aot_image_$fixture.cpp" -o "$out/$fixture.so"
+            done
+            clang++ "${flags[@]}" tests/native_hot_aot_pic_loader_host_test.cpp -ldl -o "$out/pic"
+            timeout 60 "$out/pic" "$out/old.so" "$out/new.so" "$out/incompatible.so"
+            clang++ "${flags[@]}" tests/actor_hot_upgrade_transaction_model.cpp -o "$out/model"
+            timeout 60 "$out/model" | tee "$out/model.log"
+            grep -E '^HOST_MODEL PASS transitions=96000 commits=[1-9][0-9]* aborts=[1-9][0-9]* drains=32 directed=7$' "$out/model.log"
+            echo "NATIVE_UPGRADE_HOST_PASS $mode gate=1 pic=1 model=1"
+          done
+          git diff --exit-code HEAD --
