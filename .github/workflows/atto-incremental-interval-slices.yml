@@ -1,0 +1,76 @@
+name: Atto isolated incremental and interval slices
+on:
+  push:
+    branches: [ci/atto-incremental-interval-slices-20261211]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: rs
+            head: 9279f1684a3279dce3e3da95e21bcac78c287877
+            tree: ee9d2be5fcf3ddd300da6269503194912722dd66
+          - backend: llvm
+            head: 16d7b34ca40d6a2e4257768a53539e10b2e0deb1
+            tree: 23c47c9f03d9c9fa9306ab502f3ef153fdf6fbac
+    env:
+      BACKEND: ${{ matrix.backend }}
+      EXPECTED: ${{ matrix.head }}
+      TREE: ${{ matrix.tree }}
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$EXPECTED"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$TREE"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y z3 clang
+      - name: Rust actual guest and incremental refresh qualification
+        if: matrix.backend == 'rs'
+        working-directory: source
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/rust-target
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.88.0 --profile minimal
+          cargo +1.88.0 test --locked --test incremental_build
+          cargo +1.88.0 test --locked --lib incremental::tests::target_scoped_edit_and_revert_cache_hits_execute_guests -- --exact --nocapture | tee "$RUNNER_TEMP/guest.log"
+          grep -F '1 passed; 0 failed' "$RUNNER_TEMP/guest.log"
+          timeout 60 z3 verification/formal/incremental-target-cache.smt2 > "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof"
+          cat "$RUNNER_TEMP/proof"
+      - name: LLVM independent interval proof and native replay
+        if: matrix.backend == 'llvm'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/checked_i32_interval_domain.cpp)" = 7b23ec7ca898f8a17fa5f07c87cfa9d96a70b9dc
+          test "$(git hash-object tests/fixtures/checked-i32-interval-monotonicity.smt2)" = 83072da3e393e43b5d0805b5c4ba37ce078d7717
+          timeout 60 z3 tests/fixtures/checked-i32-interval-monotonicity.smt2 > "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/proof"
+          cat "$RUNNER_TEMP/proof"
+          for cxx in g++ clang++; do
+            for opt in -O0 -O2; do
+              "$cxx" -std=c++20 "$opt" -Wall -Wextra -Werror tests/checked_i32_interval_domain.cpp -o "$RUNNER_TEMP/replay"
+              "$RUNNER_TEMP/replay" | grep -Fx 'I32_INTERVAL_NATIVE_PASS refinements=186576 joins=110032 compositions=373152 exact_hulls=14352'
+            done
+          done
+          clang++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror tests/checked_i32_interval_domain.cpp -o "$RUNNER_TEMP/replay"
+          "$RUNNER_TEMP/replay" | grep -Fx 'I32_INTERVAL_NATIVE_PASS refinements=186576 joins=110032 compositions=373152 exact_hulls=14352'
+      - name: Reverify unchanged tree
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
