@@ -1,0 +1,40 @@
+name: Atto Cranelift shared inventory native guest qualification
+on:
+  push:
+    branches: [ci/atto-cranelift-inventory-20261211-r1]
+    paths: ['.github/workflows/atto-cranelift-inventory-20261211-r1.yml']
+permissions:
+  contents: read
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  SOURCE_HEAD: 343bfed9cb51d0a61ccb646c50a9e7d6f872d852
+  SOURCE_TREE: 0ba23215d816f4ee232753f10685e027f81e3509
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch and verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.cranelift.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='%H %T'
+      - name: Execute native inventory and scalar ordering regressions
+        working-directory: source
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo test --locked --lib shared_variable_inventory_native_incremental -- --nocapture | tee "$RUNNER_TEMP/inventory.log"
+          grep -Fx 'CRANELIFT_INVENTORY_PASS transitions=384 executions=1152 rollback=384' "$RUNNER_TEMP/inventory.log"
+          cargo test --locked --lib shared_scalar_call_order_native_incremental -- --nocapture | tee "$RUNNER_TEMP/order.log"
+          grep -Fx 'CRANELIFT_SHARED_SCALAR_PASS cases=48 invocations=144 rollback=48' "$RUNNER_TEMP/order.log"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
