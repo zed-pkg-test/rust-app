@@ -1,0 +1,102 @@
+name: Atto memory scheduler and HDL reference qualification
+on:
+  push:
+    branches: [ci/atto-memory-scheduler-hdl-parity-20261211]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: hdl
+            head: 51ebc20a2e76ef2732e0fb216c4f8443e15a6748
+            tree: 81f012d0cb166279d0733d316b5351606b90b234
+            mode: q15
+          - backend: js
+            head: 2682b4190be40c214b1fde298f281ebd28ff6d96
+            tree: f392bbe4b320468930aced7c9d2d917271f770ce
+            mode: memory
+          - backend: cranelift
+            head: e4ece91c25e271024abd69a5f54163fea125231d
+            tree: f25c9bf2585eda7339a57f8a372d259f6fd3d5f0
+            mode: affinity
+          - backend: cranelift
+            head: 0e47e9ab8c7068c4dd59aaf946fae809805cb609
+            tree: 900846363b4c224608942e965f41039f07d0e47a
+            mode: wake
+    env:
+      BACKEND: ${{ matrix.backend }}
+      EXPECTED: ${{ matrix.head }}
+      TREE: ${{ matrix.tree }}
+      MODE: ${{ matrix.mode }}
+    steps:
+      - name: Verify exact public source and tree
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute exact mathematical Q15 model
+        if: matrix.mode == 'q15'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object formal/q15-reduction.smt2)" = 695802814f2abb3f40d2581ecb4adc763cf60b2a
+          test "$(git hash-object .github/workflows/q15-reduction-math.yml)" = 66b003718fcda618f97513e5e934e0eee69289d4
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 -smt2 formal/q15-reduction.smt2 | tee "$RUNNER_TEMP/actual"
+          printf '%s\n' sat unsat unsat unsat unsat sat sat sat sat unsat unsat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: matrix.mode != 'q15'
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact unsigned memory and escrow models
+        if: matrix.mode == 'memory'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object .github/workflows/actor-bump-u64-js.yml)" = 1a7114e395041090c178a2c4d8344174d3fedf56
+          test "$(git hash-object .github/workflows/checked-memory-budget-js.yml)" = 073672abc4f328a5d65da06416593e7006fccb57
+          test "$(git hash-object verification/actor-bump-u64-reference-v1.mjs)" = 5170857b34234e6ce747297e16145cd3349fe371
+          test "$(git hash-object verification/checked-memory-budget-v1.mjs)" = 4dc9d2c036105c1a9b3f8ba220af62835ce3d277
+          test "$(git hash-object verification/mailbox-escrow-reference-v1.mjs)" = 0bcccdf7a8f5a3155e541ad584b1d04715f8ae9b
+          for mode in normal jitless; do
+            flags=()
+            if [ "$mode" = jitless ]; then flags+=(--jitless); fi
+            node "${flags[@]}" verification/actor-bump-u64-reference-v1.mjs | grep -Fx '{"cases":1083521,"accepted":396154,"denied":687367,"invalid":32}'
+            node "${flags[@]}" verification/checked-memory-budget-v1.mjs | grep -Fx '{"cases":269434,"controls":28,"cycles":1000000}'
+            node "${flags[@]}" verification/mailbox-escrow-reference-v1.mjs | grep -Fx '{"cases":720,"actions":3600,"wins":360,"rejections":1800}'
+          done
+      - name: Execute exact scheduler references
+        if: matrix.mode == 'affinity' || matrix.mode == 'wake'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          if [ "$MODE" = affinity ]; then
+            test "$(git hash-object .github/workflows/affinity-age-domain-reference.yml)" = 38671e1a4269932e76cb45f5afe927019bf9b6cf
+            test "$(git hash-object tests/affinity-age-domain-reference.mjs)" = a42ea1329cf5779934300d7b5979880892379e33
+            timeout 120 node tests/affinity-age-domain-reference.mjs | grep -Fx '{"scope":"HOST_REFERENCE_ONLY","states":1310720,"checks":6553600,"mutants":{"strictAffinity":31380,"crossDomain":573440,"staleGeneration":9780}}'
+          else
+            test "$(git hash-object .github/workflows/wake-handshake-reference.yml)" = 602d1f44db1e695cede361b4211ac98af6a89c15
+            test "$(git hash-object formal/verify_wake_handshake.mjs)" = f6175ab606cc1436732d4d71a08e971bbb911471
+            node formal/verify_wake_handshake.mjs | grep -Fx '{"scope":"SERIALIZED_WAKE_HANDSHAKE_REFERENCE","states":20,"transitions":300,"checks":2700,"mutants":{"dropEarly":2,"earlyReady":2,"ignoreCancel":6}}'
+          fi
+      - name: Verify unchanged source and record host-only receipt
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo 'HOST_REFERENCE_ONLY_PASS'
