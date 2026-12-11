@@ -1,0 +1,41 @@
+name: Wasm delegated recovery public replay
+on:
+  push:
+    branches: ['ci/wasm-delegated-recovery-935-20261211']
+permissions:
+  contents: read
+jobs:
+  delegated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify immutable public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.wasm.git dda598d46ff42d645e5c2e87ad194e9f31b0a824
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = dda598d46ff42d645e5c2e87ad194e9f31b0a824
+          git -C source fsck --full
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git -C source hash-object .github/workflows/delegated-typed-recovery-v1.yml)" = ba2efad68678bfc9883f2485c7fdc36d5c838f1b
+      - name: Execute actual delegated guest modules
+        env:
+          EXPECTED: dda598d46ff42d645e5c2e87ad194e9f31b0a824
+          GIT_TERMINAL_PROMPT: '0'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object scripts/delegated-typed-recovery-v1.sh)" = d29f1de8d22e92542518e249660a4e3df8dac0b0
+          git init -q "$RUNNER_TEMP/rust-source"
+          git -C "$RUNNER_TEMP/rust-source" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git bd25f3d4123e37989fd14cdd08a46954299b3489
+          git -C "$RUNNER_TEMP/rust-source" checkout -q --detach FETCH_HEAD
+          git init -q "$RUNNER_TEMP/corpus"
+          git -C "$RUNNER_TEMP/corpus" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9b092f4281961405e9e1a872f73b35101ca471c8
+          git -C "$RUNNER_TEMP/corpus" checkout -q --detach FETCH_HEAD
+          bash scripts/delegated-typed-recovery-v1.sh "$RUNNER_TEMP/rust-source" "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/recovery-build"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
