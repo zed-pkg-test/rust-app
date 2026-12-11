@@ -1,0 +1,67 @@
+name: LLVM index census and post-merge UTF8 qualification
+on:
+  push:
+    branches: ['ci/llvm2055-census-and-2137-postmerge-20261211']
+permissions: {}
+jobs:
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch exact public index candidate
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git c5a705971ceba22f58cd65f0a5b07a9c046a8d52
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = c5a705971ceba22f58cd65f0a5b07a9c046a8d52
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 8c82132b48029a9f68cb8e3bcb645e066fbfc650
+          git -C "$RUNNER_TEMP/source" fsck --full
+      - name: Compile and execute native census with strict diagnostics
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/native_index_unit_path_test.cpp)" = 03da087e145851d813f870d3997e33acf84a6c55
+          g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Werror -Isrc/main/cpp tests/native_index_unit_path_test.cpp -o "$RUNNER_TEMP/census"
+          "$RUNNER_TEMP/census"
+          clang++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Wpedantic -Werror -Isrc/main/cpp tests/native_index_unit_path_test.cpp -o "$RUNNER_TEMP/census-san"
+          "$RUNNER_TEMP/census-san"
+      - name: Build registered test and compiler and execute CFG guests
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y llvm-19-dev clang-19 lld-19 ninja-build libssl-dev libzstd-dev binutils
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc atto-native-index-unit-path-test --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" --no-tests=error -R '^native_index_unit_path_census$' --output-on-failure
+          node tests/index-checked-branch-cfg.mjs "$RUNNER_TEMP/build/oreslang-llvmc" clang-19
+          git diff --exit-code HEAD --
+  postmerge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact public merged source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git a60864260d29fd22acfd1ba1f5333f1b9c59d872
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = a60864260d29fd22acfd1ba1f5333f1b9c59d872
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 1cffb0025ec9105c343fe81c29a830e9d3241faf
+          git -C "$RUNNER_TEMP/source" fsck --full
+      - name: Requalify merged UTF8 corpus
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/main/cpp/oreslang/frontend/SourceInput.hpp)" = 4b911d9748d1c0b73d385c2d393c5e495d704c48
+          test "$(git hash-object tests/native_source_input_admission.cpp)" = 7eb0e818c0f16c4b5db332d41ba6d3c831f95af3
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -Isrc/main/cpp tests/native_source_input_admission.cpp -o "$RUNNER_TEMP/source-input"
+            "$RUNNER_TEMP/source-input"
+          done
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -fno-sanitize-recover=all -fsanitize=address,undefined -Isrc/main/cpp tests/native_source_input_admission.cpp -o "$RUNNER_TEMP/source-input-san"
+          "$RUNNER_TEMP/source-input-san"
+          git diff --exit-code HEAD --
