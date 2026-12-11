@@ -1,0 +1,74 @@
+name: Current main LLVM and cleanup ticket qualification
+on:
+  push:
+    branches: ['ci/llvm-ticket-20261211-2143']
+permissions:
+  contents: read
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Fetch exact public source and immutable corpus
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 6e763c087b63f561b28f15ad785ee963b247c697
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 6e763c087b63f561b28f15ad785ee963b247c697
+          test "$(git -C source rev-parse HEAD^{tree})" = 6dff5f51da7b66651dd16242219e3f7b7728a861
+          git -C source fsck --full
+          test "$(git -C source hash-object src/main/cpp/oreslang/main.cpp)" = 45d4b5f3205d707e836f1c768f94a794d536602c
+          test "$(git -C source hash-object src/main/cpp/oreslang/backend/TypedOverflowRecoveryV1.hpp)" = 87ae30864d052924c421b7b0210b597dcec500bc
+          test "$(git -C source hash-object tests/typed_overflow_recovery_v1.sh)" = b4c7d435db65e43379dcd0f1b32ce97778f08bab
+          git init -q "$RUNNER_TEMP/conformance"
+          git -C "$RUNNER_TEMP/conformance" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9b092f4281961405e9e1a872f73b35101ca471c8
+          git -C "$RUNNER_TEMP/conformance" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/conformance" rev-parse HEAD^{tree})" = 8aa11452d3605f98fa9153cb20237f71034b8357
+      - name: Build actual current-main compiler
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y llvm-18-dev clang-18 clang cmake ninja-build binutils
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config-18 --cmakedir)"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+      - name: Execute unchanged native guests and negative controls
+        working-directory: source
+        run: |
+          set -euo pipefail
+          bash tests/typed_overflow_recovery_v1.sh "$RUNNER_TEMP/build/oreslang-llvmc" "$RUNNER_TEMP/conformance/fixtures/nested-typed-recovery/v3"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Fetch reconciled exact public proof
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git c05123732b70b98dd6065ae2dfa581453808a960
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = c05123732b70b98dd6065ae2dfa581453808a960
+          test "$(git -C source rev-parse HEAD^{tree})" = bb9a797f146a09cbbae48147b604d3a7f2c8c064
+          git -C source fsck --full
+          test "$(git -C source hash-object formal/cleanup-generation-tickets/model.smt2)" = 85bd76211dfe92dd1e2636c84183fc2496ee2e77
+          test "$(git -C source hash-object formal/cleanup-generation-tickets/reference.py)" = a720f54833f87fa67ee3a32abd7b5c4c1d02d0a1
+      - name: Replay SMT and state explorer
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 formal/cleanup-generation-tickets/model.smt2 > "$RUNNER_TEMP/proof.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/proof.expected"
+          diff -u "$RUNNER_TEMP/proof.expected" "$RUNNER_TEMP/proof.actual"
+          python3 formal/cleanup-generation-tickets/reference.py | tee "$RUNNER_TEMP/reference.log"
+          grep -Fx 'CLEANUP_TICKET_REFERENCE_PASS states=436 transitions=1370 accepted=416 rejected=20512 witnesses=4' "$RUNNER_TEMP/reference.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
