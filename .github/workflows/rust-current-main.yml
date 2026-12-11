@@ -14,10 +14,10 @@ jobs:
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
           mkdir -p "$RUNNER_TEMP/git-home"
           git init "$RUNNER_TEMP/source"
-          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git e4bb3624e31e4b037322cf35af8a2bc797ec9796
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git 917d76d78d0c22b635349336ce68b56f04ca21fd
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = e4bb3624e31e4b037322cf35af8a2bc797ec9796
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 075edf225df267a08b80383b1a192f37ed18d284
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 917d76d78d0c22b635349336ce68b56f04ca21fd
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = c1706fb0a55a1e00181a3bd9f03dcac4e5b7ef08
       - name: Execute actual compiler regressions
         working-directory: ${{ runner.temp }}/source
         env:
@@ -26,6 +26,7 @@ jobs:
           set -euo pipefail
           rustup toolchain install 1.88.0 --profile minimal
           cargo +1.88.0 test --locked --test incremental_build -- --nocapture
+          cargo +1.88.0 test --locked --lib incremental::tests::target_scoped_edit_and_revert_cache_hits_execute_guests -- --exact --nocapture
           cargo +1.88.0 test --locked --test static_import_graph
           bash tests/run_identity_negative_census.sh
           git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
@@ -33,7 +34,7 @@ jobs:
       - name: Execute actual typed borrow guest and negatives
         working-directory: ${{ runner.temp }}/source
         env:
-          ATTO_COMPILER_SOURCE_SHA: e4bb3624e31e4b037322cf35af8a2bc797ec9796
+          ATTO_COMPILER_SOURCE_SHA: 917d76d78d0c22b635349336ce68b56f04ca21fd
         run: |
           set -euo pipefail
           test "$(git hash-object tests/fixtures/core-borrow-v1/fail/read-loan.atto)" = e603d911b5bbf5b8eda7e6565b65a0484b3e97b0
