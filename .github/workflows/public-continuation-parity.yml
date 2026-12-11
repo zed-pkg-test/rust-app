@@ -1,0 +1,176 @@
+name: Public native continuation and physical lifetime parity
+on:
+  push:
+    branches: ['ci/public-continuation-parity-20261211']
+permissions: {}
+jobs:
+  forge:
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir src
+          cd src
+          git init --quiet
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 94b96e1e53292a1f7e8b17117b22de9ba74cc81d
+          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 94b96e1e53292a1f7e8b17117b22de9ba74cc81d
+          test "$(git rev-parse HEAD^{tree})" = 833e4dba411d48729b07a7d87eaf540b44646c30
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Execute original multi-lease oracle
+        env:
+          EXPECTED_HEAD: 94b96e1e53292a1f7e8b17117b22de9ba74cc81d
+          CXX: ${{ matrix.cxx }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/native_continuation_multi_lease_model.cpp)" = 9e6e60b86465398ba185689553e7e10960700b6d
+          test "$(git hash-object shared/oreslang/runtime/NativeSelectContinuationFence.hpp)" = b32c6f198d00cdcb1e40df40cb3829fcc2dc814c
+          for mode in optimized sanitized; do
+            flags=(-O2)
+            if [ "$mode" = sanitized ]; then flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all); fi
+            "$CXX" -std=c++20 -pthread -Wall -Wextra -Wpedantic -Werror "${flags[@]}" -Ishared tests/native_continuation_multi_lease_model.cpp -o "$RUNNER_TEMP/model"
+            timeout 120 "$RUNNER_TEMP/model" > "$RUNNER_TEMP/$mode.out" 2> "$RUNNER_TEMP/$mode.err"
+            test ! -s "$RUNNER_TEMP/$mode.err"
+            cat "$RUNNER_TEMP/$mode.out"
+            printf '%s\n' 'MULTI_LEASE_PASS initial=one profile=0 words=50625 steps=202500 calls=198804 two_held=18 partial_release=0 third_admission=10 stale_claims=648 exhausted=0' 'MULTI_LEASE_PASS initial=one profile=1 words=50625 steps=202500 calls=175390 two_held=22297 partial_release=2038 third_admission=2138 stale_claims=17093 exhausted=0' 'MULTI_LEASE_PASS initial=one profile=2 words=50625 steps=202500 calls=175390 two_held=143542 partial_release=22068 third_admission=2138 stale_claims=27006 exhausted=0' 'MULTI_LEASE_PASS initial=near_max profile=0 words=50625 steps=202500 calls=198804 two_held=18 partial_release=0 third_admission=10 stale_claims=645 exhausted=1171' 'MULTI_LEASE_PASS initial=near_max profile=1 words=50625 steps=202500 calls=175390 two_held=22297 partial_release=2038 third_admission=2138 stale_claims=17093 exhausted=53' 'MULTI_LEASE_PASS initial=near_max profile=2 words=50625 steps=202500 calls=175390 two_held=143542 partial_release=22068 third_admission=2138 stale_claims=27006 exhausted=2' | diff - "$RUNNER_TEMP/$mode.out"
+          done
+          git diff --exit-code HEAD --
+
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir src
+          cd src
+          git init --quiet
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git c47deffd1a4d6a829caa8d1b67531406cd311243
+          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = c47deffd1a4d6a829caa8d1b67531406cd311243
+          test "$(git rev-parse HEAD^{tree})" = 6f82203eadfdd94879060076b81dd8e2cd27327a
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: GCC and Clang strict native execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          mkdir -p build/actor-ledger-gate
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++17 -O2 -UNDEBUG -Wall -Wextra -Wpedantic -Werror \
+              -Isrc/main/cpp tests/native_actor_execution_ledger_test.cpp \
+              -o "build/actor-ledger-gate/test-${cxx//+/p}"
+            "build/actor-ledger-gate/test-${cxx//+/p}"
+          done
+      - name: Clang ASan and UBSan
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          clang++ -std=c++17 -O1 -g -UNDEBUG -Wall -Wextra -Wpedantic -Werror \
+            -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Isrc/main/cpp tests/native_actor_execution_ledger_test.cpp \
+            -o build/actor-ledger-gate/test-sanitized
+          build/actor-ledger-gate/test-sanitized
+
+      - name: Exact-head actor-owned heap negative and pinned-loan regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          # Existing CMake fixtures cover foreign slots, stale turns, borrowed
+          # mutation, actor reentry, cancellation and physical loan quiescence.
+          for tool in gcc clang; do
+            if [[ "$tool" = gcc ]]; then cxx=g++; else cxx=clang++; fi
+            "$tool" -std=c11 -O2 -UNDEBUG -Wall -Wextra -Wpedantic -Werror \
+              -pthread -Isrc/main/cpp -c \
+              src/main/cpp/oreslang/runtime/ActorOwnedI64Heap.c \
+              -o "build/actor-ledger-gate/heap-$tool.o"
+            for fixture in actor_owned_heap_lifecycle_test pinned_actor_heap_suspend_test; do
+              wrap=()
+              if [[ "$fixture" == actor_owned_heap_lifecycle_test ]]; then
+                wrap=(-Wl,--wrap=calloc -Wl,--wrap=free)
+              fi
+              "$cxx" -std=c++17 -O2 -UNDEBUG -Wall -Wextra -Wpedantic -Werror \
+                -pthread -Isrc/main/cpp "tests/$fixture.cpp" \
+                "build/actor-ledger-gate/heap-$tool.o" "${wrap[@]}" \
+                -o "build/actor-ledger-gate/$fixture-$tool"
+              "build/actor-ledger-gate/$fixture-$tool"
+            done
+          done
+      - name: Exact-head actor-owned heap Clang ASan and UBSan
+        shell: bash
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          clang -std=c11 -O1 -g -UNDEBUG -Wall -Wextra -Wpedantic -Werror \
+            -pthread -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Isrc/main/cpp -c \
+            src/main/cpp/oreslang/runtime/ActorOwnedI64Heap.c \
+            -o build/actor-ledger-gate/heap-sanitized.o
+          for fixture in actor_owned_heap_lifecycle_test pinned_actor_heap_suspend_test; do
+            wrap=()
+            if [[ "$fixture" == actor_owned_heap_lifecycle_test ]]; then
+              wrap=(-Wl,--wrap=calloc -Wl,--wrap=free)
+            fi
+            clang++ -std=c++17 -O1 -g -UNDEBUG -Wall -Wextra -Wpedantic -Werror \
+              -pthread -fsanitize=address,undefined -fno-omit-frame-pointer \
+              -Isrc/main/cpp "tests/$fixture.cpp" \
+              build/actor-ledger-gate/heap-sanitized.o "${wrap[@]}" \
+              -o "build/actor-ledger-gate/$fixture-sanitized"
+            "build/actor-ledger-gate/$fixture-sanitized"
+          done
+      - name: Existing native source actor trace runtime regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          # This target is already registered as source_actor_await_trace_runtime
+          # in CMakeLists.txt. Run directly here without requiring the LLVM
+          # compiler build or a cross-organization checkout.
+          for tool in gcc clang; do
+            "$tool" -std=c11 -O2 -UNDEBUG -Wall -Wextra -Wpedantic -Werror \
+              -pthread -Isrc/main/cpp \
+              tests/source_actor_await_trace_runtime_test.c \
+              src/main/cpp/oreslang/runtime/ActorOwnedI64Heap.c \
+              src/main/cpp/oreslang/runtime/NativeActorScheduler.c \
+              src/main/cpp/oreslang/runtime/NativeOresVM.c \
+              src/main/cpp/oreslang/runtime/NativeActorFuture.c \
+              src/main/cpp/oreslang/runtime/SourceActorBootstrap.c \
+              src/main/cpp/oreslang/runtime/NativeActorLogicalFramesV1.c \
+              src/main/cpp/oreslang/runtime/NativeExecutionContextStore.c \
+              src/main/cpp/oreslang/runtime/NativeContinuationStore.c \
+              src/main/cpp/oreslang/runtime/NativeAwaitTraceBridge.c \
+              src/main/cpp/oreslang/runtime/NativeLogicalTrace.c \
+              -o "build/actor-ledger-gate/source-trace-$tool"
+            "build/actor-ledger-gate/source-trace-$tool"
+
