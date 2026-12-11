@@ -1,0 +1,53 @@
+name: Atto Q31 finish and full-width proof stack
+on:
+  push:
+    branches: [ci/atto-rs-q31-machine-stack-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 1858
+            head: e3b80a0f8e1821c50b95b42e634bc82e70876294
+            tree: 1f07a12905e810e5e3e35b9ac9cd5a80727efbfd
+          - pr: 1868
+            head: 7e7f8bdcf214a41f8534e4160e404a3aaebd79a1
+            tree: a6f039e39a103e783df16ee2268f8c703f59f70a
+          - pr: 1891
+            head: e8bd5053fc0c2fd0d64184c1c0b7a8eb499e5c5f
+            tree: dbd4915d1c8bf696ccc624fdee246787818b5915
+    env:
+      PR: ${{ matrix.pr }}
+      EXPECTED_HEAD: ${{ matrix.head }}
+      EXPECTED_TREE: ${{ matrix.tree }}
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Verify pinned public source tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test -z "$(git -C source status --porcelain)"
+      - name: Execute exact proof workflow
+        working-directory: source
+        run: |
+          set -euo pipefail
+          if test "$PR" = 1858; then
+            workflow=.github/workflows/q31-chunk-admission.yml
+          else
+            workflow=.github/workflows/q31-finish-machine.yml
+          fi
+          # Each selected workflow has one shell block, no embedded YAML expressions.
+          awk '/^        run: \|$/{run=1;next} run{if(substr($0,1,10)!="          ")exit;print substr($0,11)}' "$workflow" > "$RUNNER_TEMP/q31-gate.sh"
+          test -s "$RUNNER_TEMP/q31-gate.sh"
+          grep -F 'git hash-object formal/q31-finish-order.smt2' "$RUNNER_TEMP/q31-gate.sh"
+          bash -n "$RUNNER_TEMP/q31-gate.sh"
+          bash "$RUNNER_TEMP/q31-gate.sh"
