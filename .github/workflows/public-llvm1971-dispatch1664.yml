@@ -16,19 +16,19 @@ jobs:
         run: |
           set -euo pipefail
           git init source
-          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git e15341fda38c65dc4778ebaaf46dd330629a5f01
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 515432a5607909365c9303f4b77aa7c0fa8d0410
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = e15341fda38c65dc4778ebaaf46dd330629a5f01
-          test "$(git -C source rev-parse 'HEAD^{tree}')" = fefdbe99a1918c4bd54b0cb71bd839fb18f2007c
+          test "$(git -C source rev-parse HEAD)" = 515432a5607909365c9303f4b77aa7c0fa8d0410
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 1577c0d901005bfe4601439581c7a361ba6160a5
           test -z "$(git -C source status --porcelain --untracked-files=all)"
       - name: Execute reconciled native suites
         working-directory: source
         run: |
           set -euo pipefail
           inc=src/main/cpp/oreslang/runtime
-          test "$(git hash-object "$inc/OwnerCompletionPump.hpp")" = 1ab09a21c1b6d5de4b225bee6575fc31687714e4
-          test "$(git hash-object tests/owner_completion_pump_test.cpp)" = 1f79bcd793da83148444bc3c7edbd3a35cb81338
-          test "$(git hash-object tests/owner_completion_free_index_test.cpp)" = c08ca298ed16128e24f146caab797ef4d4d07fee
+          test "$(git hash-object "$inc/OwnerCompletionPump.hpp")" = 07af820bb529641ea7a2be9f4d53bdc56f719b98
+          test "$(git hash-object tests/owner_completion_pump_test.cpp)" = fbfd847e382bfafd14593788f61d8b99c31c5077
+          test "$(git hash-object tests/owner_completion_free_index_test.cpp)" = 4396833c4c8811ea8cb4d7ae7f2eeb67e901f3eb
           for suite in pump free_index; do
             if test "$suite" = pump; then marker='OWNER_PUMP_PASS 20000 completions; 256 cancel/complete races; stale/foreign/exception/drain and 16 exhausted reservations checked'; else marker='OWNER_FREE_INDEX_PASS reservations=65536 boundary_cases=3'; fi
             for opt in -O0 -O2; do
