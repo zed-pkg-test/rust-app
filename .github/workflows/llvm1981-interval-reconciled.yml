@@ -1,55 +1,298 @@
-name: LLVM interval and checked guest regression
+name: LLVM exact arithmetic parent and interval qualification
 on:
   push:
     branches: ['ci/llvm1981-interval-reconciled-20261211']
 permissions: {}
 jobs:
-  qualify:
+  parent:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ${{ runner.temp }}/source
     steps:
-      - name: Verify exact public source
+      - name: Fetch exact public candidate and verify tree
+        working-directory: ${{ github.workspace }}
         run: |
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
           git init "$RUNNER_TEMP/source"
-          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git f0c1415c41fea8504643d945e63351e0889dea32
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git ba169415d29889e9449387e1945581d7f458615f
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
-          cd "$RUNNER_TEMP/source"
-          test "$(git rev-parse HEAD)" = f0c1415c41fea8504643d945e63351e0889dea32
-          test "$(git rev-parse 'HEAD^{tree}')" = 26f3d2d169032d152674d03d9b4ebe5c4be08512
-          git fsck --full
-          test -z "$(git status --porcelain)"
-      - name: Execute interval proofs and native references
-        working-directory: ${{ runner.temp }}/source
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = ba169415d29889e9449387e1945581d7f458615f
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 9915d95d74bcb5068495ab93648a976e1a637237
+          git -C "$RUNNER_TEMP/source" fsck --full
+          test -z "$(git -C "$RUNNER_TEMP/source" status --porcelain)"
+      - name: Verify exact source head and shared fixture
+        env:
+          HEAD_SHA: ba169415d29889e9449387e1945581d7f458615f
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git hash-object tests/fixtures/checked-i32-guard-boundary-matrix-v1.json)" = 55976da3e81412321747a07e8318585d3fa3c340
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Replay common abstract predicate witness proof
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "ba169415d29889e9449387e1945581d7f458615f"
+          test "$(git hash-object tests/fixtures/checked-i32-predicate-witness-composition.smt2)" = b32ecf0dd18167a526f4df49d056a45b842db69b
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends z3
-          test "$(git hash-object tests/checked_i32_interval_domain.cpp)" = 7b23ec7ca898f8a17fa5f07c87cfa9d96a70b9dc
-          test "$(git hash-object tests/fixtures/checked-i32-interval-monotonicity.smt2)" = 83072da3e393e43b5d0805b5c4ba37ce078d7717
-          timeout 60 z3 tests/fixtures/checked-i32-interval-monotonicity.smt2 > "$RUNNER_TEMP/model.log" 2> "$RUNNER_TEMP/model.err"
-          test ! -s "$RUNNER_TEMP/model.err"
-          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/model.log"
-          for cxx in g++ clang++; do
-            for opt in -O0 -O2; do
-              "$cxx" -std=c++20 "$opt" -Wall -Wextra -Werror tests/checked_i32_interval_domain.cpp -o "$RUNNER_TEMP/interval"
-              "$RUNNER_TEMP/interval" | grep -Fx 'I32_INTERVAL_NATIVE_PASS refinements=186576 joins=110032 compositions=373152 exact_hulls=14352'
-            done
+          z3 -version
+          timeout 60s z3 tests/fixtures/checked-i32-predicate-witness-composition.smt2 > "$RUNNER_TEMP/predicate-witness.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/predicate-witness.log"
+      - name: Replay common fixed-width arithmetic transfer proof
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "ba169415d29889e9449387e1945581d7f458615f"
+          test "$(git hash-object tests/fixtures/checked-i32-arithmetic-transfer.smt2)" = 13941bc7e62c09186f2efe9a906d00be3a4fa49a
+          timeout 60s z3 tests/fixtures/checked-i32-arithmetic-transfer.smt2 > "$RUNNER_TEMP/arithmetic-transfer.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/arithmetic-transfer.log"
+          test "$(git hash-object tests/fixtures/checked-i32-multiply-machine.smt2)" = 0156444a55b1d1bd217a3ab495db135126fcad59
+          timeout 60s z3 tests/fixtures/checked-i32-multiply-machine.smt2 > "$RUNNER_TEMP/multiply-machine.log"
+          printf '%s\n' unsat unsat unsat sat | diff - "$RUNNER_TEMP/multiply-machine.log"
+          test "$(git hash-object tests/fixtures/checked-i32-division-monotonicity.smt2)" = 8d7e5969dd9db3acd180f95a9ea33c70ab6e8079
+          timeout 60s z3 tests/fixtures/checked-i32-division-monotonicity.smt2 > "$RUNNER_TEMP/checked-i32-division-monotonicity.smt2.log"
+          printf '%s\n' unsat unsat sat sat | diff - "$RUNNER_TEMP/checked-i32-division-monotonicity.smt2.log"
+          test "$(git hash-object tests/fixtures/checked-i32-reassociation-validation.smt2)" = c345cf4f939ea0291393682094c748ffbb59765a
+          timeout 60s z3 tests/fixtures/checked-i32-reassociation-validation.smt2 > "$RUNNER_TEMP/checked-i32-reassociation-validation.smt2.log"
+          printf '%s\n' unsat unsat sat sat | diff - "$RUNNER_TEMP/checked-i32-reassociation-validation.smt2.log"
+          test "$(git hash-object tests/fixtures/checked-i32-rewrite-interval-validator.smt2)" = 29f977f7384ec66ea0742ba3084852f436ef644d
+          timeout 60s z3 tests/fixtures/checked-i32-rewrite-interval-validator.smt2 > "$RUNNER_TEMP/checked-i32-rewrite-interval-validator.smt2.log"
+          printf '%s\n' unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/checked-i32-rewrite-interval-validator.smt2.log"
+          test "$(git hash-object tests/fixtures/checked-i32-multiply-rewrite-validator.smt2)" = 88e63b915bff63f92c5ac7658011ffb3c6321e7b
+          timeout 60s z3 tests/fixtures/checked-i32-multiply-rewrite-validator.smt2 > "$RUNNER_TEMP/checked-i32-multiply-rewrite-validator.smt2.log"
+          printf '%s\n' unsat unsat sat sat sat | diff - "$RUNNER_TEMP/checked-i32-multiply-rewrite-validator.smt2.log"
+          test "$(git hash-object tests/fixtures/checked-i32-rewrite-context-ledger.smt2)" = 269c7a32c994fb839a9b54f7a5fa8572ce1bca04
+          timeout 60s z3 tests/fixtures/checked-i32-rewrite-context-ledger.smt2 > "$RUNNER_TEMP/checked-i32-rewrite-context-ledger.smt2.log"
+          printf '%s\n' unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/checked-i32-rewrite-context-ledger.smt2.log"
+          test "$(git hash-object tests/fixtures/checked-i32-scalar-strength-reduction.smt2)" = 545d214bbb1137d03b45792901889ad7e9019d33
+          timeout 60s z3 tests/fixtures/checked-i32-scalar-strength-reduction.smt2 > "$RUNNER_TEMP/checked-i32-scalar-strength-reduction.smt2.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/checked-i32-scalar-strength-reduction.smt2.log"
+          test "$(git hash-object tests/fixtures/checked-i32-strength-reduction-intervals.smt2)" = dd9f4fd54942437426de3c5de5a5d5edde2e8a01
+          timeout 60s z3 tests/fixtures/checked-i32-strength-reduction-intervals.smt2 > "$RUNNER_TEMP/shift-interval.log" 2> "$RUNNER_TEMP/shift-interval.err"
+          test ! -s "$RUNNER_TEMP/shift-interval.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/shift-interval.log"
+          test "$(git hash-object tests/fixtures/checked-i32-scale-thresholds.smt2)" = 97a296ce6403774fbb09f73bb6fa7f1de2a150c3
+          timeout 60s z3 tests/fixtures/checked-i32-scale-thresholds.smt2 > "$RUNNER_TEMP/scale-thresholds.log" 2> "$RUNNER_TEMP/scale-thresholds.err"
+          test ! -s "$RUNNER_TEMP/scale-thresholds.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/scale-thresholds.log"
+          test "$(git hash-object tests/fixtures/checked-i32-llvm-scale-guard.smt2)" = 6e9e04f1919fb0a9ea84a0e10fcb7a5d0a4e1ac8
+          timeout 60s z3 tests/fixtures/checked-i32-llvm-scale-guard.smt2 > "$RUNNER_TEMP/llvm-scale-guard.log" 2> "$RUNNER_TEMP/llvm-scale-guard.err"
+          test ! -s "$RUNNER_TEMP/llvm-scale-guard.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/llvm-scale-guard.log"
+          test "$(git hash-object tests/fixtures/checked-i32-strength-reduction-exact-guard.smt2)" = 78f6556f15ac23bf7f1f64b62483b678bd3dacaf
+          timeout 60s z3 tests/fixtures/checked-i32-strength-reduction-exact-guard.smt2 > "$RUNNER_TEMP/exact-guard.log" 2> "$RUNNER_TEMP/exact-guard.err"
+          test ! -s "$RUNNER_TEMP/exact-guard.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/exact-guard.log"
+          echo 'ABSTRACT_I32_EXACT_GUARD_ONLY 34 outcomes; NOT_BACKEND_CERTIFIED'
+          test "$(git hash-object tests/fixtures/checked-i32-signed-scale-exact-guard.smt2)" = 91495a20fe567b08449c166bb984aa22b32c8ab4
+          timeout 60s z3 tests/fixtures/checked-i32-signed-scale-exact-guard.smt2 > "$RUNNER_TEMP/signed-scale-32.log" 2> "$RUNNER_TEMP/signed-scale-32.err"
+          test ! -s "$RUNNER_TEMP/signed-scale-32.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/signed-scale-32.log"
+          echo 'ABSTRACT_I32_SIGNED_SCALE_ONLY 66 outcomes; NOT_BACKEND_CERTIFIED'
+          test "$(git hash-object tests/fixtures/checked-i64-signed-scale-exact-guard.smt2)" = fea14ed651c9805cb8c54a0dc0e3ed3ec0fba53f
+          timeout 60s z3 tests/fixtures/checked-i64-signed-scale-exact-guard.smt2 > "$RUNNER_TEMP/signed-scale-64.log" 2> "$RUNNER_TEMP/signed-scale-64.err"
+          test ! -s "$RUNNER_TEMP/signed-scale-64.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/signed-scale-64.log"
+          echo 'ABSTRACT_I64_SIGNED_SCALE_ONLY 130 outcomes; NOT_BACKEND_CERTIFIED'
+      - name: Check independent fixture oracle and rejection paths
+        run: node --test tests/checked_i32_shared_matrix.test.mjs
+      - name: Install LLVM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm-19-dev clang-19 lld-19 ninja-build libssl-dev libzstd-dev binutils
+      - name: Native and Wasm checked-scale reference (not Atto guests)
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/checked_i32_scale_reference.c)" = 515372fd9469733e8a1d78808a18081f8c8c66d1
+          test "$(git hash-object tests/checked_i32_scale_reference.mjs)" = 0a59a7ff61d401a46e361ceb76ef8c5620937c55
+          clang-19 --version
+          node --version
+          for opt in 0 2; do
+            clang-19 -std=c17 -O"$opt" -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -DNATIVE_REPLAY tests/checked_i32_scale_reference.c -o "$RUNNER_TEMP/scale-native-$opt"
+            "$RUNNER_TEMP/scale-native-$opt" | tee "$RUNNER_TEMP/scale-native-$opt.log"
+            grep -Fx 'I32_SCALE_NATIVE_REFERENCE_PASS cases=2159031 admitted=1188039 denied=970992' "$RUNNER_TEMP/scale-native-$opt.log"
+            clang-19 --target=wasm32 -ffreestanding -nostdlib -O"$opt" -Wl,--no-entry -Wl,--export=scale_mul -Wl,--export=scale_shift tests/checked_i32_scale_reference.c -o "$RUNNER_TEMP/scale-$opt.wasm"
+            node tests/checked_i32_scale_reference.mjs "$RUNNER_TEMP/scale-$opt.wasm" | tee "$RUNNER_TEMP/scale-wasm-$opt.log"
+            grep -Fx 'I32_SCALE_WASM_REFERENCE_PASS cases=2159031 admitted=1188039 denied=970992' "$RUNNER_TEMP/scale-wasm-$opt.log"
           done
-          clang++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror tests/checked_i32_interval_domain.cpp -o "$RUNNER_TEMP/interval-san"
-          "$RUNNER_TEMP/interval-san" | grep -Fx 'I32_INTERVAL_NATIVE_PASS refinements=186576 joins=110032 compositions=373152 exact_hulls=14352'
-          node --test tests/checked_i32_shared_matrix.test.mjs
-      - name: Build actual LLVM compiler and execute shared guests
-        working-directory: ${{ runner.temp }}/source
+          echo NATIVE_AND_WASM_REFERENCE_ONLY_NOT_ATTO_COMPILER
+      - name: Execute production scale admission helper under UBSan
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/main/cpp/oreslang/backend/CheckedI32Scale.hpp)" = e5a3a8c266a6f07581d89b2193ad195d243c94ff
+          test "$(git hash-object tests/checked_i32_scale_policy.cpp)" = 0a7e7c34d404d863eb55fc20e58b655a346c8075
+          clang++-19 -std=c++17 -Wall -Wextra -Werror -O2 -fsanitize=undefined -fno-sanitize-recover=all -Isrc/main/cpp/oreslang/backend tests/checked_i32_scale_policy.cpp -o "$RUNNER_TEMP/scale-policy"
+          "$RUNNER_TEMP/scale-policy" | tee "$RUNNER_TEMP/scale-policy.log"
+          grep -Fx 'LLVM_I32_SCALE_POLICY_PASS factors=131109 intervals=3630 witnesses=1966080' "$RUNNER_TEMP/scale-policy.log"
+          grep -Fx 'LLVM_I32_NEGATIVE_SCALE_POLICY_PASS factors=32 intervals=3851 witnesses=2097503 controls=5' "$RUNNER_TEMP/scale-policy.log"
+      - name: Build actual compiler and execute pinned source guests
         run: |
           set -euo pipefail
           ulimit -c 0
-          sudo apt-get update -qq
-          sudo apt-get install -y llvm-19-dev clang-19 lld-19 ninja-build libssl-dev libzstd-dev binutils
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+          cmake --build build --target oreslang-llvmc --parallel 2
+          node tests/checked_i32_shared_matrix.mjs build/oreslang-llvmc clang-19
+          test "$(git hash-object src/main/cpp/oreslang/backend/CheckedI32Source.hpp)" = 93ad32e6ddd6680986bb067a1e438b948696dae3
+          test "$(git hash-object src/main/cpp/oreslang/main.cpp)" = 13a773125d9475ebf64a746916e3eedecdc30a61
+          test "$(git hash-object tests/checked_i32_scale_emission.mjs)" = 099c7c31e0a74207c8200125ffa06f155f2e8f90
+          node tests/checked_i32_scale_emission.mjs build/oreslang-llvmc clang-19 | tee "$RUNNER_TEMP/scale-emission.log"
+          grep -Fx 'LLVM_I32_SCALE_EMISSION_PASS modules=120 values=1308 static_denials=120 retained=6' "$RUNNER_TEMP/scale-emission.log"
+          grep -Fx 'LLVM_I32_NEGATIVE_SCALE_EMISSION_PASS modules=128 values=1364 static_denials=126' "$RUNNER_TEMP/scale-emission.log"
+          git diff --exit-code HEAD --
+
+  interval:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ${{ runner.temp }}/source
+    steps:
+      - name: Fetch exact public candidate and verify tree
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 8065a41d18a92f0db288b567d658494576b9e695
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 8065a41d18a92f0db288b567d658494576b9e695
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 68955c006c2f2bdde3e15aacb90f1fb3105e97de
+          git -C "$RUNNER_TEMP/source" fsck --full
+          test -z "$(git -C "$RUNNER_TEMP/source" status --porcelain)"
+      - name: Verify exact source head and shared fixture
+        env:
+          HEAD_SHA: 8065a41d18a92f0db288b567d658494576b9e695
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           test "$(git hash-object tests/fixtures/checked-i32-guard-boundary-matrix-v1.json)" = 55976da3e81412321747a07e8318585d3fa3c340
-          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
-          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
-          node tests/checked_i32_shared_matrix.mjs "$RUNNER_TEMP/build/oreslang-llvmc" clang-19
-          git diff --exit-code HEAD
-          git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Replay common abstract predicate witness proof
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "8065a41d18a92f0db288b567d658494576b9e695"
+          test "$(git hash-object tests/fixtures/checked-i32-predicate-witness-composition.smt2)" = b32ecf0dd18167a526f4df49d056a45b842db69b
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          timeout 60s z3 tests/fixtures/checked-i32-predicate-witness-composition.smt2 > "$RUNNER_TEMP/predicate-witness.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/predicate-witness.log"
+      - name: Replay common fixed-width arithmetic transfer proof
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "8065a41d18a92f0db288b567d658494576b9e695"
+          test "$(git hash-object tests/fixtures/checked-i32-arithmetic-transfer.smt2)" = 13941bc7e62c09186f2efe9a906d00be3a4fa49a
+          timeout 60s z3 tests/fixtures/checked-i32-arithmetic-transfer.smt2 > "$RUNNER_TEMP/arithmetic-transfer.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/arithmetic-transfer.log"
+          test "$(git hash-object tests/fixtures/checked-i32-multiply-machine.smt2)" = 0156444a55b1d1bd217a3ab495db135126fcad59
+          timeout 60s z3 tests/fixtures/checked-i32-multiply-machine.smt2 > "$RUNNER_TEMP/multiply-machine.log"
+          printf '%s\n' unsat unsat unsat sat | diff - "$RUNNER_TEMP/multiply-machine.log"
+          test "$(git hash-object tests/fixtures/checked-i32-division-monotonicity.smt2)" = 8d7e5969dd9db3acd180f95a9ea33c70ab6e8079
+          timeout 60s z3 tests/fixtures/checked-i32-division-monotonicity.smt2 > "$RUNNER_TEMP/checked-i32-division-monotonicity.smt2.log"
+          printf '%s\n' unsat unsat sat sat | diff - "$RUNNER_TEMP/checked-i32-division-monotonicity.smt2.log"
+          test "$(git hash-object tests/fixtures/checked-i32-reassociation-validation.smt2)" = c345cf4f939ea0291393682094c748ffbb59765a
+          timeout 60s z3 tests/fixtures/checked-i32-reassociation-validation.smt2 > "$RUNNER_TEMP/checked-i32-reassociation-validation.smt2.log"
+          printf '%s\n' unsat unsat sat sat | diff - "$RUNNER_TEMP/checked-i32-reassociation-validation.smt2.log"
+          test "$(git hash-object tests/fixtures/checked-i32-rewrite-interval-validator.smt2)" = 29f977f7384ec66ea0742ba3084852f436ef644d
+          timeout 60s z3 tests/fixtures/checked-i32-rewrite-interval-validator.smt2 > "$RUNNER_TEMP/checked-i32-rewrite-interval-validator.smt2.log"
+          printf '%s\n' unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/checked-i32-rewrite-interval-validator.smt2.log"
+          test "$(git hash-object tests/fixtures/checked-i32-multiply-rewrite-validator.smt2)" = 88e63b915bff63f92c5ac7658011ffb3c6321e7b
+          timeout 60s z3 tests/fixtures/checked-i32-multiply-rewrite-validator.smt2 > "$RUNNER_TEMP/checked-i32-multiply-rewrite-validator.smt2.log"
+          printf '%s\n' unsat unsat sat sat sat | diff - "$RUNNER_TEMP/checked-i32-multiply-rewrite-validator.smt2.log"
+          test "$(git hash-object tests/fixtures/checked-i32-rewrite-context-ledger.smt2)" = 269c7a32c994fb839a9b54f7a5fa8572ce1bca04
+          timeout 60s z3 tests/fixtures/checked-i32-rewrite-context-ledger.smt2 > "$RUNNER_TEMP/checked-i32-rewrite-context-ledger.smt2.log"
+          printf '%s\n' unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/checked-i32-rewrite-context-ledger.smt2.log"
+          test "$(git hash-object tests/fixtures/checked-i32-scalar-strength-reduction.smt2)" = 545d214bbb1137d03b45792901889ad7e9019d33
+          timeout 60s z3 tests/fixtures/checked-i32-scalar-strength-reduction.smt2 > "$RUNNER_TEMP/checked-i32-scalar-strength-reduction.smt2.log"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/checked-i32-scalar-strength-reduction.smt2.log"
+          test "$(git hash-object tests/fixtures/checked-i32-strength-reduction-intervals.smt2)" = dd9f4fd54942437426de3c5de5a5d5edde2e8a01
+          timeout 60s z3 tests/fixtures/checked-i32-strength-reduction-intervals.smt2 > "$RUNNER_TEMP/shift-interval.log" 2> "$RUNNER_TEMP/shift-interval.err"
+          test ! -s "$RUNNER_TEMP/shift-interval.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/shift-interval.log"
+          test "$(git hash-object tests/fixtures/checked-i32-scale-thresholds.smt2)" = 97a296ce6403774fbb09f73bb6fa7f1de2a150c3
+          timeout 60s z3 tests/fixtures/checked-i32-scale-thresholds.smt2 > "$RUNNER_TEMP/scale-thresholds.log" 2> "$RUNNER_TEMP/scale-thresholds.err"
+          test ! -s "$RUNNER_TEMP/scale-thresholds.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/scale-thresholds.log"
+          test "$(git hash-object tests/fixtures/checked-i32-llvm-scale-guard.smt2)" = 6e9e04f1919fb0a9ea84a0e10fcb7a5d0a4e1ac8
+          timeout 60s z3 tests/fixtures/checked-i32-llvm-scale-guard.smt2 > "$RUNNER_TEMP/llvm-scale-guard.log" 2> "$RUNNER_TEMP/llvm-scale-guard.err"
+          test ! -s "$RUNNER_TEMP/llvm-scale-guard.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/llvm-scale-guard.log"
+          test "$(git hash-object tests/fixtures/checked-i32-strength-reduction-exact-guard.smt2)" = 78f6556f15ac23bf7f1f64b62483b678bd3dacaf
+          timeout 60s z3 tests/fixtures/checked-i32-strength-reduction-exact-guard.smt2 > "$RUNNER_TEMP/exact-guard.log" 2> "$RUNNER_TEMP/exact-guard.err"
+          test ! -s "$RUNNER_TEMP/exact-guard.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/exact-guard.log"
+          echo 'ABSTRACT_I32_EXACT_GUARD_ONLY 34 outcomes; NOT_BACKEND_CERTIFIED'
+          test "$(git hash-object tests/fixtures/checked-i32-signed-scale-exact-guard.smt2)" = 91495a20fe567b08449c166bb984aa22b32c8ab4
+          timeout 60s z3 tests/fixtures/checked-i32-signed-scale-exact-guard.smt2 > "$RUNNER_TEMP/signed-scale-32.log" 2> "$RUNNER_TEMP/signed-scale-32.err"
+          test ! -s "$RUNNER_TEMP/signed-scale-32.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/signed-scale-32.log"
+          echo 'ABSTRACT_I32_SIGNED_SCALE_ONLY 66 outcomes; NOT_BACKEND_CERTIFIED'
+          test "$(git hash-object tests/fixtures/checked-i64-signed-scale-exact-guard.smt2)" = fea14ed651c9805cb8c54a0dc0e3ed3ec0fba53f
+          timeout 60s z3 tests/fixtures/checked-i64-signed-scale-exact-guard.smt2 > "$RUNNER_TEMP/signed-scale-64.log" 2> "$RUNNER_TEMP/signed-scale-64.err"
+          test ! -s "$RUNNER_TEMP/signed-scale-64.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/signed-scale-64.log"
+          echo 'ABSTRACT_I64_SIGNED_SCALE_ONLY 130 outcomes; NOT_BACKEND_CERTIFIED'
+      - name: Replay interval transfer monotonicity model and native reference
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/checked_i32_interval_domain.cpp)" = 7b23ec7ca898f8a17fa5f07c87cfa9d96a70b9dc
+          test "$(git hash-object tests/fixtures/checked-i32-interval-monotonicity.smt2)" = 83072da3e393e43b5d0805b5c4ba37ce078d7717
+          timeout 60s z3 tests/fixtures/checked-i32-interval-monotonicity.smt2 > "$RUNNER_TEMP/monotonicity.log" 2> "$RUNNER_TEMP/monotonicity.err"
+          test ! -s "$RUNNER_TEMP/monotonicity.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/monotonicity.log"
+          for cxx in g++ clang++; do
+            for opt in -O0 -O2; do
+              "$cxx" -std=c++20 "$opt" -Wall -Wextra -Werror tests/checked_i32_interval_domain.cpp -o "$RUNNER_TEMP/interval-replay"
+              "$RUNNER_TEMP/interval-replay" | grep -Fx 'I32_INTERVAL_NATIVE_PASS refinements=186576 joins=110032 compositions=373152 exact_hulls=14352'
+            done
+          done
+          clang++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror tests/checked_i32_interval_domain.cpp -o "$RUNNER_TEMP/interval-sanitized"
+          "$RUNNER_TEMP/interval-sanitized" | grep -Fx 'I32_INTERVAL_NATIVE_PASS refinements=186576 joins=110032 compositions=373152 exact_hulls=14352'
+      - name: Check independent fixture oracle and rejection paths
+        run: node --test tests/checked_i32_shared_matrix.test.mjs
+      - name: Install LLVM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm-19-dev clang-19 lld-19 ninja-build libssl-dev libzstd-dev binutils
+      - name: Native and Wasm checked-scale reference (not Atto guests)
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/checked_i32_scale_reference.c)" = 515372fd9469733e8a1d78808a18081f8c8c66d1
+          test "$(git hash-object tests/checked_i32_scale_reference.mjs)" = 0a59a7ff61d401a46e361ceb76ef8c5620937c55
+          clang-19 --version
+          node --version
+          for opt in 0 2; do
+            clang-19 -std=c17 -O"$opt" -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -DNATIVE_REPLAY tests/checked_i32_scale_reference.c -o "$RUNNER_TEMP/scale-native-$opt"
+            "$RUNNER_TEMP/scale-native-$opt" | tee "$RUNNER_TEMP/scale-native-$opt.log"
+            grep -Fx 'I32_SCALE_NATIVE_REFERENCE_PASS cases=2159031 admitted=1188039 denied=970992' "$RUNNER_TEMP/scale-native-$opt.log"
+            clang-19 --target=wasm32 -ffreestanding -nostdlib -O"$opt" -Wl,--no-entry -Wl,--export=scale_mul -Wl,--export=scale_shift tests/checked_i32_scale_reference.c -o "$RUNNER_TEMP/scale-$opt.wasm"
+            node tests/checked_i32_scale_reference.mjs "$RUNNER_TEMP/scale-$opt.wasm" | tee "$RUNNER_TEMP/scale-wasm-$opt.log"
+            grep -Fx 'I32_SCALE_WASM_REFERENCE_PASS cases=2159031 admitted=1188039 denied=970992' "$RUNNER_TEMP/scale-wasm-$opt.log"
+          done
+          echo NATIVE_AND_WASM_REFERENCE_ONLY_NOT_ATTO_COMPILER
+      - name: Execute production scale admission helper under UBSan
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/main/cpp/oreslang/backend/CheckedI32Scale.hpp)" = e5a3a8c266a6f07581d89b2193ad195d243c94ff
+          test "$(git hash-object tests/checked_i32_scale_policy.cpp)" = 0a7e7c34d404d863eb55fc20e58b655a346c8075
+          clang++-19 -std=c++17 -Wall -Wextra -Werror -O2 -fsanitize=undefined -fno-sanitize-recover=all -Isrc/main/cpp/oreslang/backend tests/checked_i32_scale_policy.cpp -o "$RUNNER_TEMP/scale-policy"
+          "$RUNNER_TEMP/scale-policy" | tee "$RUNNER_TEMP/scale-policy.log"
+          grep -Fx 'LLVM_I32_SCALE_POLICY_PASS factors=131109 intervals=3630 witnesses=1966080' "$RUNNER_TEMP/scale-policy.log"
+          grep -Fx 'LLVM_I32_NEGATIVE_SCALE_POLICY_PASS factors=32 intervals=3851 witnesses=2097503 controls=5' "$RUNNER_TEMP/scale-policy.log"
+      - name: Build actual compiler and execute pinned source guests
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+          cmake --build build --target oreslang-llvmc --parallel 2
+          node tests/checked_i32_shared_matrix.mjs build/oreslang-llvmc clang-19
+          test "$(git hash-object src/main/cpp/oreslang/backend/CheckedI32Source.hpp)" = 93ad32e6ddd6680986bb067a1e438b948696dae3
+          test "$(git hash-object src/main/cpp/oreslang/main.cpp)" = 13a773125d9475ebf64a746916e3eedecdc30a61
+          test "$(git hash-object tests/checked_i32_scale_emission.mjs)" = 099c7c31e0a74207c8200125ffa06f155f2e8f90
+          node tests/checked_i32_scale_emission.mjs build/oreslang-llvmc clang-19 | tee "$RUNNER_TEMP/scale-emission.log"
+          grep -Fx 'LLVM_I32_SCALE_EMISSION_PASS modules=120 values=1308 static_denials=120 retained=6' "$RUNNER_TEMP/scale-emission.log"
+          grep -Fx 'LLVM_I32_NEGATIVE_SCALE_EMISSION_PASS modules=128 values=1364 static_denials=126' "$RUNNER_TEMP/scale-emission.log"
+          git diff --exit-code HEAD --
+
