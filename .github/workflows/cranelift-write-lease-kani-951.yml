@@ -1,0 +1,55 @@
+name: Cranelift actual write lease Kani public replay
+on:
+  push:
+    branches: ['ci/cranelift-write-lease-kani-951-20261211']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify immutable public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 71c4ffe5f76434cda22a77701977b65a5be3cc59
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 71c4ffe5f76434cda22a77701977b65a5be3cc59
+          git -C source fsck --full
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git -C source hash-object .github/workflows/actual-write-lease-kani.yml)" = 96b5c9402d5c1f210ac87443b2f2706c34c78107
+      - name: Verify actual source and native regressions
+        env:
+          EXPECTED_HEAD: 71c4ffe5f76434cda22a77701977b65a5be3cc59
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/owner_storage_v1.rs)" = 71a541186acaf87bb1e8013e84213e744c0f7a03
+          test "$(git hash-object formal/write-lease-kani/lib.rs)" = 0b6e7994e9a033e7e847e7045cc7a561f8fa808b
+          test "$(git hash-object formal/write-lease-kani/Cargo.toml)" = 6ef01ab85d51d39f76757db5ab953ccccbbc7f45
+          test "$(git hash-object src/layout.rs)" = 07b0ee1e5a9731bccb7617e6432e74f7d4114d6d
+          rustc --edition=2024 --test -D warnings tests/owner_storage_v1_standalone.rs -o "$RUNNER_TEMP/owner"
+          "$RUNNER_TEMP/owner"
+          bash tests/owner_storage_v1_compile_fail.sh
+      - name: Install Kani
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo install --locked kani-verifier --version 0.67.0
+          cargo kani setup
+          kani --version
+      - name: Check actual lease methods with arbitrary full-width payloads
+        working-directory: source
+        run: |
+          set -euo pipefail
+          for kind in i64 bool f64_bits; do
+            cargo kani --manifest-path formal/write-lease-kani/Cargo.toml --harness "actual_write_lease_$kind" | tee "$RUNNER_TEMP/kani-$kind.log"
+            grep -F 'VERIFICATION:- SUCCESSFUL' "$RUNNER_TEMP/kani-$kind.log"
+            echo "ACTUAL_WRITE_LEASE_PROOF_PASS $kind"
+          done
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
