@@ -45,8 +45,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      SOURCE_HEAD: cce93b034f4f03e4812b1e9a1c4d74e4b37cdc60
-      SOURCE_TREE: fd45d0ceb55e4f668c13280419c4231723f112a2
+      SOURCE_HEAD: 00092e65f5c60ded6b2d58f9a3e1b6047e0526b1
+      SOURCE_TREE: 9d0fcce98a54d812142fb13def474b7338fff121
     steps:
       - name: Fetch exact public source
         run: |
@@ -75,7 +75,7 @@ jobs:
           work="$(mktemp -d)"
           trap 'rm -rf "$work"' EXIT
           curl --fail --location --retry 3 --output "$work/lean.tar.zst" https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst
-          sha256sum "$work/lean.tar.zst"
+          echo "6fe3ce97a58f44e2b3567d455b994eacec5bfe9ae7774f2a573444480ba813fe  $work/lean.tar.zst" | sha256sum --check --strict
           tar --zstd -xf "$work/lean.tar.zst" -C "$work"
           lean="$work/lean-4.19.0-linux/bin/lean"
           "$lean" --version
@@ -84,6 +84,22 @@ jobs:
           if grep -E 'sorryAx|declaration uses .sorry.' "$work/lean.log"; then exit 1; fi
           grep -Fx "'InventoryCone.inventory_union_cone' depends on axioms: [propext, Classical.choice, Quot.sound]" "$work/lean.log"
           grep -Fx "'InventoryCone.fixed_inventory_union' depends on axioms: [propext, Classical.choice, Quot.sound]" "$work/lean.log"
+          python3 - "$work/lean.log" <<'PY'
+          import re, sys
+          lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+          for name in ("clean_reachable_iff", "clean_reachable_edges_iff"):
+              prefix = "'InventoryCone." + name + "'"
+              matches = [line for line in lines if line.startswith(prefix)]
+              if len(matches) != 1:
+                  raise SystemExit(f"missing or duplicate axiom audit: {name}")
+              suffix = matches[0][len(prefix):]
+              if suffix == " does not depend on any axioms":
+                  continue
+              m = re.fullmatch(r" depends on axioms: \[(.*)\]", suffix)
+              if not m or not set(m.group(1).split(", ")).issubset(
+                      {"propext", "Classical.choice", "Quot.sound"}):
+                  raise SystemExit(f"unexpected axiom audit: {matches[0]}")
+          PY
           test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
           test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
           git status --porcelain=v1 --untracked-files=all
