@@ -1,0 +1,72 @@
+name: Q31 exact public six-backend reference parity
+on:
+  push:
+    branches: ['ci/q31-six-backends-20261210']
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { repo: atto-source.java, head: 654935a2dd6fac86449ca7f7c3583cc8a6262683, tree: fe48be4d91b931970c73af394d48d6cd49c82093 }
+          - { repo: atto-source.llvm, head: b961c0bc15f2c53f4243bc6c6ebcb8a368a01417, tree: 937e68395a2b86974ce07e69cf9fc538c8f3f6dd }
+          - { repo: atto-source.rs, head: ad20b176c45c5f6b235454f54409445ff6c57fc8, tree: fc2cfb5b64b94f95c7ba36f222caaf10a03484eb }
+          - { repo: atto-source.wasm, head: 8734013cb7f410de6c26cfb1f4919763cabcdfb3, tree: 777abd4b44963f7d514b099ea7731ba8b064693e }
+          - { repo: atto-source.forge, head: 368d35f2eb44e6fd43da393c549ecd1a092dcce1, tree: 9370e5333846f581412c6a2d6b19ae1e3d1deaf7 }
+          - { repo: atto-source.js, head: b1a74b7bff821a242a59c2896d4bd508acc3e65b, tree: 1833964a1ad1d355e796a6f5edcea1ed34e9db59 }
+    steps:
+      - name: Verify exact public source
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD: ${{ matrix.head }}
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git fsck --full
+          test -z "$(git status --porcelain)"
+      - name: Check canonical reference and run both SMT models
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object tests/q31-chunk-merge-reference.c)" = 93b885e3930f74e2da00327a49f5fa080dbb1f60
+          test "$(git hash-object formal/q31-signed64-intermediates.smt2)" = 19dcd4b31425c0f07c38900c3107e9f37bd6023d
+          test "$(git hash-object formal/q31-chunk-merge.smt2)" = dc0abf52ab3266145a48395c82a4082473a4a919
+          test "$(git hash-object .github/workflows/q31-chunk-merge-reference.yml)" = cc44fb35227a92e9d9897cf469ec1d1f0e106ee3
+          test "$(git hash-object .github/workflows/q31-signed64-intermediates.yml)" = 56000baa6e8ad05dc82735e18d4426296d9f478c
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60 z3 formal/q31-signed64-intermediates.smt2 > "$RUNNER_TEMP/signed"
+          printf '%s\n' sat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/signed.expected"
+          diff -u "$RUNNER_TEMP/signed.expected" "$RUNNER_TEMP/signed"
+          cat "$RUNNER_TEMP/signed"
+          timeout 60 z3 formal/q31-chunk-merge.smt2 > "$RUNNER_TEMP/merge"
+          printf '%s\n' sat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/merge.expected"
+          diff -u "$RUNNER_TEMP/merge.expected" "$RUNNER_TEMP/merge"
+          cat "$RUNNER_TEMP/merge"
+      - name: Execute GCC and Clang optimized and sanitizer references
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          printf '%s\n' 'PASS inputs=880 merge_checks=11440 denials=10276' 'PASS pair_matrix=774400 pair_denials=766766 alias_checks=1548800' 'PASS boundary_pairs=24964 count_denials=13454 random_triples=250000' > "$RUNNER_TEMP/expected"
+          gcc -std=c11 -Wall -Wextra -Werror -O2 tests/q31-chunk-merge-reference.c -o "$RUNNER_TEMP/gcc"
+          clang -std=c11 -Wall -Wextra -Werror -O2 tests/q31-chunk-merge-reference.c -o "$RUNNER_TEMP/clang"
+          clang -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all tests/q31-chunk-merge-reference.c -o "$RUNNER_TEMP/san"
+          for mode in gcc clang san; do
+            "$RUNNER_TEMP/$mode" > "$RUNNER_TEMP/$mode.out"
+            diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/$mode.out"
+            echo "Q31_REFERENCE_PASS $mode"
+            cat "$RUNNER_TEMP/$mode.out"
+          done
+          test -z "$(git status --porcelain)"
+          git log -1 --format='QUALIFIED_HEAD %H TREE %T'
