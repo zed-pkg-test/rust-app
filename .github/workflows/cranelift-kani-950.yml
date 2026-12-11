@@ -14,17 +14,17 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 33b05fb7e9eb37a740e63632b6b2e6201ae2831b
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 18790c4607bfadf4851626e2049c3f75e6823ff8
           git -C source checkout -q --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 33b05fb7e9eb37a740e63632b6b2e6201ae2831b
+          test "$(git -C source rev-parse HEAD)" = 18790c4607bfadf4851626e2049c3f75e6823ff8
           git -C source fsck --full
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git -C source hash-object .github/workflows/actual-owner-storage-kani.yml)" = b4c577516733d50e5efb649fc3a08ef5efd5f584
+          test "$(git -C source hash-object .github/workflows/actual-owner-storage-kani.yml)" = bb5eb89b374ad0c1d61fd7616bf97696f61e21f9
           test "$(git -C source hash-object src/layout.rs)" = 07b0ee1e5a9731bccb7617e6432e74f7d4114d6d
           test "$(git -C source hash-object src/owner_storage_v1.rs)" = dd49df474ae5c54ca841e7e0fbd972ce564920c1
       - name: Verify exact source and execute actual Rust regressions
         env:
-          EXPECTED: 33b05fb7e9eb37a740e63632b6b2e6201ae2831b
+          EXPECTED: 18790c4607bfadf4851626e2049c3f75e6823ff8
         working-directory: source
         run: |
           set -euo pipefail
@@ -45,7 +45,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          kani formal/owner_storage_kani.rs --edition 2024 --harness owner_append_atomicity --output-format regular | tee "$RUNNER_TEMP/kani.log"
+          kani formal/owner_storage_kani.rs --harness owner_append_atomicity | tee "$RUNNER_TEMP/kani.log"
           grep -F 'VERIFICATION:- SUCCESSFUL' "$RUNNER_TEMP/kani.log"
           git diff --exit-code HEAD --
           git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
