@@ -1,0 +1,50 @@
+name: Atto Cranelift post-merge strict incremental and expanded locals gate
+on:
+  push:
+    branches: [ci/atto-cranelift-postmerge-937-bf34284-20261211]
+    paths: ['.github/workflows/atto-cranelift-postmerge-937-bf34284.yml']
+permissions: {contents: read}
+env:
+  SOURCE_HEAD: bf34284099c78caf6f3b860b92a45d4db8914b14
+  SOURCE_TREE: 37ffee80bc80d7fc12508b893f19ba55d2d3b125
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact public merged commit
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+      - name: Execute original compiler gate and native local-limit and Boolean tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          run_nonempty() {
+            cargo test --color never --locked "$@" -- --nocapture | tee "$RUNNER_TEMP/log"
+            grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed;' "$RUNNER_TEMP/log"
+          }
+          run_nonempty --bin orescranelift incremental_object_tests::exact_native_object_reuse
+          run_nonempty --lib sha256::tests::
+          run_nonempty --lib compiler_cache_key::tests::
+          run_nonempty --lib compiler_artifact_receipt::tests::
+          run_nonempty --lib compiler_artifact_store::tests::
+          run_nonempty --lib compiler_artifact_store::linked_session::tests::
+          run_nonempty --lib linked_native::aot_objects::tests::
+          grep -Fx 'ORDERED_INT_BINDINGS_CHECKED_PASS native_executions=6 rejections=7' "$RUNNER_TEMP/log"
+          run_nonempty --lib incremental_object::tests::
+          run_nonempty --lib compiler_cache_key_policy::tests::
+          run_nonempty --lib compiler_cache_ledger::tests::
+          run_nonempty --test ordinary_unicode_predicate
+          run_nonempty --test integer_xor_linked_native
+          cargo clippy --locked --all-targets -- -D warnings
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
