@@ -1,0 +1,41 @@
+name: HDL generated netlist public replay
+on:
+  push:
+    branches: ['ci/hdl-generated-netlist-216-20261211']
+permissions:
+  contents: read
+jobs:
+  netlist:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify immutable public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.hdl.git bf558cd74e9a6e97b20c90b217e88c4030765631
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = bf558cd74e9a6e97b20c90b217e88c4030765631
+          git -C source fsck --full
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git -C source hash-object .github/workflows/typed-recovery-generated-netlist.yml)" = 63a3619359cab756e1d8c03a023b9161fe5d3f97
+      - name: Generate optimize and execute actual RTL netlist
+        env:
+          EXPECTED_HEAD: bf558cd74e9a6e97b20c90b217e88c4030765631
+          GIT_TERMINAL_PROMPT: '0'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object tests/typed-recovery-generated-netlist.mjs)" = 6d322ad2592c372196c026b28bb8e931d0e905c3
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends iverilog yosys
+          git init -q "$RUNNER_TEMP/corpus"
+          git -C "$RUNNER_TEMP/corpus" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9b092f4281961405e9e1a872f73b35101ca471c8
+          git -C "$RUNNER_TEMP/corpus" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/corpus" rev-parse HEAD^{tree})" = 8aa11452d3605f98fa9153cb20237f71034b8357
+          node tests/typed-recovery-generated-netlist.mjs "$RUNNER_TEMP/corpus/fixtures/nested-typed-recovery/v3" | tee "$RUNNER_TEMP/netlist.log"
+          grep -Fx 'HDL_GENERATED_NETLIST_QUALIFIED observations=171366 mutation=1 scope=generic_cells' "$RUNNER_TEMP/netlist.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
