@@ -1,0 +1,176 @@
+name: Current-main Cranelift rethrow and ownership proof replay
+on:
+  push:
+    branches: ['ci/rethrow-cleanup-20261211-941-1843']
+permissions:
+  contents: read
+jobs:
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EXPECTED_HEAD: d22e51e680147f3cd8e417f0485502d85f91284b
+    steps:
+      - name: Fetch immutable public Cranelift revision
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED_HEAD"
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git -C source fsck --full
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git -C source hash-object .github/workflows/linked-overflow-recovery.yml)" = 6e292c9dd4e91b4fcbb45f481c863b6fc3218cea
+          test "$(git -C source hash-object src/functional_pipelines_core.rs)" = a05b1568bda2f818646057aab54696b2f67b9a77
+      - name: Admit exact source and tools
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/fixtures/overflow_recovery_host.c)" = a12cfe02d65f215191256df104efce94790c1feb
+          test "$(git hash-object tests/fixtures/overflow_recovery_control.c)" = ff8c72fc61914f4cfd461ac779de691c14e33690
+          test "$(git hash-object formal/linked_overflow_recovery.smt2)" = 468a5b7325292e057f929080cafa19244d1ce1b9
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang libclang-rt-dev binutils z3
+      - name: Execute independent oracle and proof controls
+        working-directory: source
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          oracle=tests/fixtures/overflow_recovery_host.c
+          control=tests/fixtures/overflow_recovery_control.c
+          expected='RECOVERY_ORACLE_PASS normal=3558 mul_catch=2730 propagated=297 div_catch=6'
+          for opt in 0 2; do
+            clang -std=c11 -Wall -Wextra -Werror -O"$opt" -fsanitize=undefined -fno-sanitize-recover=all "$oracle" "$control" -o "$work/control"
+            test "$("$work/control")" = "$expected"
+          done
+          for mutant in EAGER WRONG_FALLBACK CATCH_ALL WRITE_FAIL; do
+            clang -std=c11 -Wall -Wextra -Werror -O2 -fsanitize=undefined -D"$mutant" "$oracle" "$control" -o "$work/control"
+            if "$work/control"; then echo "mutant survived: $mutant"; exit 1; fi
+          done
+          z3 -smt2 formal/linked_overflow_recovery.smt2 > "$work/solver"
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\n' > "$work/expected"
+          cmp "$work/expected" "$work/solver"
+      - name: Build actual compiler
+        working-directory: source
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/atto-recovery-build"
+          cargo build --locked --release --bin orescranelift
+          sha256sum "$CARGO_TARGET_DIR/release/orescranelift"
+      - name: Compile and execute three recovery guest shapes
+        working-directory: source
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          compiler="$RUNNER_TEMP/atto-recovery-build/release/orescranelift"
+          oracle="$PWD/tests/fixtures/overflow_recovery_host.c"
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          cd "$work"
+          handler='}catch(err){if err is type ArithmeticOverflowError{return 73;}else{throw err;}}finally{} }'
+          printf 'pub fnc main(a:int,b:int,d:int):int{try{return (a*b)/d;%s\n' "$handler" > direct.atto
+          printf '%s\n' 'fnc mul(int a,int b):int{return a*b;}' 'fnc div(int a,int b):int{return a/b;}' > named.atto
+          printf 'pub fnc main(a:int,b:int,d:int):int{try{return div(mul(a,b),d);%s\n' "$handler" >> named.atto
+          printf 'fnc handle_overflow(int a,int b,int d):int{try{return (a*b)/d;%s\n' "$handler" > helper.atto
+          printf '%s\n' 'pub fnc main(a:int,b:int,d:int):int{return handle_overflow(a,b,d);}' >> helper.atto
+          for variant in direct named helper; do
+            timeout 30 "$compiler" emit-object "$variant.atto" > "$variant.o" 2> compiler.stderr
+            test ! -s compiler.stderr
+            test -s "$variant.o"
+            readelf -h "$variant.o" > elf.txt
+            grep -q 'Type:.*REL' elf.txt
+            test -z "$(nm -u "$variant.o")"
+            sha256sum "$variant.atto" "$variant.o"
+            for opt in 0 2; do
+              clang -O"$opt" -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all "$oracle" "$variant.o" -o guest
+              timeout 20 ./guest > guest.stdout 2> guest.stderr
+              test ! -s guest.stderr
+              grep -Fx 'RECOVERY_ORACLE_PASS normal=3558 mul_catch=2730 propagated=297 div_catch=6' guest.stdout
+              echo "EXECUTED variant=$variant host_opt=O$opt cases=6591"
+            done
+          done
+          printf 'pub fnc main():int{try{return 9223372036854775807+1;%s\n' "$handler" > jit.atto
+          test "$(timeout 30 "$compiler" run jit.atto)" = 73
+          echo 'LINKED_OVERFLOW_JIT_PASS'
+          # Invalid profiles must emit no object bytes. The mode must not fall back.
+          printf '%s\n' 'pub fnc main():int{try{return true;}catch(e){if e is type ArithmeticOverflowError{return 73;}else{throw err;}}finally{}}' > bad-type.atto
+          printf '%s\n' 'pub fnc main():int{try{return 1+2;}catch(e){if x is type ArithmeticOverflowError{return 73;}else{throw err;}}finally{}}' > bad-binding.atto
+          printf '%s\n' 'pub fnc main():int{try{return 1+2;}catch(e){if e is type Error{return 73;}else{throw err;}}finally{}}' > bad-catch.atto
+          printf '%s\n' 'pub fnc main():int{try{return 1+2;}catch(e){if e is type ArithmeticOverflowError{return 73;}else{throw err;}}finally{return 0;}}' > bad-finally.atto
+          printf '%s\n' 'pub fnc main():int{try{return 1+2;}catch(e){if e is type ArithmeticOverflowError{return 9223372036854775808;}else{throw err;}}finally{}}' > bad-literal.atto
+          printf 'pub fnc main(a:int,b:int,c:int,d:int,e:int):int{try{return a+b;%s\n' "$handler" > bad-arity.atto
+          printf 'pub fnc main(a:bool):int{try{return 1+2;%s\n' "$handler" > bad-abi-type.atto
+          printf 'pub fnc main(err:int):int{try{return err+2;%s\n' "$handler" > bad-shadow.atto
+          printf '%s\n' 'pub fnc main():int{try{return 1/0;}catch(e){if e is type ArithmeticOverflowError{return 73;}else{return 99;}fi}finally{}}' > bad-unmatched-return.atto
+          printf '%s\n' 'pub fnc main():int{try{return 1/0;}catch(e){if e is type ArithmeticOverflowError{return 73;}else{throw other;}}finally{}}' > bad-rethrow-binding.atto
+          for file in bad-*.atto; do
+            status=0
+            timeout 30 "$compiler" emit-object "$file" > invalid.o 2> invalid.stderr || status=$?
+            test "$status" -eq 1
+            test ! -s invalid.o
+            grep -E '^orescranelift: E_(LINK|PIPE)_' invalid.stderr
+          done
+          status=0
+          timeout 30 "$compiler" run direct.atto 1 2 3 > invalid.stdout 2> invalid.stderr || status=$?
+          test "$status" -eq 1
+          test ! -s invalid.stdout
+          grep -Fx 'orescranelift: E_LINK_MAIN_ARITY' invalid.stderr
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$work/corpus"
+          git -C "$work/corpus" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9b092f4281961405e9e1a872f73b35101ca471c8
+          git -C "$work/corpus" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$work/corpus" rev-parse HEAD)" = 9b092f4281961405e9e1a872f73b35101ca471c8
+          test "$(git -C "$work/corpus" rev-parse HEAD^{tree})" = 8aa11452d3605f98fa9153cb20237f71034b8357
+          git -C "$work/corpus" fsck --full
+          fixture="$work/corpus/fixtures/nested-typed-recovery"
+          test "$(git hash-object "$fixture/v3/nested.atto")" = b92d2d68301b6a492fbde9bcd9d902f2b43dc493
+          test "$(git hash-object "$fixture/v1/host.c")" = 5feac8982e1450f61594803081649d0b270c6fc6
+          timeout 30 "$compiler" emit-object "$fixture/v3/nested.atto" > nested.o
+          test -s nested.o
+          test -z "$(nm -u nested.o)"
+          for opt in 0 2; do
+            clang -std=c11 -Wall -Wextra -Werror -O"$opt" -fsanitize=undefined -fno-sanitize-recover=all "$fixture/v1/host.c" nested.o -o nested
+            timeout 30 ./nested | tee nested.log
+            grep -Fx 'NESTED_RECOVERY_PASS calls=85683 inner_ok=38811,8034,3243,105 inner_caught=27720,5460,2310,0' nested.log
+          done
+          cd "$GITHUB_WORKSPACE/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'LINKED_OVERFLOW_NATIVE_PASS calls=39546 invalid_profiles=10'
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: b5e268c6262c8fa4236009672ff778f4781165a7
+    steps:
+      - name: Fetch exact public ownership proof
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git "$EXPECTED_HEAD"
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git -C source fsck --full
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git -C source hash-object formal/owned-cleanup-attempt/model.smt2)" = 5cf4650a006dbf1249e3cd6d8de752708ff07a45
+          test "$(git -C source hash-object formal/owned-cleanup-attempt/reference.py)" = ee08538c790aaf7d160339bef37509c984e0edcc
+      - name: Replay proof and exhaustive oracle
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 formal/owned-cleanup-attempt/model.smt2 > "$RUNNER_TEMP/proof.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/proof.expected"
+          diff -u "$RUNNER_TEMP/proof.expected" "$RUNNER_TEMP/proof.actual"
+          python3 formal/owned-cleanup-attempt/reference.py | tee "$RUNNER_TEMP/reference.log"
+          grep -Fx 'OWNED_CLEANUP_ATTEMPT_REFERENCE_PASS cases=41870 transitions=270640' "$RUNNER_TEMP/reference.log"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
