@@ -1,0 +1,64 @@
+name: Cranelift strengthened owner prefix exact public replay
+on:
+  push:
+    branches: ['ci/cranelift-owner-prefix-949-20261211']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify immutable public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 953e756835d2e36efcece840311ed012836710ba
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 953e756835d2e36efcece840311ed012836710ba
+          test "$(git -C source rev-parse HEAD^{tree})" = f96e625787066109d8dc62318f0934d1aa014f85
+          test "$(git -C source hash-object .github/workflows/owner-prefix-transaction-model.yml)" = d4c27987e1c69621f1461e443981b634128abda2
+      - name: Verify exact source
+        env:
+          EXPECTED: 953e756835d2e36efcece840311ed012836710ba
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute owner prefix transaction model
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -T:30 formal/OwnerPrefixTransactionV1.smt2 > "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat unsat unsat unsat unsat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          test "$(git hash-object formal/OwnerPrefixTransactionV1.smt2)" = 50c3f4516a9ee30990a6772048caf7ada56fe666
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s = Path("formal/OwnerPrefixTransactionV1.smt2").read_text()
+          mutants = [
+            ("capacity", "(bvult len cap) (distinct gen max) payload-ok", "(bvule len cap) (distinct gen max) payload-ok", 1),
+            ("wrap", "(distinct gen max) payload-ok))", "payload-ok))", 2),
+            ("partial-write", "(ite admitted (store (store data len a) (bvadd cap len) b) data)", "(ite admitted (store (store data len a) (bvadd cap len) b) (store data len a))", 3),
+            ("missing-second", "(store (store data len a) (bvadd cap len) b)", "(store data len a)", 4),
+            ("overwrite-prefix", "(store (store data len a) (bvadd cap len) b)", "(store (store (store data (_ bv0 64) a) len a) (bvadd cap len) b)", 5),
+            ("no-length", "(ite admitted (bvadd len one) len)", "len", 6),
+          ]
+          for name, old, new, q in mutants:
+              if s.count(old) != 1:
+                  raise SystemExit("nonunique mutation: " + name)
+              p = subprocess.run(["z3", "-in", "-smt2"], input=s.replace(old, new, 1), text=True, capture_output=True, timeout=60, check=True)
+              out = p.stdout.splitlines()
+              if p.stderr or len(out) != 14 or any(x not in ("sat", "unsat") for x in out) or out[q-1] != "sat":
+                  raise SystemExit(f"undetected mutation: {name}: {out} {p.stderr}")
+              print("OWNER_PREFIX_MUTANT_DETECTED", name, q)
+          PY
+      - name: Verify clean source
+        working-directory: source
+        run: test -z "$(git status --porcelain --untracked-files=all)"
