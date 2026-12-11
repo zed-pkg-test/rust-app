@@ -1,0 +1,43 @@
+name: Forge exact binder and native reference replay
+on:
+  push:
+    branches: [ci/atto-forge-proof-replay-20261211]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public source and proof replay
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git be3924ef9304744c56a2e8aa08411e6c6b9e5029
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = be3924ef9304744c56a2e8aa08411e6c6b9e5029
+          test "$(git rev-parse HEAD^{tree})" = 3192aab568edcc012b2a22c2a1a60729adb1fda7
+          test "$(git hash-object formal/named-value-binder-permutation.smt2)" = 7fd20743a9ee1cd001d5ce597f54374bc1f4d4de
+          test "$(git hash-object formal/named-value-binder-step.smt2)" = 77755add3c24c85d2a8ba025661b565da1c7c427
+          test "$(git hash-object .github/workflows/named-value-binder-permutation.yml)" = 76d4f8c91552d62e91f3cd6f76a4dc3dfd10e887
+          test "$(git hash-object .github/workflows/cross-pool-native.yml)" = 2c90fb2287ff0f0ec4ba9658a8b518d2d8cd692b
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 - <<'PY'
+          import subprocess
+          for path, expected in [
+              ("formal/named-value-binder-permutation.smt2", "sat unsat unsat unsat sat sat"),
+              ("formal/named-value-binder-step.smt2", "sat unsat unsat unsat unsat unsat sat sat sat")]:
+              p = subprocess.run(["z3", path], text=True, capture_output=True, check=True, timeout=60)
+              assert not p.stderr and p.stdout.split() == expected.split(), (path,p.stdout,p.stderr)
+              print(path, *p.stdout.split())
+          PY
+          h=runtime/MultiPoolReservationLedgerV1.hpp
+          test "$(git hash-object "$h")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object tests/cross_pool_native.cpp)" = 309032774b110ea26bdd6ed38cbd5c6e0bde835b
+          test "$(git hash-object tests/run_cross_pool_native.py)" = 0ed8161af3aa789ba2a7ffa6743017e0f12a371c
+          python3 tests/run_cross_pool_native.py "$h" tests/cross_pool_native.cpp | tee "$RUNNER_TEMP/cross.log"
+          grep -Fx 'CROSS_POOL_NATIVE_MATRIX_PASS modes=3 cases=192000 mutants=6' "$RUNNER_TEMP/cross.log"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
