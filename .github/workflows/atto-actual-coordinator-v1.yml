@@ -1,0 +1,37 @@
+name: Atto actual coordinator host qualification
+on:
+  push:
+    branches: [ci/atto-actual-coordinator-v1-20261211]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED: 3bf61416006e289c9c32af16af47aba2f2c8f1ff
+      TREE: 5bb6f239ca83b90a1060a4368c00de9c7e5a81c0
+    steps:
+      - name: Verify source and execute coordinator and existing primitives
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorUpgradeEpochGate.java)" = 30faea897f3245810a4ae4d1bcf524f25bc52eb8
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/LogicalActorProxyMailboxV1.java)" = a6d8199bce454b3cf4a2bcc308c2070ead043cd7
+          mkdir -p "$RUNNER_TEMP/classes"
+          javac --release 17 -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/{ActorUpgradeEpochGate,LogicalActorProxyMailboxV1,ActorDeploymentCoordinatorV1}.java formal/ActorDeploymentCoordinatorOracle.java
+          for mode in normal int; do
+            flags=()
+            if [ "$mode" = int ]; then flags+=(-Xint); fi
+            timeout 90 java "${flags[@]}" -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.ActorDeploymentCoordinatorOracle | grep -E '^ACTUAL_COORDINATOR_HOST_PASS rounds=128 observations=16384 checks=[0-9]+$'
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
