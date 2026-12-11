@@ -1,0 +1,61 @@
+name: Forge native bounded recovery capability census
+on:
+  push:
+    branches: ['ci/forge-recovery-gap-20261211']
+permissions:
+  contents: read
+jobs:
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Build exact public Forge main and run existing native call tests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git 04053bf301f831e6b3611b42698c822044fc8cf8
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 04053bf301f831e6b3611b42698c822044fc8cf8
+          git -C source fsck --full
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git -C source hash-object compiler/call_native.cpp)" = 171981ee3735392269b3d22bff90f93611f30c42
+          test "$(git -C source hash-object verification/native_call_executable.py)" = 5c59847f7313e8dd933fe09af224f764b7e08ce7
+          cmake -S source -B "$RUNNER_TEMP/build" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oresforge --parallel 2
+          python3 source/verification/native_call_executable.py --compiler "$RUNNER_TEMP/build/oresforge"
+      - name: Census unchanged shared recovery corpus through real native emitter
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/corpus"
+          git -C "$RUNNER_TEMP/corpus" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9b092f4281961405e9e1a872f73b35101ca471c8
+          git -C "$RUNNER_TEMP/corpus" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/corpus" rev-parse HEAD^{tree})" = 8aa11452d3605f98fa9153cb20237f71034b8357
+          dir="$RUNNER_TEMP/corpus/fixtures/nested-typed-recovery/v3"
+          test "$(git hash-object "$dir/expected.tsv")" = 83ee26c95723a519f9d4a1a2e6c7cd779624da8d
+          denied=0; emitted=0
+          while IFS=$'\t' read -r label category expected; do
+            if [[ "$label" == case ]]; then continue; fi
+            rc=0
+            timeout 15 "$RUNNER_TEMP/build/oresforge" emit-call-asm x86_64 "$dir/$label.atto" > "$RUNNER_TEMP/asm" 2> "$RUNNER_TEMP/err" || rc=$?
+            if [[ "$rc" == 1 ]]; then
+              test ! -s "$RUNNER_TEMP/asm"
+              test -s "$RUNNER_TEMP/err"
+              echo "FORGE_RECOVERY_DENIED $label"
+              cat "$RUNNER_TEMP/err"
+              denied=$((denied+1))
+            elif [[ "$rc" == 0 ]]; then
+              test -s "$RUNNER_TEMP/asm"
+              test ! -s "$RUNNER_TEMP/err"
+              echo "FORGE_RECOVERY_EMITTED_UNQUALIFIED $label"
+              emitted=$((emitted+1))
+            else
+              echo "unexpected compiler status $rc for $label"
+              exit 1
+            fi
+          done < "$dir/expected.tsv"
+          test "$((denied+emitted))" = 10
+          echo "FORGE_RECOVERY_CENSUS denied=$denied emitted_unqualified=$emitted guest_parity=NOT_ESTABLISHED"
+          git -C source diff --exit-code HEAD --
+          git -C source log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
