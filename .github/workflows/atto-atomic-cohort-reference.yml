@@ -1,0 +1,25 @@
+name: Atto exact atomic cohort descriptor reference
+on:
+  push:
+    branches: [ci/atto-atomic-cohort-reference-20261211]
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Exact public model replay
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-hot-loading-tests.git b242c097ca0a29707634c4eb90362ba87c0abc9c
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = b242c097ca0a29707634c4eb90362ba87c0abc9c
+          test "$(git rev-parse HEAD^{tree})" = 11f7a007e0ce74f78fb2ddf8996b9e31ad4d580e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node research/2026-12/atomic-cohort-publication.mjs | grep -Fx '{"scope":"SERIALIZED_COHORT_DESCRIPTOR_REFERENCE","good":{"states":1444,"edges":20216,"accepted":5714,"commits":75,"aborts":1200,"livePinCommits":63,"stoppedDenied":225},"mutants":{"earlyPublish":"uncommitted route visible","partialCommit":"invalid cohort commit","stoppedCommit":"invalid cohort commit","abortChangesRoute":"uncommitted route visible","stopDropsPin":"live pin lost","uncommittedEnter":"wrong image for new turn"}}'
+          node --jitless research/2026-12/atomic-cohort-publication.mjs | grep -Fx '{"scope":"SERIALIZED_COHORT_DESCRIPTOR_REFERENCE","good":{"states":1444,"edges":20216,"accepted":5714,"commits":75,"aborts":1200,"livePinCommits":63,"stoppedDenied":225},"mutants":{"earlyPublish":"uncommitted route visible","partialCommit":"invalid cohort commit","stoppedCommit":"invalid cohort commit","abortChangesRoute":"uncommitted route visible","stopDropsPin":"live pin lost","uncommittedEnter":"wrong image for new turn"}}'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
