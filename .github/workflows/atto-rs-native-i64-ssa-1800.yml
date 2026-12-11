@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      EXPECTED_HEAD: 82f0af0a81202a3f0359c57c2f8a4362ec5007a7
-      EXPECTED_TREE: fa552fe75612b88143f4e2323c540d43f1fe73eb
+      EXPECTED_HEAD: 320421d8125a10ce220308f7468f12113e90b52c
+      EXPECTED_TREE: 491048b4339a4ce8f4c0ebd8829679caf24eb17b
       GIT_TERMINAL_PROMPT: "0"
     steps:
       - name: Verify pinned public source
