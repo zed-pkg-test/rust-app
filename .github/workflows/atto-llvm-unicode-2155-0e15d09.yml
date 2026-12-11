@@ -1,0 +1,49 @@
+name: Atto LLVM shared declaration metadata census
+on:
+  push:
+    branches: [ci/atto-llvm-unicode-2155-0e15d09-20261211]
+    paths: ['.github/workflows/atto-llvm-unicode-2155-0e15d09.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_HEAD: 0e15d09aba7e58b7ff215d4199ffd96881965376
+  SOURCE_TREE: d37a06edd0fd416f278516add588500aa97b9197
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [debug, release]
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+      - name: Execute original corpora and exact shared Unicode census
+        working-directory: source
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters src/incremental_declaration_id.rs)" = d7d203487aaf853db58cb655f348e11388bcde92
+          test "$(git hash-object --no-filters tests/identity_unicode_census.rs)" = ea3db64ff21384cae2114f57a00e2a834a44be18
+          bash tests/identity_census.sh
+          bash tests/run_identity_negative_census.sh
+          flags=()
+          if [[ "$PROFILE" == release ]]; then flags+=(-O); fi
+          rustc --edition=2021 --test "${flags[@]}" tests/identity_unicode_census.rs -o "$RUNNER_TEMP/census"
+          "$RUNNER_TEMP/census" --list | grep -Fx 'every_unicode_scalar_name: test'
+          "$RUNNER_TEMP/census" --nocapture | tee "$RUNNER_TEMP/census.log"
+          grep -Fx 'DECL_ID_UNICODE accepted=1112031 controls=33 invalid_scalars=2048 widths=[95, 1920, 61440, 1048576]' "$RUNNER_TEMP/census.log"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
