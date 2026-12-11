@@ -1,7 +1,7 @@
 name: Public historical actor upgrade host JUnit qualification
 on:
   push:
-    branches: ['ci/public-java-upgrade-counter-retry-20261211']
+    branches: ['ci/public-java-upgrade-counter-retry2-20261211']
 permissions: {}
 jobs:
   witness:
