@@ -1,0 +1,57 @@
+name: Java current-main strict rethrow qualification
+on:
+  push:
+    branches: ['ci/java-bounded-rethrow-3569-20261211']
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify immutable public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git da51f680b148892cab1317d14885b54518452151
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = da51f680b148892cab1317d14885b54518452151
+          test "$(git -C source rev-parse HEAD^{tree})" = e9ea3ef8e1deac7826871d4d2e70286063a6d3c7
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/shared-nested-recovery-v3.yml)" = 2f3cf5b460e3e44daad69a1268f90c8630413f43
+          test "$(git -C source hash-object src/test/java/dev/oreslang/SharedNestedRecoveryV3Test.java)" = d220af4ac8ec271b09d90176875be1869a9affc8
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Fetch exact shared v3 corpus
+        working-directory: source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/corpus"
+          git -C "$RUNNER_TEMP/corpus" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9b092f4281961405e9e1a872f73b35101ca471c8
+          git -C "$RUNNER_TEMP/corpus" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/corpus" rev-parse HEAD)" = 9b092f4281961405e9e1a872f73b35101ca471c8
+          test "$(git -C "$RUNNER_TEMP/corpus" rev-parse HEAD^{tree})" = 8aa11452d3605f98fa9153cb20237f71034b8357
+          git -C "$RUNNER_TEMP/corpus" fsck --full
+      - name: Execute real strict Atto guest and nonmatching-return control
+        env:
+          EXPECTED_HEAD: da51f680b148892cab1317d14885b54518452151
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export ATTO_RECOVERY_V3_DIR="$RUNNER_TEMP/corpus/fixtures/nested-typed-recovery/v3"
+          rm -f target/surefire-reports/TEST-dev.oreslang.SharedNestedRecoveryV3Test.xml
+          mvn -B -ntp -Dtest=SharedNestedRecoveryV3Test -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test | tee "$RUNNER_TEMP/shared-v3.log"
+          grep -Fx 'JAVA_SHARED_V3_PASS values=8 divide_zero=2' "$RUNNER_TEMP/shared-v3.log"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          r=ET.parse('target/surefire-reports/TEST-dev.oreslang.SharedNestedRecoveryV3Test.xml').getroot()
+          assert (r.get('tests'),r.get('failures'),r.get('errors'),r.get('skipped')) == ('3','0','0','0')
+          PY
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
