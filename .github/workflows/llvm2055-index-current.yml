@@ -14,10 +14,10 @@ jobs:
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 178354dafc9dfb0cc6eac80c2aa68d093d9a4a30
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git c5a705971ceba22f58cd65f0a5b07a9c046a8d52
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 178354dafc9dfb0cc6eac80c2aa68d093d9a4a30
-          test "$(git rev-parse 'HEAD^{tree}')" = dfa2295275553f3b08ff08b22959c58b19b1261a
+          test "$(git rev-parse HEAD)" = c5a705971ceba22f58cd65f0a5b07a9c046a8d52
+          test "$(git rev-parse 'HEAD^{tree}')" = 8c82132b48029a9f68cb8e3bcb645e066fbfc650
           test "$(git hash-object tests/native_index_unit_path_test.cpp)" = 03da087e145851d813f870d3997e33acf84a6c55
           git fsck --full
       - name: Strict native and sanitizer census
@@ -28,6 +28,15 @@ jobs:
           "$RUNNER_TEMP/index"
           clang++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc/main/cpp tests/native_index_unit_path_test.cpp -o "$RUNNER_TEMP/index-san"
           "$RUNNER_TEMP/index-san"
+      - name: Requalify merged UTF-8 admission on combined tree
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/main/cpp/oreslang/frontend/SourceInput.hpp)" = 4b911d9748d1c0b73d385c2d393c5e495d704c48
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -Isrc/main/cpp tests/native_source_input_admission.cpp -o "$RUNNER_TEMP/input"
+          "$RUNNER_TEMP/input"
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc/main/cpp tests/native_source_input_admission.cpp -o "$RUNNER_TEMP/input-san"
+          "$RUNNER_TEMP/input-san"
       - name: Build current CMake target and run registered test
         working-directory: ${{ runner.temp }}/source
         run: |
