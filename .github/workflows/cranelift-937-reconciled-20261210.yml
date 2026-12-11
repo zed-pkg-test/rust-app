@@ -1,0 +1,41 @@
+name: Cranelift reconciled mainline scalar regression
+on:
+  push:
+    branches: ['ci/cranelift-937-reconciled-20261210']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Fetch exact public candidate and verify tree
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 9f214533f90be75dc7d63f78041853896eb50a14
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 9f214533f90be75dc7d63f78041853896eb50a14
+          test "$(git rev-parse HEAD^{tree})" = 521d89bdc0415cb741fe02f5345ccd6fc315896c
+          git fsck --full
+          test "$(git hash-object tests/parameterized_integer_entry_native.rs)" = d5d8e504626a648c1b77df509be3a77765e1662c
+          test -z "$(git status --porcelain)"
+      - name: Execute original corpus and scalar and linked ABI controls
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --test parameterized_integer_entry_native
+          cargo test --locked --test checked_i64_shared_corpus
+          cargo test --locked --test named_integer_helper_native
+          cargo test --locked --test structural_ast_depth
+          cargo test --locked --test linked_native_integer_intrinsics
+          rustfmt --edition 2024 --check tests/parameterized_integer_entry_native.rs
+      - name: Full tests and strict lint
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --all-targets
+          cargo clippy --locked --all-targets -- -D warnings
+          git diff --exit-code HEAD
+          git log -1 --format='QUALIFIED_HEAD %H TREE %T'
