@@ -1,0 +1,49 @@
+name: Atto native full-width SSA ABI
+on:
+  push:
+    branches: [ci/atto-rs-ssa-full-width-1793-20261210]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EXPECTED_HEAD: 57db8f00310e198d8067cf4966d3f5907372a185
+      EXPECTED_TREE: d02668a0a910106d31c02a330243456f2295bcbf
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+      - name: Prove exact model
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object native/tests/explicit_ssa_full_width.rs)" = 9065a4fa7ca8ec7f9be09b96c90ef1b0095a6b6c
+          test "$(git hash-object native/tests/fixtures/ssa_full_width_driver.c)" = f53f0ca15429e0126015bd9882adaac179ed4245
+          test "$(git hash-object native/verification/explicit_ssa_full_width.smt2)" = fdc9e661493def60d37a7620b50ab9f79554d32e
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 native/verification/explicit_ssa_full_width.smt2 > "$RUNNER_TEMP/solver.out"
+          printf '%s\n' unsat sat sat sat | diff - "$RUNNER_TEMP/solver.out"
+      - name: Pinned native toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+      - name: Execute actual native full-width guest ABI
+        working-directory: source/native
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          cargo +1.100.1 test --locked --test explicit_ssa_full_width -- --nocapture | tee "$RUNNER_TEMP/abi.log"
+          grep -Fx 'SSA_FULL_WIDTH_ABI_PASS admitted=186 overflow=56 malformed=6' "$RUNNER_TEMP/abi.log"
+      - name: Strict Clippy
+        working-directory: source/native
+        run: cargo +1.100.1 clippy --locked --all-targets -- -D warnings
+      - name: Native formatting
+        working-directory: source/native
+        run: cargo +1.100.1 fmt --all -- --check
