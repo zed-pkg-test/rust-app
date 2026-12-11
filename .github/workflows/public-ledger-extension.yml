@@ -1,0 +1,169 @@
+name: Exact public ledger qualification extension
+on:
+  push:
+    branches: ['ci/public-ledger-parity-extension-20261211-1734']
+permissions: {}
+jobs:
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch immutable public tree without credentials
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src"
+          git init --quiet
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git d40a4e59539e6c2a8f53e902d7eafae5a3160ab1
+          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d40a4e59539e6c2a8f53e902d7eafae5a3160ab1
+          test "$(git rev-parse HEAD^{tree})" = 84594f8ea10ed58ada37f5a8d885595a51f4e8ad
+          git log -1 --format='SOURCE_HEAD_TREE net %H %T'
+          git diff --exit-code HEAD --
+      - name: Execute scoped host verification
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          d=verification/MultiPoolConcurrentHistory
+          test "$(git hash-object runtime/Ores.Net.Runtime/MultiPoolReservationLedgerV1.cs)" = 2bf695acd00b0e76e3b8f50d23d71efbc15fb246
+          test "$(git hash-object "$d/Program.cs")" = c9e3103d2886d65b9d16911003e035e2dd6fc25f
+          test "$(git hash-object "$d/four-op-model.mjs")" = d2250984154748ebf065dae963caa397fd3be187
+          node "$d/four-op-model.mjs" | grep -Fx 'FOUR_OP_HISTORY_PASS configs=162 schedules=2520 histories=408240 violations=0 controls=2 forbidden_outcome_histories=270216'
+          dotnet --list-sdks
+          expected='NET_LEDGER_HISTORY_PASS histories=3888 stale=7776 duplicate_races=3888 receipt_modes=3 ordering_controls=2'
+          for profile in Debug Release; do
+            dotnet build "$d/MultiPoolConcurrentHistory.csproj" -c "$profile" --nologo
+            timeout 180s dotnet "$d/bin/$profile/net8.0/MultiPoolConcurrentHistory.dll" | grep -Fx "$expected"
+          done
+          dotnet publish "$d/MultiPoolConcurrentHistory.csproj" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/MultiPoolConcurrentHistory" | grep -F 'ELF 64-bit'
+          timeout 180s "$RUNNER_TEMP/native/MultiPoolConcurrentHistory" | grep -Fx "$expected"
+          git diff --exit-code HEAD --
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch immutable public tree without credentials
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src"
+          git init --quiet
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git be3924ef9304744c56a2e8aa08411e6c6b9e5029
+          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = be3924ef9304744c56a2e8aa08411e6c6b9e5029
+          test "$(git rev-parse HEAD^{tree})" = 3192aab568edcc012b2a22c2a1a60729adb1fda7
+          git log -1 --format='SOURCE_HEAD_TREE forge %H %T'
+          git diff --exit-code HEAD --
+      - name: Execute scoped host verification
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          h=runtime/MultiPoolReservationLedgerV1.hpp
+          test "$(git hash-object "$h")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object tests/cross_pool_native.cpp)" = 309032774b110ea26bdd6ed38cbd5c6e0bde835b
+          test "$(git hash-object tests/run_cross_pool_native.py)" = 0ed8161af3aa789ba2a7ffa6743017e0f12a371c
+          python3 tests/run_cross_pool_native.py "$h" tests/cross_pool_native.cpp | tee "$RUNNER_TEMP/cross.log"
+          grep -Fx 'CROSS_POOL_NATIVE_MATRIX_PASS modes=3 cases=192000 mutants=6' "$RUNNER_TEMP/cross.log"
+          git diff --exit-code HEAD --
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch immutable public tree without credentials
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src"
+          git init --quiet
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git d93b5f4cdf4a1cd14440b811f2ccb4e349d5769d
+          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d93b5f4cdf4a1cd14440b811f2ccb4e349d5769d
+          test "$(git rev-parse HEAD^{tree})" = c6d570fc8b5b13ffe04c6e490e0b01398bdac242
+          git log -1 --format='SOURCE_HEAD_TREE cranelift %H %T'
+          git diff --exit-code HEAD --
+      - name: Execute scoped host verification
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          cd verification/loom-ledger
+          test "$(sha256sum Cargo.lock | cut -d' ' -f1)" = f7ff113741c0683ccd47039ff404b84ed2e285b7b0b058f7a5044409f72c7b3a
+          rustc --version
+          cargo test --locked --release -- --nocapture
+          git diff --exit-code HEAD --
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch immutable public tree without credentials
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src"
+          git init --quiet
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git a44df5af821d282bec96122d11afbeda4c177288
+          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = a44df5af821d282bec96122d11afbeda4c177288
+          test "$(git rev-parse HEAD^{tree})" = 8a8614c55c99920ff1d8b6eb9b83a265be571a25
+          git log -1 --format='SOURCE_HEAD_TREE js %H %T'
+          git diff --exit-code HEAD --
+      - name: Execute scoped host verification
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          test "$(git hash-object tests/multi-pool-reentrant-audit.mjs)" = 4212a89cbf815cac1a10a2d4db753c342e158427
+          test "$(git hash-object tests/multi-pool-worker-isolation.mjs)" = 118b3ba7a4646f34e4d29923dda04fdd906bdd99
+          git hash-object src/multi-pool-reservation-ledger-v1.mjs
+          timeout 60 node tests/multi-pool-reentrant-audit.mjs | tee "$RUNNER_TEMP/ledger.out"
+          grep -Fx '{"cases":15360,"nestedCalls":15360,"thrown":3072,"accepted":4866,"denied":7422,"asyncCases":64,"asyncAttempts":960,"asyncGrants":148,"asyncDenied":812,"fullWidth":1}' "$RUNNER_TEMP/ledger.out"
+          timeout 60 node tests/multi-pool-worker-isolation.mjs | tee "$RUNNER_TEMP/worker.out"
+          grep -Fx 'WORKER_RECEIPT_ISOLATION_PASS workers=4 rounds=16 cycles=64 cloned_denied=192 duplicates_denied=128 authenticated_reclaims=128' "$RUNNER_TEMP/worker.out"
+          git diff --exit-code HEAD --
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch immutable public tree without credentials
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src"
+          git init --quiet
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git 663554f5c7e17b5c6251d0ef82ae5cc9170b0659
+          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 663554f5c7e17b5c6251d0ef82ae5cc9170b0659
+          test "$(git rev-parse HEAD^{tree})" = 5a31a0f9ae4731c4cf0e0c7c109368312892ed67
+          git log -1 --format='SOURCE_HEAD_TREE wasm %H %T'
+          git diff --exit-code HEAD --
+      - name: Execute scoped host verification
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          test "$(git hash-object tests/multi-pool-reentrant-audit.mjs)" = 4212a89cbf815cac1a10a2d4db753c342e158427
+          test "$(git hash-object tests/multi-pool-worker-isolation.mjs)" = 118b3ba7a4646f34e4d29923dda04fdd906bdd99
+          git hash-object src/multi-pool-reservation-ledger-v1.mjs
+          timeout 60 node tests/multi-pool-reentrant-audit.mjs | tee "$RUNNER_TEMP/ledger.out"
+          grep -Fx '{"cases":15360,"nestedCalls":15360,"thrown":3072,"accepted":4866,"denied":7422,"asyncCases":64,"asyncAttempts":960,"asyncGrants":148,"asyncDenied":812,"fullWidth":1}' "$RUNNER_TEMP/ledger.out"
+          timeout 60 node tests/multi-pool-worker-isolation.mjs | tee "$RUNNER_TEMP/worker.out"
+          grep -Fx 'WORKER_RECEIPT_ISOLATION_PASS workers=4 rounds=16 cycles=64 cloned_denied=192 duplicates_denied=128 authenticated_reclaims=128' "$RUNNER_TEMP/worker.out"
+          git diff --exit-code HEAD --
