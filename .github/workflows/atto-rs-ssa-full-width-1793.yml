@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      EXPECTED_HEAD: 57db8f00310e198d8067cf4966d3f5907372a185
-      EXPECTED_TREE: d02668a0a910106d31c02a330243456f2295bcbf
+      EXPECTED_HEAD: 7d4baaf18a3ab5b0c86c31851adfd25a46446a9a
+      EXPECTED_TREE: a419dc4f9908a6b2b3398aac9e75f9856431ce2d
       GIT_TERMINAL_PROMPT: "0"
     steps:
       - name: Exact public source
@@ -25,7 +25,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          test "$(git hash-object native/tests/explicit_ssa_full_width.rs)" = 9065a4fa7ca8ec7f9be09b96c90ef1b0095a6b6c
+          test "$(git hash-object native/tests/explicit_ssa_full_width.rs)" = 0d6db66668d55b9e17039432b5e35564375fc634
           test "$(git hash-object native/tests/fixtures/ssa_full_width_driver.c)" = f53f0ca15429e0126015bd9882adaac179ed4245
           test "$(git hash-object native/verification/explicit_ssa_full_width.smt2)" = fdc9e661493def60d37a7620b50ab9f79554d32e
           sudo apt-get update -qq
