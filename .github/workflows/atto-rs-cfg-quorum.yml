@@ -1,0 +1,79 @@
+name: Atto native scalar flow and quorum qualification
+on:
+  push:
+    branches: [ci/atto-rs-cfg-quorum-20261211]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EXPECTED_HEAD: b8a3f14cab3d6da47261d578a34a156079284dc1
+      EXPECTED_TREE: e3408c1719c369a8aa608884ad21661f912acad9
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+      - name: Reference model and solver
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node native/verification/flow_order_model.mjs | grep -Fx 'FLOW_ORDER_PASS cases=68340 accepted=11974 rejected=56366 order_mutant=10450 budget_mutant=16151'
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 native/verification/flow_budget_v1.smt2 > "$RUNNER_TEMP/flow.out"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/flow.out"
+      - name: Pinned native Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+      - name: Actual native flow regression
+        working-directory: source/native
+        run: |
+          cargo +1.100.1 test --locked --lib flow::tests
+          cargo +1.100.1 test --locked --lib cfg::tests
+      - name: Strict native Clippy
+        working-directory: source/native
+        run: cargo +1.100.1 clippy --locked --all-targets -- -D warnings
+      - name: All native targets
+        working-directory: source/native
+        run: cargo +1.100.1 test --locked --all-targets
+      - name: Native formatting
+        working-directory: source/native
+        run: cargo +1.100.1 fmt --all -- --check
+  quorum:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EXPECTED_HEAD: e8469b73695264dda436cd7913a8520476e29a93
+      EXPECTED_TREE: 39d0620e68485ca443f3b04fa6664de8416f1e88
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+      - name: Quorum proof
+        working-directory: source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 formal/quorum-majority-i64.smt2 > "$RUNNER_TEMP/quorum.out"
+          printf '%s\n' unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/quorum.out"
+      - name: Pinned Rust
+        run: rustup toolchain install 1.85.1 --profile minimal --component clippy
+      - name: Actual compiled quorum guests
+        working-directory: source
+        run: cargo +1.85.1 test --locked --test quorum_guard_semantic_forwardport -- --nocapture
+      - name: Strict Clippy
+        working-directory: source
+        run: cargo +1.85.1 clippy --locked --all-targets -- -D warnings
