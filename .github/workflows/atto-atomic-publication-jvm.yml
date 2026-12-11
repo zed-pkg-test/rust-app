@@ -1,0 +1,35 @@
+name: Atto atomic publication concurrent JVM witness
+on:
+  push:
+    branches: [ci/atto-atomic-publication-jvm-20261211]
+permissions:
+  contents: read
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      EXPECTED: ebece845d198a7f01aa9a458db187bdfba436dcf
+      TREE: a28288c9e8fd307f81ed978f4fae1bc61f57d424
+    steps:
+      - name: Verify exact public source and run actual threads
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          mkdir -p "$RUNNER_TEMP/classes"
+          javac --release 17 -Xlint:all -Werror -d "$RUNNER_TEMP/classes" formal/AtomicDeploymentPublicationWitness.java
+          for mode in normal int; do
+            flags=()
+            if [ "$mode" = int ]; then flags+=(-Xint); fi
+            timeout 90 java "${flags[@]}" -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.AtomicDeploymentPublicationWitness | grep -Fx 'ATOMIC_PUBLICATION_HOST_WITNESS_PASS rounds=256 observations=33280 commits=128 aborts=128'
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
