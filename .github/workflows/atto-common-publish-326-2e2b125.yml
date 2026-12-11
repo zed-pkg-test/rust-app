@@ -1,0 +1,52 @@
+name: Atto Common actual SQLite durable scope reference
+on:
+  push:
+    branches: [ci/atto-common-publish-326-2e2b125-20261211]
+    paths: ['.github/workflows/atto-common-publish-326-2e2b125.yml']
+permissions: {contents: read}
+env:
+  SOURCE_HEAD: 2e2b125313db363c36ea32a4a9bb2e0b67d7bd0a
+  SOURCE_TREE: fb624969c1b4da9569bda79b9971ee08019e280f
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-common-source.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+      - name: Execute real SQLite crash and multi-process reservations
+        working-directory: source
+        env:
+          CXX: ${{ matrix.cxx }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters verification/durable_scope_sqlite_v1.cpp)" = 2b84018be12abf7a81f47891464f2bf192013778
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          for mode in strict sanitizer; do
+            flags=(-O2)
+            if [[ "$mode" == sanitizer ]]; then flags=(-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie); fi
+            "$CXX" -std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Werror "${flags[@]}" verification/durable_scope_sqlite_v1.cpp -lsqlite3 -o "$work/test"
+            mkdir "$work/$mode"
+            "$work/test" "$work/$mode" | tee "$work/result"
+            grep -Fx 'ATOMIC_PUBLICATION_SQLITE_PASS stale_generation=2 stale_epoch=1 stale_scope=1 crash_before=1 lost_ack=1 competing_winners=1 competing_losers=1' "$work/result"
+            grep -Fx 'DURABLE_SCOPE_SQLITE_PASS concurrent=128 crash_before=1 lost_ack=1 stale_cas=1 exhausted=1 missing_authority=2' "$work/result"
+          done
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
