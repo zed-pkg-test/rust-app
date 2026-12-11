@@ -1,0 +1,40 @@
+name: LLVM current native logical-unit path census
+on:
+  push:
+    branches: ['ci/llvm2055-index-current-20261211']
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 178354dafc9dfb0cc6eac80c2aa68d093d9a4a30
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 178354dafc9dfb0cc6eac80c2aa68d093d9a4a30
+          test "$(git rev-parse 'HEAD^{tree}')" = dfa2295275553f3b08ff08b22959c58b19b1261a
+          test "$(git hash-object tests/native_index_unit_path_test.cpp)" = 03da087e145851d813f870d3997e33acf84a6c55
+          git fsck --full
+      - name: Strict native and sanitizer census
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -Isrc/main/cpp tests/native_index_unit_path_test.cpp -o "$RUNNER_TEMP/index"
+          "$RUNNER_TEMP/index"
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc/main/cpp tests/native_index_unit_path_test.cpp -o "$RUNNER_TEMP/index-san"
+          "$RUNNER_TEMP/index-san"
+      - name: Build current CMake target and run registered test
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y llvm-19-dev clang-19 lld-19 ninja-build libssl-dev libzstd-dev binutils
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+          cmake --build "$RUNNER_TEMP/build" --target atto-native-index-unit-path-test oreslang-llvmc --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" -R '^native_index_unit_path_census$' --output-on-failure --no-tests=error
+          git diff --exit-code HEAD --
