@@ -1,0 +1,58 @@
+name: Atto Forge exhaustive declaration identity
+on:
+  push:
+    branches: [ci/atto-forge-unicode-1083-4cfd2df-20261211]
+    paths: ['.github/workflows/atto-forge-unicode-1083-4cfd2df.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_HEAD: 4cfd2df8a9c4fd373932ecf0260b6cb3c375b1cf
+  SOURCE_TREE: a7b5cb4460acabd17dd75b716e43d56bc18fb73b
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+    steps:
+      - name: Fetch exact public source without credentials
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+      - name: Execute original corpus and exhaustive Unicode encoder
+        working-directory: source
+        env:
+          CXX: ${{ matrix.cxx }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters tests/declaration_identity_unicode_census.cpp)" = 6451245736e1cf413bf82d833cba50425ce583a1
+          bash tests/declaration_identity_census.sh
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          for mode in strict sanitizer; do
+            flags=(-O2)
+            if [[ "$mode" == sanitizer ]]; then flags=(-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie); fi
+            "$CXX" -std=c++20 -Wall -Wextra -Wconversion -Wpedantic -Werror "${flags[@]}" -I. tests/declaration_identity_unicode_census.cpp -o "$work/census"
+            "$work/census" | tee "$work/result"
+            grep -Fx 'DECL_ID_UNICODE accepted=1112031 controls=33 invalid_scalars=2048 widths=[95, 1920, 61440, 1048576]' "$work/result"
+          done
+      - name: Preserve original wire proof
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3=4.8.12-3.1build1
+          test "$(git hash-object verification/formal/run-identity-wire-framing.sh)" = 0ecbb79c4c2e03d619acfb99cde91e0080dc617a
+          bash verification/formal/run-identity-wire-framing.sh
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
