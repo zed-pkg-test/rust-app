@@ -16,11 +16,11 @@ jobs:
         run: |
           set -euo pipefail
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 22598dc2b2d9a332754932c05112e8dcd4c4b1db
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git c0599a11c6aeeaf3f1e479e052cac75bf5d604bf
           git -C source checkout -q --detach FETCH_HEAD
           cd source
-          test "$(git rev-parse HEAD)" = 22598dc2b2d9a332754932c05112e8dcd4c4b1db
-          test "$(git rev-parse HEAD^{tree})" = 7903510db7124f9d22877d05dd9b1fb30d4c1fc4
+          test "$(git rev-parse HEAD)" = c0599a11c6aeeaf3f1e479e052cac75bf5d604bf
+          test "$(git rev-parse HEAD^{tree})" = 8f103d2fc49c30de35e7a513d081c359b125e77d
           test "$(git hash-object tests/atto_lru_junit_gate.py)" = 1ae66b37b8001d26b9a16fa4c0f15be0848dc687
           test "$(git hash-object tests/test_atto_lru_junit_gate.py)" = e41ec629435f5dbd619d5b88c1a3605ac36dd421
           python3 -m unittest discover -s tests -p test_atto_lru_junit_gate.py -v
