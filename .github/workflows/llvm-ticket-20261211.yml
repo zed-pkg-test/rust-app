@@ -15,10 +15,10 @@ jobs:
         run: |
           set -euo pipefail
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git bcb2492c1932caf2c54ec4c41885184d4eb7a4be
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 6becf148ac4a2455cf1703f8452ce774f2b9df17
           git -C source checkout -q --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = bcb2492c1932caf2c54ec4c41885184d4eb7a4be
-          test "$(git -C source rev-parse HEAD^{tree})" = 7621c9db6792cbfb7dec52115a134c6d6c314992
+          test "$(git -C source rev-parse HEAD)" = 6becf148ac4a2455cf1703f8452ce774f2b9df17
+          test "$(git -C source rev-parse HEAD^{tree})" = fa41f4bbc44b311ef809f4949e0b1035faeae200
           git -C source fsck --full
           test "$(git -C source hash-object src/main/cpp/oreslang/main.cpp)" = 45d4b5f3205d707e836f1c768f94a794d536602c
           test "$(git -C source hash-object src/main/cpp/oreslang/backend/TypedOverflowRecoveryV1.hpp)" = 87ae30864d052924c421b7b0210b597dcec500bc
