@@ -1,0 +1,48 @@
+name: HDL nested recovery RTL public replay
+on:
+  push:
+    branches: ['ci/hdl-nested-recovery-214-20261211']
+permissions:
+  contents: read
+jobs:
+  rtl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify immutable public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.hdl.git 0c272dafef9e22c7454386070b2687dd8b9b8d59
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 0c272dafef9e22c7454386070b2687dd8b9b8d59
+          git -C source fsck --full
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git -C source hash-object .github/workflows/nested-recovery-rtl-reference.yml)" = a17550212504afb3218bbe59861def7e08e2a3c4
+      - name: Simulate actual full-width RTL and prove reduced-width miter
+        env:
+          EXPECTED_HEAD: 0c272dafef9e22c7454386070b2687dd8b9b8d59
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object rtl/atto_nested_recovery_ref.sv)" = 4c3375e915f175da2ed2a0bcd7b7b513d4ce4e7f
+          test "$(git hash-object tests/formal/nested-recovery-oracle.py)" = 3c43c68d693cb5da106a4bcc35c0921c70fb7050
+          test "$(git hash-object tests/formal/nested-recovery-tb.sv)" = 2e99a0e32ca0cd87936a722e60d40cc8afef7233
+          test "$(git hash-object tests/formal/nested-recovery-miter.sv)" = 41ac79e6c60c1ba182d967c774be4052ed2400be
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends iverilog yosys
+          python3 tests/formal/nested-recovery-oracle.py "$RUNNER_TEMP/vectors"
+          test "$(wc -l < "$RUNNER_TEMP/vectors")" -eq 85683
+          iverilog -g2012 -s nested_recovery_tb -o "$RUNNER_TEMP/rtl" rtl/atto_nested_recovery_ref.sv tests/formal/nested-recovery-tb.sv
+          vvp "$RUNNER_TEMP/rtl" +vectors="$RUNNER_TEMP/vectors" | tee "$RUNNER_TEMP/rtl.log"
+          grep -Fx 'HDL_NESTED_RECOVERY_RTL_PASS cases=85683' "$RUNNER_TEMP/rtl.log"
+          yosys -Q -p 'read_verilog -sv rtl/atto_nested_recovery_ref.sv tests/formal/nested-recovery-miter.sv; prep -top nested_recovery_miter -flatten; sat -verify -prove ok 1 -show-inputs' | tee "$RUNNER_TEMP/proof.log"
+          grep -F 'SAT proof finished - no model found: SUCCESS!' "$RUNNER_TEMP/proof.log"
+          sed "s/result = prior;/result = 0;/" rtl/atto_nested_recovery_ref.sv > "$RUNNER_TEMP/mutant.sv"
+          yosys -Q -p "read_verilog -sv $RUNNER_TEMP/mutant.sv tests/formal/nested-recovery-miter.sv; prep -top nested_recovery_miter -flatten; sat -prove ok 1 -show-inputs" > "$RUNNER_TEMP/mutation.log"
+          grep -F 'SAT proof finished - model found: FAIL!' "$RUNNER_TEMP/mutation.log"
+          echo 'HDL_NESTED_RECOVERY_MITER_PASS width=4 mutation=1'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
