@@ -14,24 +14,24 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git e303acb50e1b15b0d50356b8c33acc890afcb7ef
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 373db5ad32898bca9cea9ad016521f158ef69375
           git -C source checkout -q --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = e303acb50e1b15b0d50356b8c33acc890afcb7ef
+          test "$(git -C source rev-parse HEAD)" = 373db5ad32898bca9cea9ad016521f158ef69375
           git -C source fsck --full
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git -C source hash-object .github/workflows/actual-owner-storage-kani.yml)" = d86b281a22a5313303d795fc1f6c8fc5fd5c2719
+          test "$(git -C source hash-object .github/workflows/actual-owner-storage-kani.yml)" = c4be44653861d1bf6c1c1fdfe680f0501b1cea75
           test "$(git -C source hash-object formal/owner-storage-kani/Cargo.toml)" = 3816510aa088f108488b43ecf0ca0915c272644a
           test "$(git -C source hash-object src/layout.rs)" = 07b0ee1e5a9731bccb7617e6432e74f7d4114d6d
           test "$(git -C source hash-object src/owner_storage_v1.rs)" = dd49df474ae5c54ca841e7e0fbd972ce564920c1
       - name: Verify exact source and execute actual Rust regressions
         env:
-          EXPECTED: e303acb50e1b15b0d50356b8c33acc890afcb7ef
+          EXPECTED: 373db5ad32898bca9cea9ad016521f158ef69375
         working-directory: source
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object formal/owner_storage_kani.rs)" = 6db7ed7daef216c5f1dd53827c27abf91f7b3625
+          test "$(git hash-object formal/owner_storage_kani.rs)" = 920ad04d415b64fa815b633e97559dfc682b5876
           rustc --edition=2024 --test -D warnings tests/owner_storage_v1_standalone.rs -o "$RUNNER_TEMP/owner"
           "$RUNNER_TEMP/owner"
           bash tests/owner_storage_v1_compile_fail.sh
