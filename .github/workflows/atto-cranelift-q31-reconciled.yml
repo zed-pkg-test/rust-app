@@ -1,0 +1,63 @@
+name: Cranelift reconciled Q31 exact public reference
+on:
+  push:
+    branches: [ci/atto-cranelift-q31-reconciled-20261211]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      EXPECTED: ddc81b1efcf7bd08c3a2e4a62ce082a4f7b75599
+      TREE: 2fba7788ecae32064225493c3b17413e8f96c68b
+    steps:
+      - name: Fetch exact public revision, without credentials
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/q31-chunk-merge.smt2)" = dc0abf52ab3266145a48395c82a4082473a4a919
+          test "$(git hash-object tests/q31-chunk-merge-reference.c)" = 93b885e3930f74e2da00327a49f5fa080dbb1f60
+          test "$(git hash-object formal/q31-signed64-intermediates.smt2)" = 19dcd4b31425c0f07c38900c3107e9f37bd6023d
+          test "$(git hash-object .github/workflows/q31-chunk-merge-reference.yml)" = cc44fb35227a92e9d9897cf469ec1d1f0e106ee3
+          test "$(git hash-object .github/workflows/q31-signed64-intermediates.yml)" = 56000baa6e8ad05dc82735e18d4426296d9f478c
+      - name: Execute both reference proof obligations
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 -smt2 formal/q31-chunk-merge.smt2 > "$RUNNER_TEMP/merge.actual"
+          printf '%s\n' sat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/merge.expected"
+          diff -u "$RUNNER_TEMP/merge.expected" "$RUNNER_TEMP/merge.actual"
+          cat "$RUNNER_TEMP/merge.actual"
+          timeout 60 z3 -smt2 formal/q31-signed64-intermediates.smt2 > "$RUNNER_TEMP/limb.actual"
+          printf '%s\n' sat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/limb.expected"
+          diff -u "$RUNNER_TEMP/limb.expected" "$RUNNER_TEMP/limb.actual"
+          cat "$RUNNER_TEMP/limb.actual"
+      - name: Execute GCC, Clang and ASan UBSan host tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          for mode in gcc clang san; do
+            case "$mode" in
+              gcc) cc=gcc; flags=(-O2);;
+              clang) cc=clang; flags=(-O2);;
+              san) cc=clang; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+            esac
+            "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-chunk-merge-reference.c -o "$RUNNER_TEMP/q31-$mode"
+            out="$("$RUNNER_TEMP/q31-$mode")"
+            printf '%s\n' "$out"
+            test "$out" = "$(printf '%s\n' 'PASS inputs=880 merge_checks=11440 denials=10276' 'PASS pair_matrix=774400 pair_denials=766766 alias_checks=1548800' 'PASS boundary_pairs=24964 count_denials=13454 random_triples=250000')"
+          done
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo 'HOST_REFERENCE_ONLY_PASS'
