@@ -1,57 +1,9 @@
 name: Public native continuation and physical lifetime parity
 on:
   push:
-    branches: ['ci/public-continuation-parity-20261211']
+    branches: ['ci/public-llvm-lifetime-retry-20261211']
 permissions: {}
 jobs:
-  forge:
-    strategy:
-      fail-fast: false
-      matrix:
-        cxx: [g++, clang++]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      GIT_TERMINAL_PROMPT: '0'
-      GIT_CONFIG_NOSYSTEM: '1'
-      GIT_CONFIG_GLOBAL: /dev/null
-    steps:
-      - name: Fetch exact public source
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          mkdir src
-          cd src
-          git init --quiet
-          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 94b96e1e53292a1f7e8b17117b22de9ba74cc81d
-          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 94b96e1e53292a1f7e8b17117b22de9ba74cc81d
-          test "$(git rev-parse HEAD^{tree})" = 833e4dba411d48729b07a7d87eaf540b44646c30
-          git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test -z "$(git status --porcelain --untracked-files=all)"
-      - name: Execute original multi-lease oracle
-        env:
-          EXPECTED_HEAD: 94b96e1e53292a1f7e8b17117b22de9ba74cc81d
-          CXX: ${{ matrix.cxx }}
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/src"
-          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test -z "$(git status --porcelain --untracked-files=all)"
-          git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object tests/native_continuation_multi_lease_model.cpp)" = 9e6e60b86465398ba185689553e7e10960700b6d
-          test "$(git hash-object shared/oreslang/runtime/NativeSelectContinuationFence.hpp)" = b32c6f198d00cdcb1e40df40cb3829fcc2dc814c
-          for mode in optimized sanitized; do
-            flags=(-O2)
-            if [ "$mode" = sanitized ]; then flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all); fi
-            "$CXX" -std=c++20 -pthread -Wall -Wextra -Wpedantic -Werror "${flags[@]}" -Ishared tests/native_continuation_multi_lease_model.cpp -o "$RUNNER_TEMP/model"
-            timeout 120 "$RUNNER_TEMP/model" > "$RUNNER_TEMP/$mode.out" 2> "$RUNNER_TEMP/$mode.err"
-            test ! -s "$RUNNER_TEMP/$mode.err"
-            cat "$RUNNER_TEMP/$mode.out"
-            printf '%s\n' 'MULTI_LEASE_PASS initial=one profile=0 words=50625 steps=202500 calls=198804 two_held=18 partial_release=0 third_admission=10 stale_claims=648 exhausted=0' 'MULTI_LEASE_PASS initial=one profile=1 words=50625 steps=202500 calls=175390 two_held=22297 partial_release=2038 third_admission=2138 stale_claims=17093 exhausted=0' 'MULTI_LEASE_PASS initial=one profile=2 words=50625 steps=202500 calls=175390 two_held=143542 partial_release=22068 third_admission=2138 stale_claims=27006 exhausted=0' 'MULTI_LEASE_PASS initial=near_max profile=0 words=50625 steps=202500 calls=198804 two_held=18 partial_release=0 third_admission=10 stale_claims=645 exhausted=1171' 'MULTI_LEASE_PASS initial=near_max profile=1 words=50625 steps=202500 calls=175390 two_held=22297 partial_release=2038 third_admission=2138 stale_claims=17093 exhausted=53' 'MULTI_LEASE_PASS initial=near_max profile=2 words=50625 steps=202500 calls=175390 two_held=143542 partial_release=22068 third_admission=2138 stale_claims=27006 exhausted=2' | diff - "$RUNNER_TEMP/$mode.out"
-          done
-          git diff --exit-code HEAD --
-
   llvm:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -173,4 +125,4 @@ jobs:
               src/main/cpp/oreslang/runtime/NativeLogicalTrace.c \
               -o "build/actor-ledger-gate/source-trace-$tool"
             "build/actor-ledger-gate/source-trace-$tool"
-
+          done
