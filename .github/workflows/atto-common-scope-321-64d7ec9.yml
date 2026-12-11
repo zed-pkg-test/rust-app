@@ -1,0 +1,61 @@
+name: Atto Common exact durable scope and publication proof
+on:
+  push:
+    branches: [ci/atto-common-scope-321-64d7ec9-20261211]
+    paths: ['.github/workflows/atto-common-scope-321-64d7ec9.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_HEAD: 64d7ec9865320f1990e2adedd1323a7f9373a74e
+  SOURCE_TREE: 511e454c4d494c381394172cbde44a162011ecae
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [debug, release]
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-common-source.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+      - name: Execute bounded Rust schedules and mutation controls
+        working-directory: source
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          flags=()
+          if [[ "$PROFILE" == release ]]; then flags+=(-O); fi
+          rustc --edition=2021 -D warnings "${flags[@]}" --test verification/source_epoch_publication_v1.rs -o "$RUNNER_TEMP/model"
+          "$RUNNER_TEMP/model" --nocapture | tee "$RUNNER_TEMP/model.log"
+          grep -Fx 'EPOCH_FENCE_PASS schedules=2520 transitions=7364 mutants=5' "$RUNNER_TEMP/model.log"
+      - name: Replay all three exact SMT transcripts
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          check() {
+            test "$(git hash-object --no-filters "$1")" = "$2"
+            expected="$( { for ((i=0;i<$3;i++)); do echo unsat; done; for ((i=0;i<$4;i++)); do echo sat; done; } )"
+            actual="$(z3 "$1")"
+            test "$actual" = "$expected"
+            printf '%s\n%s\n' "$1" "$actual"
+          }
+          check verification/formal/source-epoch-inductive-v1.smt2 43c417fa74313c5b1bd05ef822d1e26abff9f2f2 9 4
+          check verification/formal/epoch-scope-restart-v1.smt2 d720b5adb64079c6c8ef4fa8b701d569f0fb500e 10 4
+          check verification/formal/durable-scope-allocation-v1.smt2 d1eed9fd2a8e993cede22dddee8ba39fee0feffd 10 5
+          echo SCOPE_PROOF_PASS obligations=29 controls=13
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
