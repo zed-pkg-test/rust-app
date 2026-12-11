@@ -1,0 +1,55 @@
+name: Downstream native-image runtime initialization witness
+on:
+  push:
+    branches: ['ci/public-java-downstream-native-init-20261211']
+permissions: {}
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch pinned public source and harness without credentials
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          fetch_public() {
+            mkdir "$1"
+            (
+              cd "$1"
+              git init --quiet
+              git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 "https://github.com/atto-lang/$2.git" "$3"
+              git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+              test "$(git rev-parse HEAD)" = "$3"
+              test "$(git rev-parse HEAD^{tree})" = "$4"
+              git log -1 --format='SOURCE_HEAD_TREE %H %T'
+              git diff --exit-code HEAD --
+            )
+          }
+          fetch_public compiler atto-source.java ca2e790530573536d0991e5b00e00543d0de1ca5 7062dcfdd19dcb0a34be0f0edc9477e4eb92dfc8
+          fetch_public suite atto-hot-loading-tests 1210604679ceaa7c36e6a10574be13c06e18fde9 47be402733f738a1c98fd58b457551ec0c59e8a1
+          test "$(git -C compiler hash-object src/main/resources/META-INF/native-image/dev.oreslang/oreslang/native-image.properties)" = d344b86ca5c223be4512b8f7f2ef740c499b752d
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - name: Execute downstream witness with explicit derived pin manifests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/suite"
+          printf '%s\n' 'ca2e790530573536d0991e5b00e00543d0de1ca5' > SOURCE_REF
+          printf '%s\n' '7062dcfdd19dcb0a34be0f0edc9477e4eb92dfc8' > SOURCE_TREE_REF
+          test "$(git diff --name-only | sort | tr '\n' ' ')" = 'SOURCE_REF SOURCE_TREE_REF '
+          git diff -- SOURCE_REF SOURCE_TREE_REF
+          export ORESLANG_SOURCE_DIR="$RUNNER_TEMP/compiler"
+          bash scripts/verify-native-image-component-version.sh "$ORESLANG_SOURCE_DIR/pom.xml"
+          bash scripts/native-proof.sh | tee "$RUNNER_TEMP/native-proof.log"
+          grep -Fx 'BUILD_KIND=AOT' "$RUNNER_TEMP/native-proof.log"
+          grep -Fx 'LIVE_UPGRADE_PROOF_PASS' "$RUNNER_TEMP/native-proof.log"
+          sha256sum target/live-upgrade-aot
+          git -C "$ORESLANG_SOURCE_DIR" diff --exit-code HEAD --
+          test "$(git diff --name-only | sort | tr '\n' ' ')" = 'SOURCE_REF SOURCE_TREE_REF '
