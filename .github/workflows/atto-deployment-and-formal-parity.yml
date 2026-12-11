@@ -1,0 +1,135 @@
+name: Atto deployment host and independent formal parity
+on:
+  push:
+    branches: [ci/atto-deployment-and-formal-parity-20261211]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: java
+            head: b386d3d7421a36d610b8228394522a1e1ed86469
+            tree: 820dd57dfababa7be34c83aa41c652edbce844ff
+            mode: q31
+          - backend: forge
+            head: b1796124c9342347f4d53ce0835f79502cdff092
+            tree: 42d322a41c2ac0c17195bca74ce966f2d5ec83a7
+            mode: ssa
+          - backend: llvm
+            head: f91f4909429b9cd874cbbbf6f84c86eafd5b7967
+            tree: 62c34b54c2146037e694717d7c4f871a10d00933
+            mode: fit
+          - backend: llvm
+            head: 57b2f7ce26296eeb054ed20eb17d87eb89d5ac05
+            tree: a36a19eb7e368e63302dcf284913ef45b5316048
+            mode: upgrade
+    env:
+      BACKEND: ${{ matrix.backend }}
+      EXPECTED: ${{ matrix.head }}
+      TREE: ${{ matrix.tree }}
+      MODE: ${{ matrix.mode }}
+    steps:
+      - name: Fetch exact public source without credentials
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Replay exact Q31 and signed-i64 lemmas
+        if: matrix.mode == 'q31' || matrix.mode == 'fit'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          if [ "$MODE" = q31 ]; then
+            test "$(git hash-object formal/q31-three-way-associativity.smt2)" = 6f3b36eb5faca3f4b98a6cb9b3f8bc54f5b182a7
+            test "$(git hash-object .github/workflows/q31-three-way-associativity.yml)" = f603056d37366ebed2ce52a6a84b3438c3383f03
+            timeout 60 z3 -smt2 formal/q31-three-way-associativity.smt2 > "$RUNNER_TEMP/actual"
+            printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          else
+            test "$(git hash-object formal/checked-i64-product-fit.smt2)" = f89c3c1dfbaec5c024649e40e81c1c9e0d654e29
+            test "$(git hash-object .github/workflows/checked-i64-product-fit.yml)" = 13767b25f021fd0ad96d1d4c94eb715243f259e2
+            timeout 60 z3 -smt2 formal/checked-i64-product-fit.smt2 > "$RUNNER_TEMP/actual"
+            printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat > "$RUNNER_TEMP/expected"
+          fi
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+      - name: Replay exact exceptional SSA model and four mutations
+        if: matrix.mode == 'ssa'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object .github/workflows/exceptional-ssa-proof.yml)" = 44692de2823bd958c876ff6acb456db148fd51c2
+          test "$(git hash-object verification/exceptional-ssa/exceptional_ssa.smt2)" = dc46c18f7de14e9ca670a749dd01e0b3aca950c9
+          test "$(git hash-object verification/exceptional-ssa/expected.txt)" = ed32e24a4c5f7a6b9d7eaf8cde4b120c10e3ce9d
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 -I - <<'PY'
+          from pathlib import Path
+          import subprocess
+          model = Path("verification/exceptional-ssa/exceptional_ssa.smt2").read_text()
+          expected = Path("verification/exceptional-ssa/expected.txt").read_text().splitlines()
+          if expected != ["unsat"] * 6 + ["sat"] * 4:
+              raise RuntimeError("unexpected canonical transcript")
+          def solve(source):
+              run = subprocess.run(["z3", "-in", "-smt2"], input=source, text=True, capture_output=True, timeout=60, check=True)
+              out = run.stdout.splitlines()
+              if run.stderr or len(out) != 10 or any(x not in ("sat", "unsat") for x in out):
+                  raise RuntimeError("invalid transcript")
+              return out
+          if solve(model) != expected:
+              raise RuntimeError("baseline mismatch")
+          mutants = [
+              ("ignore-fault", "(and running (not fault))", "running", 0),
+              ("ignore-running", "(and running (not fault))", "(not fault)", 0),
+              ("always-normal-value", "(ite normal v2 fallback)", "v2", 3),
+              ("earlier-ssa-value", "(ite normal v2 fallback)", "(ite normal v0 fallback)", 5),
+          ]
+          for name, old, new, index in mutants:
+              if model.count(old) != 1 or expected[index] != "unsat":
+                  raise RuntimeError("invalid mutation: " + name)
+              if solve(model.replace(old, new, 1))[index] != "sat":
+                  raise RuntimeError("undetected mutation: " + name)
+              print("EXCEPTIONAL_SSA_MUTANT_DETECTED", name)
+          print("EXCEPTIONAL_SSA_MODEL_PASS 6 UNSAT 4 SAT 4 MUTANTS ABSTRACT_ONLY")
+          PY
+      - name: Execute LLVM upgrade gate, transactional reference and checkpoint tests
+        if: matrix.mode == 'upgrade'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object tests/actor_hot_upgrade_gate_test.cpp)" = 408e598927394efcaad94f54c6e1bed64a2632f2
+          test "$(git hash-object tests/actor_hot_upgrade_transaction_model.cpp)" = 4334f11b2bba532e8ade6a1975961351ea0afbe7
+          test "$(git hash-object tests/native_counter_hot_upgrade_proof_test.cpp)" = 0e002ab4f3c0c5c380e36ecf51955320f5ec9ef5
+          test "$(git hash-object tests/native_actor_checkpoint_v1_test.cpp)" = 3e7233df8ba3e1c49b68315c3a8aed09c59226f9
+          test "$(git hash-object tests/native_source_actor_checkpoint_v1_test.cpp)" = 9133cdc8560ad75ca03ff9c80413407aec844b6c
+          for mode in gcc san; do
+            case "$mode" in
+              gcc) cc=g++; flags=(-O2);;
+              san) cc=clang++; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+            esac
+            for name in actor_hot_upgrade_gate_test actor_hot_upgrade_transaction_model native_counter_hot_upgrade_proof_test native_actor_checkpoint_v1_test native_source_actor_checkpoint_v1_test; do
+              "$cc" -std=c++17 -Wall -Wextra -Wpedantic -Werror -UNDEBUG -pthread "${flags[@]}" -Isrc/main/cpp "tests/$name.cpp" -lcrypto -o "$RUNNER_TEMP/$name"
+              ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 60 "$RUNNER_TEMP/$name"
+              echo "HOST_UPGRADE_TEST_PASS $mode $name"
+            done
+          done
+      - name: Verify source identity after execution
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo 'QUALIFICATION_HOST_ONLY_PASS'
