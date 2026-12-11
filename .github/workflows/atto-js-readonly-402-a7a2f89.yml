@@ -1,0 +1,70 @@
+name: Atto JS exact readonly runner and persistent compiler qualification
+on:
+  push:
+    branches: [ci/atto-js-readonly-402-a7a2f89-20261211]
+    paths: ['.github/workflows/atto-js-readonly-402-a7a2f89.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_HEAD: a7a2f894d94c5f7d53e37d343440502b0d415b16
+  SOURCE_TREE: a65a37a5db5d3a02271db4cc39fe8d100ef6e09b
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [readonly, persistent]
+    steps:
+      - name: Fetch exact public source without credentials
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Execute migrated Rust runner and original readonly compiler guest tests
+        if: ${{ matrix.lane == 'readonly' }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustc --version
+          npm run check
+          node --test tests/readonly-reference-v1.test.mjs tests/program-classes-v2.test.mjs
+          test "$(git hash-object verification/readonly_reference_boundaries.rs)" = 3596b8119fbabda5753cd530bca84a910ba67715
+          rustc --edition=2021 -D warnings --test verification/readonly_reference_boundaries.rs -o "$RUNNER_TEMP/readonly-tests"
+          "$RUNNER_TEMP/readonly-tests"
+          rustc --edition=2021 -D warnings verification/readonly_reference_boundaries.rs -o "$RUNNER_TEMP/readonly-runner"
+          timeout 180s "$RUNNER_TEMP/readonly-runner" js bin/oreslang-jsc.mjs | tee "$RUNNER_TEMP/readonly.log"
+          test "$(grep -c '^js|.*|GUEST_PASS$' "$RUNNER_TEMP/readonly.log")" = 6
+          test "$(grep -c '^js|.*|EXPECTED_REJECT$' "$RUNNER_TEMP/readonly.log")" = 10
+      - name: Execute persistent compiler regression and both solver transcripts
+        if: ${{ matrix.lane == 'persistent' }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --test tests/persistent-scalar-fragments.test.mjs tests/persistent-consumer-fragments.test.mjs tests/incremental-fragment-current.test.mjs tests/compiler-cache-current.test.mjs tests/compile-cached-scalar-unit.test.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          a="$(z3 -T:30 verification/formal/persistent-fragment-admission.smt2)"
+          b="$(z3 -T:30 verification/formal/persistent-consumer-fragment-admission.smt2)"
+          test "$a" = "$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat')"
+          test "$b" = "$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat')"
+          echo PERSISTENT_FORMAL_PASS checks=20
+          npm test
+      - name: Reverify immutable source
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
