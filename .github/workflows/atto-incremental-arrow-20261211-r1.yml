@@ -1,0 +1,111 @@
+name: Atto exact-head incremental inventory and native literal arrow
+on:
+  push:
+    branches: [ci/atto-incremental-arrow-20261211-r1]
+    paths: ['.github/workflows/atto-incremental-arrow-20261211-r1.yml']
+permissions:
+  contents: read
+env:
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  rust-inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SOURCE_HEAD: 77c46e3eedb705512e51128f1360aa575166cc0f
+      SOURCE_TREE: eabba80ce8ea87b94cab4aa9c0644ac96562ec09
+    steps:
+      - name: Fetch immutable public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='%H %T'
+      - name: Run exact Rust compiler and refresh tests
+        working-directory: source
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/rust-target
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.88.0 --profile minimal
+          cargo +1.88.0 test --locked --test incremental_build refresh_inventory_insert_remove_matches_independent_cone_oracle -- --exact --nocapture | tee "$RUNNER_TEMP/inventory.log"
+          grep -F '1 passed; 0 failed' "$RUNNER_TEMP/inventory.log"
+          cargo +1.88.0 test --locked --test incremental_build
+          cargo +1.88.0 test --locked --lib incremental::tests::target_scoped_edit_and_revert_cache_hits_execute_guests -- --exact --nocapture | tee "$RUNNER_TEMP/guest.log"
+          grep -F '1 passed; 0 failed' "$RUNNER_TEMP/guest.log"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+  llvm-arrow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      SOURCE_HEAD: c6f3a81234ad905add453edd4ee7ecfe2433c498
+      SOURCE_TREE: 64f34f4d1e4b1dd189acd9bc8b6da7c6cb4d66fd
+    steps:
+      - name: Fetch immutable public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='%H %T'
+      - name: Build actual compiler and native ownership parser test
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential cmake clang llvm-dev libssl-dev ninja-build
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc oreslang-native-ownership-bang-aliases-test --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error -R '^native_ownership_bang_aliases_parser_and_checker$'
+      - name: Execute actual source guests and diagnostic controls
+        working-directory: source
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          compiler="$RUNNER_TEMP/build/oreslang-llvmc"
+          positive() {
+            printf '%s\n' "$2" > "$work/$1.atto"
+            "$compiler" "$work/$1.atto" > "$work/$1.ll" 2> "$work/$1.err"
+            test -s "$work/$1.ll"
+            test ! -s "$work/$1.err"
+            for opt in 0 2; do
+              clang -x ir -O"$opt" "$work/$1.ll" -o "$work/guest"
+              status=0
+              timeout 10s "$work/guest" > "$work/stdout" 2> "$work/stderr" || status=$?
+              test "$status" -eq 42
+              test ! -s "$work/stdout"
+              test ! -s "$work/stderr"
+            done
+          }
+          positive typed 'pub fnc main(): int { let int a <- 42; return a; }'
+          positive inferred 'pub fnc main(): int { let a <- 42; return a; }'
+          positive assignment 'pub fnc main(): int { let int a = 0; set a <- 42; return a; }'
+          positive ordinary 'pub fnc main(): int { let int a = 0; set a = 42; return a; }'
+          positive bool 'pub fnc main(): int { let bool a <- false; set a <- true; return a ? 42 : 0; }'
+          for name in named compound; do
+            if [[ "$name" == named ]]; then
+              body='let b = 42; let a <- b; return a;'
+            else
+              body='let a <- 21 + 21; return a;'
+            fi
+            printf 'pub fnc main(): int { %s }\n' "$body" > "$work/$name.atto"
+            if "$compiler" "$work/$name.atto" > "$work/$name.ll" 2> "$work/$name.err"; then
+              echo "unexpected compiler success: $name"; exit 1
+            fi
+            test ! -s "$work/$name.ll"
+            grep -F 'E_OWNERSHIP: native arrow pilot requires intrinsic int or bool literal' "$work/$name.err"
+          done
+          echo 'LLVM_LITERAL_ARROW_GUEST_PASS executions=10 negative=2'
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
