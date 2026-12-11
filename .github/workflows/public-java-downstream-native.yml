@@ -1,7 +1,7 @@
 name: Downstream native-image runtime initialization witness
 on:
   push:
-    branches: ['ci/public-java-downstream-native-init-20261211']
+    branches: ['ci/public-java-runtime-union-20261211']
 permissions: {}
 jobs:
   witness:
@@ -29,9 +29,9 @@ jobs:
               git diff --exit-code HEAD --
             )
           }
-          fetch_public compiler atto-source.java ca2e790530573536d0991e5b00e00543d0de1ca5 7062dcfdd19dcb0a34be0f0edc9477e4eb92dfc8
-          fetch_public suite atto-hot-loading-tests 1210604679ceaa7c36e6a10574be13c06e18fde9 47be402733f738a1c98fd58b457551ec0c59e8a1
-          test "$(git -C compiler hash-object src/main/resources/META-INF/native-image/dev.oreslang/oreslang/native-image.properties)" = d344b86ca5c223be4512b8f7f2ef740c499b752d
+          fetch_public compiler atto-source.java 5b798e00d4faff2898e466a2689af45fc1cc5379 c660837718a9f8f376ad16af05ce6e48e9b5a6e7
+          fetch_public suite atto-hot-loading-tests 937c3314cc5a4946393c80d73dfd2b9eb72ae49f 3794349133c1ae27005412e02df3960c5a977c53
+          test "$(git -C compiler hash-object src/main/resources/META-INF/native-image/dev.oreslang/oreslang/native-image.properties)" = 9e2b5b2c95e5efd24a556058b5cfd941f4f2c7c0
       - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
         with:
           version: '25.3'
@@ -41,8 +41,8 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/suite"
-          printf '%s\n' 'ca2e790530573536d0991e5b00e00543d0de1ca5' > SOURCE_REF
-          printf '%s\n' '7062dcfdd19dcb0a34be0f0edc9477e4eb92dfc8' > SOURCE_TREE_REF
+          printf '%s\n' '5b798e00d4faff2898e466a2689af45fc1cc5379' > SOURCE_REF
+          printf '%s\n' 'c660837718a9f8f376ad16af05ce6e48e9b5a6e7' > SOURCE_TREE_REF
           test "$(git diff --name-only | sort | tr '\n' ' ')" = 'SOURCE_REF SOURCE_TREE_REF '
           git diff -- SOURCE_REF SOURCE_TREE_REF
           export ORESLANG_SOURCE_DIR="$RUNNER_TEMP/compiler"
