@@ -114,9 +114,11 @@ jobs:
             "$RUNNER_TEMP/record" mixed | od -An -v -tx1 | tr -d ' \n' > "$RUNNER_TEMP/observed"
             printf '410020202d3932323333373230333638353437373538303820747275650a' > "$RUNNER_TEMP/expected"
             cmp "$RUNNER_TEMP/observed" "$RUNNER_TEMP/expected"
-            test "$("$RUNNER_TEMP/record" edge | wc -c | tr -d ' ')" = 65536
+            actual="$("$RUNNER_TEMP/record" edge | wc -c | tr -d ' ')"
+            test "$actual" = 65536
             for control in too-big bad-handle bad-count empty; do
-              test "$("$RUNNER_TEMP/record" "$control" | wc -c | tr -d ' ')" = 0
+              actual="$("$RUNNER_TEMP/record" "$control" | wc -c | tr -d ' ')"
+              test "$actual" = 0
             done
             echo "DYNAMIC_RECORD_BOUNDARY_PASS compiler=$cc cases=6"
           done
