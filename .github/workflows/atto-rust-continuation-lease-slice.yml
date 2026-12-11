@@ -1,0 +1,31 @@
+name: Atto Rust exact continuation lease proof
+on:
+  push:
+    branches: [ci/atto-rust-continuation-lease-slice-20261211]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Execute exact public proof
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git c57281565ee9e2a06c4c0d30773f3bf7d6e5f5b5
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = c57281565ee9e2a06c4c0d30773f3bf7d6e5f5b5
+          test "$(git rev-parse HEAD^{tree})" = 4789ead3de35d6cb477b1ad474c5f43973fc4321
+          test "$(git hash-object formal/ContinuationLease.smt2)" = 0864fdb4fc72e94b12c0433fe8539e2c02e6dfe1
+          test "$(git hash-object .github/workflows/continuation-lease-model.yml)" = 7c94f0311dc7024ae41ae87dbfc4c16955ad284d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          timeout 60 z3 formal/ContinuationLease.smt2 > "$RUNNER_TEMP/proof" 2> "$RUNNER_TEMP/err"
+          test ! -s "$RUNNER_TEMP/err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/proof"
+          cat "$RUNNER_TEMP/proof"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
