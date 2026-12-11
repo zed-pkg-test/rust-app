@@ -1,0 +1,40 @@
+name: Atto Java exact inventory census
+on:
+  push:
+    branches: [ci/atto-java-inventory-20261211-r1]
+    paths: ['.github/workflows/atto-java-inventory-20261211-r1.yml']
+permissions: {contents: read}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  SOURCE_HEAD: f5553eea9586476d028dc53561d192a64d860c9a
+  SOURCE_TREE: c88912081dab7bf1f53fd48558f3f1b3fb4a243b
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Exact public checkout
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.java.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='%H %T'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - name: Execute actual compiler census and baseline regression
+        working-directory: source
+        run: |
+          set -euo pipefail
+          mvn -B -ntp -DfailIfNoTests=true '-Dtest=IncrementalInventoryCensusTest,IncrementalCleanGraphDifferentialTest' test | tee "$RUNNER_TEMP/inventory.log"
+          grep -F 'JAVA_INVENTORY_PASS transitions=384 rollback=384' "$RUNNER_TEMP/inventory.log"
+          grep -F 'Tests run: 2, Failures: 0, Errors: 0, Skipped: 0' "$RUNNER_TEMP/inventory.log"
+          git diff --exit-code HEAD --
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
