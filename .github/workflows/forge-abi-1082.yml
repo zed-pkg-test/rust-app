@@ -1,0 +1,43 @@
+name: Forge ABI matrix public replay
+on:
+  push:
+    branches: ['ci/forge-abi-1082-20261211']
+permissions:
+  contents: read
+jobs:
+  abi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify immutable public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git f47693a8ad3f6d6f11558a0ee68b88edd13134c4
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = f47693a8ad3f6d6f11558a0ee68b88edd13134c4
+          git -C source fsck --full
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git -C source hash-object .github/workflows/typed-recovery-abi-matrix.yml)" = d6e74af34e71d220caaf178a2b3cb4b7d323e77d
+      - name: Build actual Forge and execute ABI matrix
+        env:
+          EXPECTED_HEAD: f47693a8ad3f6d6f11558a0ee68b88edd13134c4
+          GIT_TERMINAL_PROMPT: '0'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/typed_recovery_abi_probe.S)" = 3c482ee634f7ea8dec6f765316ebc51f2642a489
+          test "$(git hash-object verification/check_typed_recovery_abi.py)" = ef410c9d7f706e3f56a704dd4a610602f6002a1f
+          test "$(git hash-object verification/typed_recovery_abi_matrix.sh)" = ec457aaf6c7dbcf17a6dc23a3384d2b1fa9fb3dc
+          test "$(git hash-object compiler/typed_recovery_native_v1.hpp)" = b5d09b1a4a6749f3d6899834d856df6c72f31de6
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oresforge --parallel 2
+          git init -q "$RUNNER_TEMP/corpus"
+          git -C "$RUNNER_TEMP/corpus" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9b092f4281961405e9e1a872f73b35101ca471c8
+          git -C "$RUNNER_TEMP/corpus" checkout -q --detach FETCH_HEAD
+          bash verification/typed_recovery_abi_matrix.sh "$RUNNER_TEMP/build/oresforge" "$RUNNER_TEMP/corpus/fixtures/nested-typed-recovery/v3" | tee "$RUNNER_TEMP/abi.log"
+          test "$(grep -c '^FORGE_ABI_MATRIX_PASS ' "$RUNNER_TEMP/abi.log")" = 4
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
