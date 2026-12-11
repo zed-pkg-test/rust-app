@@ -6,8 +6,8 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE_HEAD: 074af6b3f802a119fbb7d8a28d6d01155e5bf862
-  SOURCE_TREE: 57fec488545297298ae8f36f9cc65420bf4457ae
+  SOURCE_HEAD: e9584a8968ec4ad7efd4bf8a1aa1f008ae71ad92
+  SOURCE_TREE: 5e84189a45d8dfd3389c322e7f7df98fc3a199e7
   GIT_TERMINAL_PROMPT: '0'
 jobs:
   qualify:
@@ -28,6 +28,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+          overwrite-settings: false
       - name: Run original standalone and 31 real ActorRuntime JUnit gates
         working-directory: source
         run: |
