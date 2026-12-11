@@ -14,16 +14,16 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
           git init "$RUNNER_TEMP/source"
-          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git ba169415d29889e9449387e1945581d7f458615f
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 836585a477f63ce18c15618e3e5c407837a57b80
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = ba169415d29889e9449387e1945581d7f458615f
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 9915d95d74bcb5068495ab93648a976e1a637237
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 836585a477f63ce18c15618e3e5c407837a57b80
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 8aa89d83e2d3f4e73f77bc810bbf7ac49acef642
           git -C "$RUNNER_TEMP/source" fsck --full
           test -z "$(git -C "$RUNNER_TEMP/source" status --porcelain)"
       - name: Verify exact source head and shared fixture
         working-directory: ${{ runner.temp }}/source
         env:
-          HEAD_SHA: ba169415d29889e9449387e1945581d7f458615f
+          HEAD_SHA: 836585a477f63ce18c15618e3e5c407837a57b80
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
@@ -33,7 +33,7 @@ jobs:
         working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "ba169415d29889e9449387e1945581d7f458615f"
+          test "$(git rev-parse HEAD)" = "836585a477f63ce18c15618e3e5c407837a57b80"
           test "$(git hash-object tests/fixtures/checked-i32-predicate-witness-composition.smt2)" = b32ecf0dd18167a526f4df49d056a45b842db69b
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends z3
@@ -44,7 +44,7 @@ jobs:
         working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "ba169415d29889e9449387e1945581d7f458615f"
+          test "$(git rev-parse HEAD)" = "836585a477f63ce18c15618e3e5c407837a57b80"
           test "$(git hash-object tests/fixtures/checked-i32-arithmetic-transfer.smt2)" = 13941bc7e62c09186f2efe9a906d00be3a4fa49a
           timeout 60s z3 tests/fixtures/checked-i32-arithmetic-transfer.smt2 > "$RUNNER_TEMP/arithmetic-transfer.log"
           printf '%s\n' unsat unsat unsat unsat unsat unsat sat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/arithmetic-transfer.log"
@@ -157,16 +157,16 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
           git init "$RUNNER_TEMP/source"
-          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 8065a41d18a92f0db288b567d658494576b9e695
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git b472c7a40fcd6d6e8088187a053bc18927ae3199
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 8065a41d18a92f0db288b567d658494576b9e695
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 68955c006c2f2bdde3e15aacb90f1fb3105e97de
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = b472c7a40fcd6d6e8088187a053bc18927ae3199
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 1b74d86a8a055cbd2bac81723f3b3c895dcf9aa4
           git -C "$RUNNER_TEMP/source" fsck --full
           test -z "$(git -C "$RUNNER_TEMP/source" status --porcelain)"
       - name: Verify exact source head and shared fixture
         working-directory: ${{ runner.temp }}/source
         env:
-          HEAD_SHA: 8065a41d18a92f0db288b567d658494576b9e695
+          HEAD_SHA: b472c7a40fcd6d6e8088187a053bc18927ae3199
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
@@ -176,7 +176,7 @@ jobs:
         working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "8065a41d18a92f0db288b567d658494576b9e695"
+          test "$(git rev-parse HEAD)" = "b472c7a40fcd6d6e8088187a053bc18927ae3199"
           test "$(git hash-object tests/fixtures/checked-i32-predicate-witness-composition.smt2)" = b32ecf0dd18167a526f4df49d056a45b842db69b
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends z3
@@ -187,7 +187,7 @@ jobs:
         working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "8065a41d18a92f0db288b567d658494576b9e695"
+          test "$(git rev-parse HEAD)" = "b472c7a40fcd6d6e8088187a053bc18927ae3199"
           test "$(git hash-object tests/fixtures/checked-i32-arithmetic-transfer.smt2)" = 13941bc7e62c09186f2efe9a906d00be3a4fa49a
           timeout 60s z3 tests/fixtures/checked-i32-arithmetic-transfer.smt2 > "$RUNNER_TEMP/arithmetic-transfer.log"
           printf '%s\n' unsat unsat unsat unsat unsat unsat sat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/arithmetic-transfer.log"
