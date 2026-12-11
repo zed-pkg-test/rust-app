@@ -1,0 +1,119 @@
+name: Atto deployment and lifetime reference qualification
+on:
+  push:
+    branches: [ci/atto-deploy-native-reference-parity-20261211]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: rs
+            mode: claim
+            head: 760e44e2b5f46fa081a183164404452fc1e20dc4
+            tree: 83527998551dfd2bad85ff7a959606b95d3bcddc
+          - backend: rs
+            mode: queue
+            head: e604e644b1552cffff3d0e93bc749ecc29045ae2
+            tree: 9fd63908684cb8ce6b5a70af86974c44320b90fb
+          - backend: net
+            mode: budget
+            head: 1c9d581a9018c958734f36ba73c7e8f5fe023aa3
+            tree: e3a0d25db35704e6b388c05a100c493835deffe4
+          - backend: cranelift
+            mode: route
+            head: 464e86b8ad7b84b6068f981d59b69c0347e88de0
+            tree: 329e68a0666788c716344f4eb03d56cc7cb21a8f
+          - backend: llvm
+            mode: actor
+            head: 0fc7c05cfc3882084990bc991d3805474e44102c
+            tree: cf41fd2afe186ae88f0779dae9300dcd1ba2b8bf
+    env:
+      BACKEND: ${{ matrix.backend }}
+      MODE: ${{ matrix.mode }}
+      EXPECTED: ${{ matrix.head }}
+      TREE: ${{ matrix.tree }}
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$EXPECTED"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$TREE"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Replay finite lifetime references
+        if: matrix.backend == 'rs'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          for flag in normal jitless; do
+            args=()
+            if [ "$flag" = jitless ]; then args+=(--jitless); fi
+            if [ "$MODE" = claim ]; then
+              node "${args[@]}" formal/verify_continuation_claim_generation.mjs | grep -Fx '{"scope":"SERIALIZED_ATOMIC_REFERENCE_ONLY","states":23,"transitions":529,"checks":4232,"mutants":{"staleWake":9,"foreignOwner":24,"staleLease":72,"cancelPark":6}}'
+            else
+              node "${args[@]}" formal/verify_ready_queue_credit.mjs | grep -Fx '{"scope":"SERIALIZED_QUEUE_REFERENCE_ONLY","states":208,"transitions":7488,"checks":74880,"mutants":{"stalePublish":96,"claimReserved":32,"earlyCredit":48}}'
+              node "${args[@]}" formal/verify_wake_handshake.mjs | grep -Fx '{"scope":"SERIALIZED_WAKE_HANDSHAKE_REFERENCE","states":20,"transitions":300,"checks":2700,"mutants":{"dropEarly":2,"earlyReady":2,"ignoreCancel":6}}'
+            fi
+          done
+      - name: Execute .NET owner budget Debug and Release
+        if: matrix.backend == 'net'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/cbc-owner-budget/Program.cs)" = 775010bc5126dbd7f3ade9962bae8dab71b8447b
+          mkdir -p "$RUNNER_TEMP/cbc-owner"
+          cp verification/cbc-owner-budget/{Program.cs,Reference.csproj} "$RUNNER_TEMP/cbc-owner/"
+          cd "$RUNNER_TEMP/cbc-owner"
+          printf '%s\n' '<configuration><packageSources><clear /></packageSources></configuration>' > NuGet.Config
+          dotnet --list-sdks
+          dotnet restore --configfile NuGet.Config
+          for config in Debug Release; do
+            dotnet run --no-restore -c "$config" | grep -Fx 'CBC_OWNER_BUDGET_PASS cases=2663424 accepted=63020 denied=2600404 races=128'
+          done
+      - name: Fetch pinned shared routing contract
+        if: matrix.mode == 'route' || matrix.mode == 'actor'
+        run: |
+          set -euo pipefail
+          git init common
+          git -C common -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-common-source.git f3d8fae75f0ff53ebeda66883e673684a378c4cf
+          git -C common checkout --detach FETCH_HEAD
+          test "$(git -C common rev-parse HEAD)" = f3d8fae75f0ff53ebeda66883e673684a378c4cf
+          test "$(git -C common rev-parse HEAD^{tree})" = 8f28e1698983d7c6714ec1795848c381bbdd1d6a
+          test "$(git -C common hash-object stdlib/core/deploy_route.atto)" = 4c9d662fa27630b4d45a18a32ab0bc2f96e3f6c3
+          test "$(git -C common hash-object contracts/v1/hot-deploy/bucket-vectors-v1.txt)" = a68933d2472f744b0ad668fe51460052844803d9
+          sudo apt-get update -qq
+          sudo apt-get install -y clang llvm llvm-dev cmake ninja-build libssl-dev
+      - name: Build and execute Cranelift compiled routing guests
+        if: matrix.mode == 'route'
+        working-directory: source
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/cranelift-target
+        run: |
+          set -euo pipefail
+          cargo test --locked --release --test integer_xor_linked_native
+          cargo build --locked --release --bin orescranelift
+          ATTO_COMMON_SOURCE="$GITHUB_WORKSPACE/common" ATTOC_CRANELIFT="$CARGO_TARGET_DIR/release/orescranelift" CC=clang OBJCOPY=llvm-objcopy bash scripts/test-atto-stdlib-deploy-route.sh
+      - name: Build LLVM and execute actual independent actor images
+        if: matrix.mode == 'actor'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cmake -G Ninja -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          ATTOLANG_LLVMC="$RUNNER_TEMP/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_COMMON_SOURCE="$GITHUB_WORKSPACE/common" timeout 1200 bash scripts/test-atto-actor-hot-deploy-v1.sh | tee "$RUNNER_TEMP/hot-deploy.log"
+          grep -Fx 'ATTO_ACTOR_HOT_DEPLOY_V1_GATE_PASS opt=0,2 sanitizers=asan,ubsan stdlib_guest=executed' "$RUNNER_TEMP/hot-deploy.log"
+      - name: Verify unchanged source
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
