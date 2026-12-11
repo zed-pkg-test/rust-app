@@ -1,0 +1,33 @@
+name: Public Atto escrow and accounting proof replay
+on:
+  push:
+    branches:
+      - 'ci/atto-escrow-public-proof-7f1e63b'
+permissions:
+  contents: read
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify public proof blobs and run
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git log -1 --format='%H %T'
+          test "$(git hash-object formal/escrow.mjs)" = 41f55385124575c514bba983b83599daecf164b9
+          test "$(git hash-object formal/incarnation.mjs)" = e6aebc18a7239677ac2a969bfce70e0734f8caca
+          test "$(git hash-object formal/pool-conservation-u64.smt2)" = 879293ebeb9a243975460776c02bc656f0e2fd6c
+          node --version
+          node formal/escrow.mjs | tee /tmp/escrow.json
+          node formal/incarnation.mjs | tee /tmp/inc.json
+          node -e 'const e=require("/tmp/escrow.json"),i=require("/tmp/inc.json"); if(e.checked!==20800||e.states!==400||Object.keys(e.kills).length!==6||Object.values(e.kills).some(n=>n<=0)||i.checks!==358400||i.states!==2800||Object.keys(i.kills).length!==7||Object.values(i.kills).some(n=>n<=0))process.exit(1)'
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -version
+          z3 -T:60 formal/pool-conservation-u64.smt2 | tee /tmp/pool.txt
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat > /tmp/expected.txt
+          diff -u /tmp/expected.txt /tmp/pool.txt
