@@ -7,9 +7,6 @@ jobs:
   parent:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    defaults:
-      run:
-        working-directory: ${{ runner.temp }}/source
     steps:
       - name: Fetch exact public candidate and verify tree
         working-directory: ${{ github.workspace }}
@@ -24,6 +21,7 @@ jobs:
           git -C "$RUNNER_TEMP/source" fsck --full
           test -z "$(git -C "$RUNNER_TEMP/source" status --porcelain)"
       - name: Verify exact source head and shared fixture
+        working-directory: ${{ runner.temp }}/source
         env:
           HEAD_SHA: ba169415d29889e9449387e1945581d7f458615f
         run: |
@@ -32,6 +30,7 @@ jobs:
           test "$(git hash-object tests/fixtures/checked-i32-guard-boundary-matrix-v1.json)" = 55976da3e81412321747a07e8318585d3fa3c340
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Replay common abstract predicate witness proof
+        working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "ba169415d29889e9449387e1945581d7f458615f"
@@ -42,6 +41,7 @@ jobs:
           timeout 60s z3 tests/fixtures/checked-i32-predicate-witness-composition.smt2 > "$RUNNER_TEMP/predicate-witness.log"
           printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/predicate-witness.log"
       - name: Replay common fixed-width arithmetic transfer proof
+        working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "ba169415d29889e9449387e1945581d7f458615f"
@@ -97,12 +97,15 @@ jobs:
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/signed-scale-64.log"
           echo 'ABSTRACT_I64_SIGNED_SCALE_ONLY 130 outcomes; NOT_BACKEND_CERTIFIED'
       - name: Check independent fixture oracle and rejection paths
+        working-directory: ${{ runner.temp }}/source
         run: node --test tests/checked_i32_shared_matrix.test.mjs
       - name: Install LLVM
+        working-directory: ${{ runner.temp }}/source
         run: |
           sudo apt-get update
           sudo apt-get install -y llvm-19-dev clang-19 lld-19 ninja-build libssl-dev libzstd-dev binutils
       - name: Native and Wasm checked-scale reference (not Atto guests)
+        working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
           test "$(git hash-object tests/checked_i32_scale_reference.c)" = 515372fd9469733e8a1d78808a18081f8c8c66d1
@@ -119,6 +122,7 @@ jobs:
           done
           echo NATIVE_AND_WASM_REFERENCE_ONLY_NOT_ATTO_COMPILER
       - name: Execute production scale admission helper under UBSan
+        working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
           test "$(git hash-object src/main/cpp/oreslang/backend/CheckedI32Scale.hpp)" = e5a3a8c266a6f07581d89b2193ad195d243c94ff
@@ -128,6 +132,7 @@ jobs:
           grep -Fx 'LLVM_I32_SCALE_POLICY_PASS factors=131109 intervals=3630 witnesses=1966080' "$RUNNER_TEMP/scale-policy.log"
           grep -Fx 'LLVM_I32_NEGATIVE_SCALE_POLICY_PASS factors=32 intervals=3851 witnesses=2097503 controls=5' "$RUNNER_TEMP/scale-policy.log"
       - name: Build actual compiler and execute pinned source guests
+        working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
           ulimit -c 0
@@ -145,9 +150,6 @@ jobs:
   interval:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    defaults:
-      run:
-        working-directory: ${{ runner.temp }}/source
     steps:
       - name: Fetch exact public candidate and verify tree
         working-directory: ${{ github.workspace }}
@@ -162,6 +164,7 @@ jobs:
           git -C "$RUNNER_TEMP/source" fsck --full
           test -z "$(git -C "$RUNNER_TEMP/source" status --porcelain)"
       - name: Verify exact source head and shared fixture
+        working-directory: ${{ runner.temp }}/source
         env:
           HEAD_SHA: 8065a41d18a92f0db288b567d658494576b9e695
         run: |
@@ -170,6 +173,7 @@ jobs:
           test "$(git hash-object tests/fixtures/checked-i32-guard-boundary-matrix-v1.json)" = 55976da3e81412321747a07e8318585d3fa3c340
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Replay common abstract predicate witness proof
+        working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "8065a41d18a92f0db288b567d658494576b9e695"
@@ -180,6 +184,7 @@ jobs:
           timeout 60s z3 tests/fixtures/checked-i32-predicate-witness-composition.smt2 > "$RUNNER_TEMP/predicate-witness.log"
           printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/predicate-witness.log"
       - name: Replay common fixed-width arithmetic transfer proof
+        working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "8065a41d18a92f0db288b567d658494576b9e695"
@@ -235,6 +240,7 @@ jobs:
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/signed-scale-64.log"
           echo 'ABSTRACT_I64_SIGNED_SCALE_ONLY 130 outcomes; NOT_BACKEND_CERTIFIED'
       - name: Replay interval transfer monotonicity model and native reference
+        working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
           test "$(git hash-object tests/checked_i32_interval_domain.cpp)" = 7b23ec7ca898f8a17fa5f07c87cfa9d96a70b9dc
@@ -251,12 +257,15 @@ jobs:
           clang++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror tests/checked_i32_interval_domain.cpp -o "$RUNNER_TEMP/interval-sanitized"
           "$RUNNER_TEMP/interval-sanitized" | grep -Fx 'I32_INTERVAL_NATIVE_PASS refinements=186576 joins=110032 compositions=373152 exact_hulls=14352'
       - name: Check independent fixture oracle and rejection paths
+        working-directory: ${{ runner.temp }}/source
         run: node --test tests/checked_i32_shared_matrix.test.mjs
       - name: Install LLVM
+        working-directory: ${{ runner.temp }}/source
         run: |
           sudo apt-get update
           sudo apt-get install -y llvm-19-dev clang-19 lld-19 ninja-build libssl-dev libzstd-dev binutils
       - name: Native and Wasm checked-scale reference (not Atto guests)
+        working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
           test "$(git hash-object tests/checked_i32_scale_reference.c)" = 515372fd9469733e8a1d78808a18081f8c8c66d1
@@ -273,6 +282,7 @@ jobs:
           done
           echo NATIVE_AND_WASM_REFERENCE_ONLY_NOT_ATTO_COMPILER
       - name: Execute production scale admission helper under UBSan
+        working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
           test "$(git hash-object src/main/cpp/oreslang/backend/CheckedI32Scale.hpp)" = e5a3a8c266a6f07581d89b2193ad195d243c94ff
@@ -282,6 +292,7 @@ jobs:
           grep -Fx 'LLVM_I32_SCALE_POLICY_PASS factors=131109 intervals=3630 witnesses=1966080' "$RUNNER_TEMP/scale-policy.log"
           grep -Fx 'LLVM_I32_NEGATIVE_SCALE_POLICY_PASS factors=32 intervals=3851 witnesses=2097503 controls=5' "$RUNNER_TEMP/scale-policy.log"
       - name: Build actual compiler and execute pinned source guests
+        working-directory: ${{ runner.temp }}/source
         run: |
           set -euo pipefail
           ulimit -c 0
