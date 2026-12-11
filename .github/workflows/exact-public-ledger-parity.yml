@@ -1,0 +1,77 @@
+name: Exact public Java LLVM Rust ledger parity
+on:
+  push:
+    branches: ['ci/public-ledger-parity-20261211-0544']
+permissions: {}
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch exact public source commits without credentials
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          fetch_public() {
+            local backend="$1" commit="$2" tree="$3"
+            mkdir "$backend"
+            (
+              cd "$backend"
+              git init --quiet
+              git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$commit"
+              git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+              test "$(git rev-parse HEAD)" = "$commit"
+              test "$(git rev-parse HEAD^{tree})" = "$tree"
+              git log -1 --format="SOURCE_HEAD_TREE $backend %H %T"
+              git diff --exit-code HEAD --
+            )
+          }
+          fetch_public llvm 090097e3c8a57248aac95d2b6d7928f50fdbd202 959e6fc38bb9f96898c87dbed24eb7226e7da7b5
+          fetch_public java 9c95e4e10fd3a4c123ae9ac25e265da2e9fdf24c 895736e4fcdea631b9bedf914618c1a87804c84a
+          fetch_public rs 90a4d8eda51bec9cf4792df9d21e4d426a989f67 a39fb6a90395a68910681786979247d573b0de94
+      - name: Execute LLVM host histories with GCC and Clang sanitizers
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llvm"
+          h=src/main/cpp/oreslang/runtime
+          test "$(git hash-object "$h/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object verification/reservation-concurrent-history.cpp)" = 85e226c02b3aee66a42bd7d0c06e5a7b9f17f04f
+          g++ --version
+          clang++ --version
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -I"$h" verification/reservation-concurrent-history.cpp -o "$RUNNER_TEMP/ledger"
+          timeout 90 "$RUNNER_TEMP/ledger" | grep -Fx 'LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -pthread -I"$h" verification/reservation-concurrent-history.cpp -o "$RUNNER_TEMP/ledger-san"
+          timeout 90 "$RUNNER_TEMP/ledger-san" | grep -Fx 'LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+          git diff --exit-code HEAD --
+      - name: Execute Java host histories in normal and interpreted JVM
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/java"
+          src=src/main/java/dev/atto/runtime/memory/MultiPoolReservationLedgerV1.java
+          test "$(git hash-object "$src")" = 316cf61e29f7dc42355d9d99633d376d560cac5c
+          test "$(git hash-object verification/MultiPoolConcurrentHistory.java)" = 7cd6e44916b17347f980e4556e0388a90afed978
+          java -version
+          mkdir -p "$RUNNER_TEMP/classes"
+          javac --release 17 -Xlint:all -Werror -d "$RUNNER_TEMP/classes" "$src" verification/MultiPoolConcurrentHistory.java
+          for mode in default interpreted; do
+            flags=()
+            if test "$mode" = interpreted; then flags=(-Xint); fi
+            timeout 60 java "${flags[@]}" -cp "$RUNNER_TEMP/classes" MultiPoolConcurrentHistory | grep -Fx 'JAVA_LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296'
+          done
+          git diff --exit-code HEAD --
+      - name: Execute Rust host histories with both optimization profiles
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rs"
+          test "$(git hash-object src/multi_pool_reservation_ledger_v1.rs)" = daba2476d41e4848806ed8cbd4138e05161856d2
+          test "$(git hash-object verification/multi-pool-concurrent-history.rs)" = 8f454d52e35a85c583e4ddfa73b727cc30f2a0c3
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 -D warnings -C opt-level="$opt" -C overflow-checks=yes verification/multi-pool-concurrent-history.rs -o "$RUNNER_TEMP/history-$opt"
+            timeout 90 "$RUNNER_TEMP/history-$opt" | grep -Fx 'RUST_LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2'
+          done
+          git diff --exit-code HEAD --
