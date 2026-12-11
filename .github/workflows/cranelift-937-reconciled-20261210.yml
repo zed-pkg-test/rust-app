@@ -14,10 +14,10 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 9f214533f90be75dc7d63f78041853896eb50a14
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 7bfbf74ff11f8b5f34af4306d7b61b845c4cf930
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 9f214533f90be75dc7d63f78041853896eb50a14
-          test "$(git rev-parse HEAD^{tree})" = 521d89bdc0415cb741fe02f5345ccd6fc315896c
+          test "$(git rev-parse HEAD)" = 7bfbf74ff11f8b5f34af4306d7b61b845c4cf930
+          test "$(git rev-parse HEAD^{tree})" = 68658f64b95ed47702f711a4a9123d02ca6c161a
           git fsck --full
           test "$(git hash-object tests/parameterized_integer_entry_native.rs)" = d5d8e504626a648c1b77df509be3a77765e1662c
           test -z "$(git status --porcelain)"
