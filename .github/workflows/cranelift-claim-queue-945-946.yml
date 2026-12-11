@@ -1,0 +1,45 @@
+name: Cranelift scheduler reference exact public replay
+on:
+  push:
+    branches: ['ci/cranelift-claim-queue-945-946-20261211']
+permissions:
+  contents: read
+jobs:
+  claim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact public source and execute reference
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git ce7822751479605267143281387cc45b39fd6781
+          git -C source checkout -q --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = ce7822751479605267143281387cc45b39fd6781
+          test "$(git rev-parse HEAD^{tree})" = 5c5c7063f6586c3d4fd8a574d0cf10056a35ab29
+          test "$(git hash-object formal/verify_continuation_claim_generation.mjs)" = f866550e3d5fd2f76daaf8d2c645396cf5a2d95f
+          timeout 30s node formal/verify_continuation_claim_generation.mjs | tee "$RUNNER_TEMP/reference.json"
+          grep -Fx '{"scope":"SERIALIZED_ATOMIC_REFERENCE_ONLY","states":23,"transitions":529,"checks":4232,"mutants":{"staleWake":9,"foreignOwner":24,"staleLease":72,"cancelPark":6}}' "$RUNNER_TEMP/reference.json"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  queue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify exact public source and execute reference
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 842129cadfaa5d1725f6457fa0974f9158aaec07
+          git -C source checkout -q --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 842129cadfaa5d1725f6457fa0974f9158aaec07
+          test "$(git rev-parse HEAD^{tree})" = 9e096511073648cb17c1c7954ae5672d017818f4
+          test "$(git hash-object formal/verify_ready_queue_credit.mjs)" = 03a31d914318b8af77eaa2a1cced0fdd989fe396
+          timeout 30s node formal/verify_ready_queue_credit.mjs | tee "$RUNNER_TEMP/reference.json"
+          grep -Fx '{"scope":"SERIALIZED_QUEUE_REFERENCE_ONLY","states":208,"transitions":7488,"checks":74880,"mutants":{"stalePublish":96,"claimReserved":32,"earlyCredit":48}}' "$RUNNER_TEMP/reference.json"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
