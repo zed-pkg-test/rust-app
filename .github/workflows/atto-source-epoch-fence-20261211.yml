@@ -1,0 +1,59 @@
+name: Atto source epoch fence exact public model
+on:
+  push:
+    branches: [ci/atto-source-epoch-fence-20261211]
+    paths: ['.github/workflows/atto-source-epoch-fence-20261211.yml']
+permissions: {contents: read}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  SOURCE_HEAD: f64288b1ee445522b558ef52002d6e2ba4895439
+  SOURCE_TREE: 353427ff1867237b542f5057751bfa775ed55e86
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [debug, release]
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-common-source.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='%H %T'
+      - name: Execute model schedules and mutation controls
+        working-directory: source
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          flags=()
+          if [[ "$PROFILE" == release ]]; then flags+=(-O); fi
+          rustc --edition=2021 -D warnings "${flags[@]}" --test verification/source_epoch_publication_v1.rs -o "$RUNNER_TEMP/model"
+          "$RUNNER_TEMP/model" --nocapture | tee "$RUNNER_TEMP/result"
+          grep -Fx 'EPOCH_FENCE_PASS schedules=2520 transitions=7364 mutants=5' "$RUNNER_TEMP/result"
+      - name: Replay exact inductive and restart SMT proofs
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(git hash-object --no-filters verification/formal/source-epoch-inductive-v1.smt2)" = 43c417fa74313c5b1bd05ef822d1e26abff9f2f2
+          test "$(git hash-object --no-filters verification/formal/epoch-scope-restart-v1.smt2)" = d720b5adb64079c6c8ef4fa8b701d569f0fb500e
+          z3 verification/formal/source-epoch-inductive-v1.smt2 > "$RUNNER_TEMP/epoch-proof"
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\n' > "$RUNNER_TEMP/epoch-expected"
+          diff -u "$RUNNER_TEMP/epoch-expected" "$RUNNER_TEMP/epoch-proof"
+          z3 verification/formal/epoch-scope-restart-v1.smt2 > "$RUNNER_TEMP/scope-proof"
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\n' > "$RUNNER_TEMP/scope-expected"
+          diff -u "$RUNNER_TEMP/scope-expected" "$RUNNER_TEMP/scope-proof"
+          cat "$RUNNER_TEMP/epoch-proof" "$RUNNER_TEMP/scope-proof"
+          echo 'EPOCH_SMT_PASS checks=27'
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
