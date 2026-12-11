@@ -1,0 +1,168 @@
+name: Atto physical reclamation and scope proofs
+on:
+  push:
+    branches: [ci/atto-physical-reclaim-20261211]
+permissions:
+  contents: read
+jobs:
+  concurrent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public source and focused qualification
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 7dfd85916a65a9fc7ca75c5f76e53eeff71c77ef
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = 7dfd85916a65a9fc7ca75c5f76e53eeff71c77ef
+          test "$(git rev-parse HEAD^{tree})" = e3ec30efc5760e9781176000697f9191800b29f4
+          export EXPECTED=7dfd85916a65a9fc7ca75c5f76e53eeff71c77ef EXPECTED_HEAD=7dfd85916a65a9fc7ca75c5f76e53eeff71c77ef
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          h=src/main/cpp/oreslang/runtime
+          test "$(git hash-object --no-filters "$h/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object --no-filters "$h/MultiPoolScopedAllocationV1.hpp")" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          for p in tests/concurrent_scope.cpp tests/run_concurrent_scope.py; do
+            test "$(git hash-object --no-filters "$p")" = "$(git rev-parse "HEAD:$p")"
+          done
+          python3 tests/run_concurrent_scope.py "$h" tests/concurrent_scope.cpp | tee "$RUNNER_TEMP/reclaim.log"
+          grep -Fx 'CONCURRENT_SCOPE_MATRIX_PASS modes=3 rounds=768 mutants=3' "$RUNNER_TEMP/reclaim.log"
+          test "$(git hash-object --no-filters formal/reclaim_model.py)" = "$(git rev-parse HEAD:formal/reclaim_model.py)"
+          python3 formal/reclaim_model.py | tee "$RUNNER_TEMP/model.log"
+          grep -Fx 'RECLAIM_MODEL_PASS configs=256 states=12571 transitions=22584 mutants=3' "$RUNNER_TEMP/model.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  three-owner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public source and focused qualification
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 0e35889a5dff101e827cb0273d47c4fd59e46861
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = 0e35889a5dff101e827cb0273d47c4fd59e46861
+          test "$(git rev-parse HEAD^{tree})" = e2431bb8238983e060d25f95bfe4d6e5e37ee601
+          export EXPECTED=0e35889a5dff101e827cb0273d47c4fd59e46861 EXPECTED_HEAD=0e35889a5dff101e827cb0273d47c4fd59e46861
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          h=src/main/cpp/oreslang/runtime
+          test "$(git hash-object --no-filters "$h/MultiPoolReservationLedgerV1.hpp")" = 88677b213ef1f0fde8b7924d93df7208a49593d5
+          test "$(git hash-object --no-filters "$h/MultiPoolScopedAllocationV1.hpp")" = ef24c41f1b1bae1f0f8bae1050bd70ff4cd3257e
+          test "$(git hash-object --no-filters tests/three_owner_native.cpp)" = 202f55bee7998c4a5f72f22a61f7933c4d6ca7a7
+          test "$(git hash-object --no-filters tests/run_three_owner_native.py)" = 9e60859c18e5992d0f95150ff62a6a1d4d848aaa
+          python3 tests/run_three_owner_native.py "$h" tests/three_owner_native.cpp | tee "$RUNNER_TEMP/native.log"
+          grep -Fx 'THREE_OWNER_NATIVE_MATRIX_PASS modes=3 rounds=486 mutants=3' "$RUNNER_TEMP/native.log"
+          g++ -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=thread -fno-pie -no-pie -pthread -I"$h" tests/three_owner_native.cpp -o "$RUNNER_TEMP/tsan"
+          "$RUNNER_TEMP/tsan" | tee "$RUNNER_TEMP/tsan.log"
+          grep -Fx 'THREE_OWNER_NATIVE_PASS rounds=162 release_callbacks=486 denial_probes=2592 success=162 first_fail=162 second_fail=162' "$RUNNER_TEMP/tsan.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  error-root:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public source and focused qualification
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git c699251ef09c8b1fc647aa7b1fc392e78ef57df4
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = c699251ef09c8b1fc647aa7b1fc392e78ef57df4
+          test "$(git rev-parse HEAD^{tree})" = 01696b4ef157ba564ca45cfba6c02cbf25b0f79e
+          export EXPECTED=c699251ef09c8b1fc647aa7b1fc392e78ef57df4 EXPECTED_HEAD=c699251ef09c8b1fc647aa7b1fc392e78ef57df4
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "c699251ef09c8b1fc647aa7b1fc392e78ef57df4"
+          test "$(git hash-object src/main/cpp/oreslang/runtime/ErrorRootArenaV1.hpp)" = 3b50c1c47db9d55d1384a57e2b18139114fdb9a4
+          test "$(git hash-object tests/error_root_scope_exit_v1_test.cpp)" = fb066d3450d2cce2a8908cc2259c4a95acd74a2e
+          clang++ --version
+          for opt in '-O0' '-O2' '-O1 -fsanitize=address,undefined -fno-omit-frame-pointer'; do
+            clang++ -std=c++20 -Wall -Wextra -Werror -pedantic $opt -Isrc/main/cpp/oreslang/runtime tests/error_root_scope_exit_v1_test.cpp -o "$RUNNER_TEMP/error-root-scope"
+            "$RUNNER_TEMP/error-root-scope" | tee "$RUNNER_TEMP/error-root-scope.log"
+            grep -Fx 'PASS 2072 cases, 45346 assertions, 180 admitted, 1892 rejected; REFERENCE_ONLY' "$RUNNER_TEMP/error-root-scope.log"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  error-scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public source and focused qualification
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git eed3e1bd4297a26c626e6b69919f4dacab8bd573
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = eed3e1bd4297a26c626e6b69919f4dacab8bd573
+          test "$(git rev-parse HEAD^{tree})" = b9a9f3fced7eee9d400d299513595c3426b061c2
+          export EXPECTED=eed3e1bd4297a26c626e6b69919f4dacab8bd573 EXPECTED_HEAD=eed3e1bd4297a26c626e6b69919f4dacab8bd573
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          src=verification/error-scope-settlement-v1.cpp
+          for opt in 0 3; do
+            g++ -std=c++20 -Wall -Wextra -Werror -pedantic -O"$opt" "$src" -o "/tmp/settle-$opt"
+            "/tmp/settle-$opt"
+          done
+          clang++ -std=c++20 -Wall -Wextra -Werror -pedantic -O1 -fsanitize=address,undefined -fno-omit-frame-pointer "$src" -o /tmp/settle-san
+          /tmp/settle-san
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 verification/error-scope-settlement-v1.smt2 > "$RUNNER_TEMP/proof"
+          printf "%s\n" unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/proof"
+          echo ERROR_SCOPE_SMT_PASS_4_UNSAT_2_SAT
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  u64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact public source and focused qualification
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/source"
+          git init "$scratch"
+          GIT_TERMINAL_PROMPT=0 git -C "$scratch" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 3f0466540489cee3f0451c3f5cb4e56f7d1e859c
+          git -C "$scratch" checkout --detach FETCH_HEAD
+          cd "$scratch"
+          test "$(git rev-parse HEAD)" = 3f0466540489cee3f0451c3f5cb4e56f7d1e859c
+          test "$(git rev-parse HEAD^{tree})" = c17db522e6538ca84dacf9e99f5995ce1a7e9fb2
+          export EXPECTED=3f0466540489cee3f0451c3f5cb4e56f7d1e859c EXPECTED_HEAD=3f0466540489cee3f0451c3f5cb4e56f7d1e859c
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/cross-pool-u64-accounting.smt2)" = 983eacccf47f5f35d9c59e9d4aa4968d68e658b9
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 45s z3 -smt2 formal/cross-pool-u64-accounting.smt2 > "$RUNNER_TEMP/ledger-proof.out"
+          cat "$RUNNER_TEMP/ledger-proof.out"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/ledger-proof.out"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
