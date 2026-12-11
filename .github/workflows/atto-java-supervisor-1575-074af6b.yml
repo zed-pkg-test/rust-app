@@ -1,0 +1,40 @@
+name: Atto Java exact supervisor child admission
+on:
+  push:
+    branches: [ci/atto-java-supervisor-1575-074af6b-20261211]
+    paths: ['.github/workflows/atto-java-supervisor-1575-074af6b.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_HEAD: 074af6b3f802a119fbb7d8a28d6d01155e5bf862
+  SOURCE_TREE: 57fec488545297298ae8f36f9cc65420bf4457ae
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch immutable public source without credentials
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Run original standalone and 31 real ActorRuntime JUnit gates
+        working-directory: source
+        run: |
+          set -euo pipefail
+          EXPECTED_HEAD="$SOURCE_HEAD" bash scripts/verify-supervisor-escrow-runtime-bridge-v1.sh | tee "$RUNNER_TEMP/supervisor.log"
+          grep -Fx 'PASS exact-source supervisor runtime bridge: 31 real ActorRuntime JUnit tests, 0 failed/errored/skipped' "$RUNNER_TEMP/supervisor.log"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
