@@ -13,8 +13,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      SOURCE_HEAD: 27fdbc897eb8d42a23a0c9b327ac544b68278c8b
-      SOURCE_TREE: bdb0ae8a410a888a2d9e7a1c9fa74e3517a257d6
+      SOURCE_HEAD: 238e6b9d873d51016d7561bf773f954fd8c35a61
+      SOURCE_TREE: 31e600616d879dde80169337ca9661fb9eb1e1d6
     steps:
       - name: Fetch exact public source
         run: |
