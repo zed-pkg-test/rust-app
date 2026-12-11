@@ -2,8 +2,7 @@ name: Public Cranelift eight-PR stack proof qualification
 on:
   push:
     branches: ['atto-cranelift-stack-proof']
-permissions:
-  contents: read
+permissions: {}
 jobs:
   qualify:
     runs-on: ubuntu-24.04
@@ -15,13 +14,14 @@ jobs:
           set -euo pipefail
           git init source
           git -C source remote add origin https://github.com/atto-lang/atto-source.cranelift.git
-          git -C source fetch --no-tags --depth=1 origin c11663902184cc89f6f89a3187a515c29197120b
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 origin 286ba1d1336931d523b2add81c7533151bdb205a
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = c11663902184cc89f6f89a3187a515c29197120b
-          test "$(git -C source rev-parse HEAD^{tree})" = eea759053d9a5eaa07c431168119a4ee66262fc4
-          test "$(git -C source hash-object src/owner_storage_v1.rs)" = e09d5de8013ec8b0f747ad7aeb0e68198ad9393d
+          test "$(git -C source rev-parse HEAD)" = 286ba1d1336931d523b2add81c7533151bdb205a
+          test "$(git -C source rev-parse HEAD^{tree})" = 9453282c0fbb7d7e3f84327011926a01c2869419
+          test "$(git -C source hash-object src/owner_storage_v1.rs)" = 7c3477b12c6859447a380b6a06e2acab3714fb65
           test "$(git -C source hash-object formal/ContinuationLease.smt2)" = 0864fdb4fc72e94b12c0433fe8539e2c02e6dfe1
-          test "$(git -C source hash-object formal/OwnerPrefixTransactionV1.smt2)" = 1312c1df51b47b20d0c13942d3d7021ec15a8b2d
+          test "$(git -C source hash-object formal/OwnerPrefixTransactionV1.smt2)" = 50c3f4516a9ee30990a6772048caf7ada56fe666
           test "$(git -C source hash-object formal/OwnerScopeCancellationComposition.smt2)" = 075b8889307ed247f899250a63062b43f539baa2
           test "$(git -C source hash-object formal/OwnerScopeMonotoneScan.smt2)" = 9e5c8468f5b99034b839ae917410240522d2f9a8
       - name: Replay scheduler finite-state references
@@ -45,11 +45,36 @@ jobs:
           z3 -smt2 formal/ContinuationLease.smt2 > "$RUNNER_TEMP/lease.out"
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff -u - "$RUNNER_TEMP/lease.out"
           z3 -T:30 formal/OwnerPrefixTransactionV1.smt2 > "$RUNNER_TEMP/prefix.out"
-          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/prefix.out"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat unsat unsat unsat unsat sat | diff -u - "$RUNNER_TEMP/prefix.out"
           z3 -smt2 formal/OwnerScopeCancellationComposition.smt2 > "$RUNNER_TEMP/cancel.out"
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat | diff -u - "$RUNNER_TEMP/cancel.out"
           z3 -smt2 formal/OwnerScopeMonotoneScan.smt2 > "$RUNNER_TEMP/scan.out"
           printf '%s\n' unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/scan.out"
+      - name: Execute prefix mutation controls
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          s = Path("formal/OwnerPrefixTransactionV1.smt2").read_text()
+          mutants = [
+            ("capacity", "(bvult len cap) (distinct gen max) payload-ok", "(bvule len cap) (distinct gen max) payload-ok", 1),
+            ("wrap", "(distinct gen max) payload-ok))", "payload-ok))", 2),
+            ("partial-write", "(ite admitted (store (store data len a) (bvadd cap len) b) data)", "(ite admitted (store (store data len a) (bvadd cap len) b) (store data len a))", 3),
+            ("missing-second", "(store (store data len a) (bvadd cap len) b)", "(store data len a)", 4),
+            ("overwrite-prefix", "(store (store data len a) (bvadd cap len) b)", "(store (store (store data (_ bv0 64) a) len a) (bvadd cap len) b)", 5),
+            ("no-length", "(ite admitted (bvadd len one) len)", "len", 6),
+          ]
+          for name, old, new, q in mutants:
+              if s.count(old) != 1:
+                  raise SystemExit("nonunique mutation: " + name)
+              p = subprocess.run(["z3", "-in", "-smt2"], input=s.replace(old, new, 1), text=True, capture_output=True, timeout=60, check=True)
+              out = p.stdout.splitlines()
+              if p.stderr or len(out) != 14 or any(x not in ("sat", "unsat") for x in out) or out[q-1] != "sat":
+                  raise SystemExit(f"undetected mutation: {name}: {out} {p.stderr}")
+              print("OWNER_PREFIX_MUTANT_DETECTED", name, q)
+          PY
       - name: Replay finite cancellation references
         working-directory: ${{ runner.temp }}/source
         run: |
