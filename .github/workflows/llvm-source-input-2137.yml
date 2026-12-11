@@ -3,8 +3,7 @@ on:
   push:
     branches: ['ci/llvm-source-input-2137-exact-head-20261210']
     paths: ['.github/workflows/llvm-source-input-2137.yml']
-permissions:
-  contents: read
+permissions: {}
 jobs:
   source-input:
     runs-on: ubuntu-24.04
@@ -23,10 +22,12 @@ jobs:
           mkdir "$RUNNER_TEMP/atto-source-input"
           cd "$RUNNER_TEMP/atto-source-input"
           git init -q
-          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git b291fb318c452d3723144128c49a9dd9f893934a
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 6ccbeace5ec7b5d74afd641fd672de05813c4503
           git checkout --detach -q FETCH_HEAD
-          test "$(git rev-parse HEAD)" = b291fb318c452d3723144128c49a9dd9f893934a
+          test "$(git rev-parse HEAD)" = 6ccbeace5ec7b5d74afd641fd672de05813c4503
           test "$(git hash-object src/main/cpp/oreslang/frontend/SourceInput.hpp)" = 4b911d9748d1c0b73d385c2d393c5e495d704c48
+          test "$(git rev-parse HEAD^{tree})" = 5a76c2d4b2a17344e66d030105bedb053b6fae6b
+          git fsck --full
           git log -1 --format='EXACT_SOURCE_HEAD_TREE %H %T'
       - name: GCC exhaustive source admission corpus
         working-directory: ${{ runner.temp }}/atto-source-input
@@ -49,7 +50,7 @@ jobs:
       - name: Confirm source immutability
         working-directory: ${{ runner.temp }}/atto-source-input
         run: |
-          test "$(git rev-parse HEAD)" = b291fb318c452d3723144128c49a9dd9f893934a
+          test "$(git rev-parse HEAD)" = 6ccbeace5ec7b5d74afd641fd672de05813c4503
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='EXACT_SOURCE_HEAD_TREE_AFTER %H %T'
-          printf 'LLVM_SOURCE_INPUT_2137_EXACT_HEAD_PASS %s\n' b291fb318c452d3723144128c49a9dd9f893934a
+          printf 'LLVM_SOURCE_INPUT_2137_EXACT_HEAD_PASS %s\n' 6ccbeace5ec7b5d74afd641fd672de05813c4503
