@@ -15,10 +15,10 @@ jobs:
           git init source
           git -C source remote add origin https://github.com/atto-lang/atto-source.cranelift.git
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 origin 286ba1d1336931d523b2add81c7533151bdb205a
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 origin f2dfc94459105c138d1641dfc50a8899fbdaef1c
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 286ba1d1336931d523b2add81c7533151bdb205a
-          test "$(git -C source rev-parse HEAD^{tree})" = 9453282c0fbb7d7e3f84327011926a01c2869419
+          test "$(git -C source rev-parse HEAD)" = f2dfc94459105c138d1641dfc50a8899fbdaef1c
+          test "$(git -C source rev-parse HEAD^{tree})" = c648ed22828d06d3d15514a888476595c1b6cd80
           test "$(git -C source hash-object src/owner_storage_v1.rs)" = 7c3477b12c6859447a380b6a06e2acab3714fb65
           test "$(git -C source hash-object formal/ContinuationLease.smt2)" = 0864fdb4fc72e94b12c0433fe8539e2c02e6dfe1
           test "$(git -C source hash-object formal/OwnerPrefixTransactionV1.smt2)" = 50c3f4516a9ee30990a6772048caf7ada56fe666
