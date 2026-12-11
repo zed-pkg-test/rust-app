@@ -1,0 +1,90 @@
+name: Atto scoped native arrow and Lean replay
+on:
+  push:
+    branches: [ci/atto-scoped-arrow-lean-20261211-r2]
+    paths: ['.github/workflows/atto-scoped-arrow-lean-20261211-r2.yml']
+permissions:
+  contents: read
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      SOURCE_HEAD: 27fdbc897eb8d42a23a0c9b327ac544b68278c8b
+      SOURCE_TREE: bdb0ae8a410a888a2d9e7a1c9fa74e3517a257d6
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='%H %T'
+      - name: Build compiler and run ownership parser, scoped arrow and colon switch guests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential cmake clang llvm-dev libssl-dev ninja-build
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc oreslang-native-ownership-bang-aliases-test --parallel 2
+          for name in native_ownership_bang_aliases_parser_and_checker native_literal_binding_arrow_runtime native_scalar_colon_switch_runtime; do
+            ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error -V -R "^$name$"
+          done
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git status --porcelain=v1 --untracked-files=all
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+  common:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SOURCE_HEAD: cce93b034f4f03e4812b1e9a1c4d74e4b37cdc60
+      SOURCE_TREE: fd45d0ceb55e4f668c13280419c4231723f112a2
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-common-source.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='%H %T'
+      - name: Integrated reference regression and bounded SMT
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tests -p 'test_incremental*.py' -v
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          actual="$(z3 verification/formal/incremental-inventory-cone.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat sat sat sat)"
+      - name: Check unbounded Lean 4 theorems
+        working-directory: source
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl --fail --location --retry 3 --output "$work/lean.tar.zst" https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst
+          sha256sum "$work/lean.tar.zst"
+          tar --zstd -xf "$work/lean.tar.zst" -C "$work"
+          lean="$work/lean-4.19.0-linux/bin/lean"
+          "$lean" --version
+          cp verification/formal/incremental-inventory-cone.lean "$work/proof.lean"
+          (cd "$work" && "$lean" -DwarningAsError=true proof.lean) | tee "$work/lean.log"
+          if grep -E 'sorryAx|declaration uses .sorry.' "$work/lean.log"; then exit 1; fi
+          grep -Fx "'InventoryCone.inventory_union_cone' depends on axioms: [propext, Classical.choice, Quot.sound]" "$work/lean.log"
+          grep -Fx "'InventoryCone.fixed_inventory_union' depends on axioms: [propext, Classical.choice, Quot.sound]" "$work/lean.log"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git status --porcelain=v1 --untracked-files=all
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
