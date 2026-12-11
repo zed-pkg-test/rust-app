@@ -1,7 +1,7 @@
 name: Public managed and Rust continuation parity
 on:
   push:
-    branches: ['ci/public-cranelift-current-history-20261211']
+    branches: ['ci/public-cranelift-current-history-split-20261211']
 permissions: {}
 jobs:
   cranelift:
@@ -25,7 +25,13 @@ jobs:
           test "$(git rev-parse HEAD^{tree})" = d4b65b58fe886a2955b300759d5abf3e55572e36
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test -z "$(git status --porcelain --untracked-files=all)"
-      - name: Execute original host test commands
+      - name: Preserve full formatting gate
+        run: |
+          cd "$RUNNER_TEMP/src"
+          cargo fmt --all -- --check
+      - name: Execute supplemental focused histories even if unrelated formatting fails
+        if: ${{ !cancelled() }}
+
         env:
           EXPECTED_HEAD: ae407ef5c133df2a8e4b02c6e71eb691cf4dbf62
         run: |
@@ -35,7 +41,6 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           rustc --version
-          cargo fmt --all -- --check
           for opt in 0 3; do
             rustc --edition=2021 --test -D warnings -C opt-level="$opt" -C overflow-checks=yes tests/concurrent_completion_history.rs -o "$RUNNER_TEMP/history"
             timeout 120 "$RUNNER_TEMP/history" concurrent_completion_history --nocapture | tee "$RUNNER_TEMP/history-$opt.log"
