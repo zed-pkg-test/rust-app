@@ -1,0 +1,68 @@
+name: Rust current-main typed recovery qualification
+on:
+  push:
+    branches: ['ci/rust-recovery-main-1911-20261211']
+permissions:
+  contents: read
+jobs:
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Fetch immutable public Rust candidate
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git aaa0488314f34e69c5135bff9904d0e5c0211a4c
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = aaa0488314f34e69c5135bff9904d0e5c0211a4c
+          test "$(git -C source rev-parse HEAD^{tree})" = 59a5c68a00099c402661ae5177d3adbf0fb16d6b
+          git -C source fsck --full
+          test "$(git -C source hash-object src/typed_overflow_wasm_v1.rs)" = 0c7d78e5bbef4340795d626cbe2d08105d5c58a0
+          test "$(git -C source hash-object src/bin/attoc.rs)" = 0bfedec78df6d3aaf015a4a8aeb5e1a64cc635c5
+          test "$(git -C source hash-object src/lib.rs)" = 30bdbff9535116539fdce218f203c66dc7c50af7
+          test "$(git -C source hash-object tests/typed_overflow_wasm_v1.sh)" = 2133d84c5233dda4698f5681bb5008e8ff6d956a
+      - name: Build actual Rust compiler
+        env:
+          EXPECTED: aaa0488314f34e69c5135bff9904d0e5c0211a4c
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --version
+          cargo build --locked --release --bin attoc --target-dir "$RUNNER_TEMP/build"
+          sha256sum "$RUNNER_TEMP/build/release/attoc"
+      - name: Fetch public exact conformance fixture
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/fixture"
+          git -C "$RUNNER_TEMP/fixture" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9b092f4281961405e9e1a872f73b35101ca471c8
+          git -C "$RUNNER_TEMP/fixture" checkout --detach FETCH_HEAD
+      - name: Prove arithmetic guard formulas and reduced-width multiplication
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          test "$(git hash-object formal/typed_overflow_wasm_guard_v1.smt2)" = 13d5fc6e22a4b400c29d3e9c77331830801e0ac2
+          z3 -smt2 formal/typed_overflow_wasm_guard_v1.smt2 > "$RUNNER_TEMP/guard.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat > "$RUNNER_TEMP/guard.expected"
+          diff -u "$RUNNER_TEMP/guard.expected" "$RUNNER_TEMP/guard.actual"
+          echo 'RUST_GUARD_MODEL_PASS unsat=6 sat=4 mul_width=8'
+          test "$(git hash-object formal/typed_overflow_mul_fullwidth_v1.smt2)" = 55e32f13446a3dc0b26ccb8f555f615c8142def1
+          z3 -smt2 formal/typed_overflow_mul_fullwidth_v1.smt2 > "$RUNNER_TEMP/mul.actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/mul.expected"
+          diff -u "$RUNNER_TEMP/mul.expected" "$RUNNER_TEMP/mul.actual"
+          echo 'RUST_MUL_REFINEMENT_LEMMAS_PASS unsat=6 sat=3 width=64'
+      - name: Execute Rust-generated Wasm and rejection controls
+        working-directory: source
+        run: |
+          set -euo pipefail
+          bash tests/typed_overflow_wasm_v1.sh "$RUNNER_TEMP/build/release/attoc" "$RUNNER_TEMP/fixture/fixtures/nested-typed-recovery"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
