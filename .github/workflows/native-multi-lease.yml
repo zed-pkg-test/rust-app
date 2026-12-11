@@ -1,0 +1,40 @@
+name: Exact current native multi-lease retirement
+on:
+  push:
+    branches: ['ci/public-native-multi-lease-20261211']
+permissions: {}
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch exact public tree
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir src
+          cd src
+          git init --quiet
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 5ef6bac1ee4765be41e10a4f6e2a9cf31cb08dbd
+          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 5ef6bac1ee4765be41e10a4f6e2a9cf31cb08dbd
+          test "$(git rev-parse HEAD^{tree})" = 08409bd9daea2f85bb8f42f07456cf472b6b6362
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/native_actor_hot_upgrade_multi_lease_test.cpp)" = b65b1d114f2d4fbeea814dd0d261b98c57982932
+          test "$(git hash-object src/main/cpp/oreslang/runtime/NativeActorHotUpgradeGate.hpp)" = 7383a51eda7db2e8869e8053379481f932906fd3
+      - name: Execute GCC and Clang optimization and sanitizer matrix
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          for compiler in g++ clang++; do
+            for opt in 1 2; do
+              flags=(-std=c++17 -O"$opt" -g -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+              "$compiler" "${flags[@]}" -Isrc/main/cpp tests/native_actor_hot_upgrade_multi_lease_test.cpp -o "$RUNNER_TEMP/lease-test"
+              ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/lease-test" | grep -Fx 'MULTI_LEASE_RETIREMENT_PASS histories=216 releases=864 rejected=576'
+            done
+          done
+          git diff --exit-code HEAD --
