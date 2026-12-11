@@ -1,0 +1,56 @@
+name: Forge exact retirement and contention qualification
+on:
+  push:
+    branches: ['ci/forge1066-retirement-20261211']
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact public checkout
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 524c2d9025aa804b183e249792a6e40e04565074
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 524c2d9025aa804b183e249792a6e40e04565074
+          test "$(git rev-parse 'HEAD^{tree}')" = 0ab56614020d77190023aa7f767d55fbc5c4e974
+          git fsck --full
+          test -z "$(git status --porcelain)"
+      - name: Execute native lifecycle and FIFO boundary
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          for opt in 0 2; do
+            for test in shared_space_completion_pump_test owner_completion_free_index_test; do
+              g++ -std=c++17 -O"$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime verification/"$test".cpp -o "$RUNNER_TEMP/pump"
+              timeout 120 "$RUNNER_TEMP/pump"
+            done
+          done
+          for test in shared_space_completion_pump_test owner_completion_free_index_test; do
+            clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -Iruntime verification/"$test".cpp -o "$RUNNER_TEMP/pump-san"
+            timeout 120 "$RUNNER_TEMP/pump-san"
+          done
+      - name: Replay retirement proof
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/formal/shared-space-completion-retirement.smt2)" = 15a9d4d78446a33675531019fabfea53fcb60dc0
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 -smt2 verification/formal/shared-space-completion-retirement.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat | diff -u - "$RUNNER_TEMP/actual"
+      - name: Run contention and allocation controls
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -Wno-mismatched-new-delete -pthread -Iruntime verification/owner_completion_contended.cpp -o "$RUNNER_TEMP/contended"
+          for run in 1 2 3; do
+            timeout 180 "$RUNNER_TEMP/contended" | tee "$RUNNER_TEMP/result"
+            grep -Fx 'NATIVE_OWNER_CONTENDED_PASS cases=10 completions=620000 controls=2' "$RUNNER_TEMP/result"
+          done
+          git diff --exit-code HEAD --
