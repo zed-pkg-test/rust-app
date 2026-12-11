@@ -1,0 +1,73 @@
+name: Forge exact FIFO retirement and contention
+on:
+  push:
+    branches: ['ci/forge1066-fifo-retirement-20261211']
+permissions: {}
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [fifo, retirement, contention]
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 524c2d9025aa804b183e249792a6e40e04565074
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 524c2d9025aa804b183e249792a6e40e04565074
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 0ab56614020d77190023aa7f767d55fbc5c4e974
+          git -C "$RUNNER_TEMP/source" fsck --full
+          test -z "$(git -C "$RUNNER_TEMP/source" status --porcelain)"
+      - name: Execute shared FIFO boundary and original native pump
+        if: matrix.suite == 'fifo'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object verification/owner_completion_free_index_test.cpp)" = 4396833c4c8811ea8cb4d7ae7f2eeb67e901f3eb
+          for source in verification/owner_completion_pump_test.cpp verification/owner_completion_free_index_test.cpp; do
+            for opt in -O0 -O2; do
+              g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "$source" -o "$RUNNER_TEMP/pump"
+              timeout 90 "$RUNNER_TEMP/pump"
+            done
+            clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime "$source" -o "$RUNNER_TEMP/pump-san"
+            ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 90 "$RUNNER_TEMP/pump-san"
+          done
+      - name: Execute enrolled pump and retirement SMT
+        if: matrix.suite == 'retirement'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          for opt in 0 2; do
+            g++ -std=c++17 -O"$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Iruntime verification/shared_space_completion_pump_test.cpp -o "$RUNNER_TEMP/pump"
+            timeout 60 "$RUNNER_TEMP/pump" | grep -Fx 'ENROLLED_PUMP_PASS lifecycle=2000 reserve_seal_races=1000'
+          done
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -Iruntime verification/shared_space_completion_pump_test.cpp -o "$RUNNER_TEMP/pump-san"
+          timeout 60 "$RUNNER_TEMP/pump-san" | grep -Fx 'ENROLLED_PUMP_PASS lifecycle=2000 reserve_seal_races=1000'
+          test "$(git hash-object verification/formal/shared-space-completion-retirement.smt2)" = 15a9d4d78446a33675531019fabfea53fcb60dc0
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/expected"
+          timeout 60 z3 -smt2 verification/formal/shared-space-completion-retirement.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/errors"
+          test ! -s "$RUNNER_TEMP/errors"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+      - name: Execute allocation and contention controls
+        if: matrix.suite == 'contention'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -Wno-mismatched-new-delete -pthread -Iruntime verification/owner_completion_contended.cpp -o "$RUNNER_TEMP/contended"
+          for run in 1 2 3; do
+            timeout 180 "$RUNNER_TEMP/contended" | tee "$RUNNER_TEMP/result"
+            grep -Fx 'NATIVE_OWNER_CONTENDED_PASS cases=10 completions=620000 controls=2' "$RUNNER_TEMP/result"
+          done
+      - name: Confirm exact tree remains unchanged
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          git diff --exit-code HEAD --
+          git log -1 --format='QUALIFIED_SOURCE_HEAD_TREE %H %T'
