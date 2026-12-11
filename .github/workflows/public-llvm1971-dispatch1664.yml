@@ -16,10 +16,10 @@ jobs:
         run: |
           set -euo pipefail
           git init source
-          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 515432a5607909365c9303f4b77aa7c0fa8d0410
+          git -C source -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 5084f638d19884e79ccc05d4d8f572e0c387f66f
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 515432a5607909365c9303f4b77aa7c0fa8d0410
-          test "$(git -C source rev-parse 'HEAD^{tree}')" = 1577c0d901005bfe4601439581c7a361ba6160a5
+          test "$(git -C source rev-parse HEAD)" = 5084f638d19884e79ccc05d4d8f572e0c387f66f
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = e8c3710de94247d689282d4e9273949ac8d1e4cf
           test -z "$(git -C source status --porcelain --untracked-files=all)"
       - name: Execute reconciled native suites
         working-directory: source
