@@ -1,0 +1,46 @@
+name: Atto Java post-merge hot upgrade regression
+on:
+  push:
+    branches: [ci/atto-java-merged-upgrade-3581-0167361-20261211]
+    paths: ['.github/workflows/atto-java-merged-upgrade-3581-0167361.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_HEAD: 016736156e30ade190330332b3c4ee6ef7cf93e0
+  SOURCE_TREE: 3f539f55e7b33c0e1cb6bdcb17124cd60f42545d
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public merged commit
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '25'
+          overwrite-settings: false
+      - name: Execute all actual hot-upgrade JUnit cases on merged source
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters src/test/java/dev/oreslang/runtime/ActorHotUpgradeTest.java)" = 0c717e520dc56a382cc7aab72d2595a2c6cfc8a7
+          mvn -B -q -Dtest=ActorHotUpgradeTest -DfailIfNoTests=true test
+          report=target/surefire-reports/TEST-dev.oreslang.runtime.ActorHotUpgradeTest.xml
+          test -s "$report"
+          for metric in 'tests="15"' 'errors="0"' 'failures="0"' 'skipped="0"'; do grep -Fq "$metric" "$report"; done
+          grep -Fq 'name="reverseMigrationRetainsAcknowledgedSuccessorWritesAndIncarnation"' "$report"
+          echo HOT_UPGRADE_MERGED_PASS tests=15 failures=0 errors=0 skipped=0
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
