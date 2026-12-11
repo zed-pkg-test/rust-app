@@ -1,0 +1,46 @@
+name: Rust browser typed recovery public replay
+on:
+  push:
+    branches: ['ci/rust-browser-recovery-1916-20261211']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify immutable public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 512c2e27fdb397ce1465270b6166dd3cd22a98ff
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 512c2e27fdb397ce1465270b6166dd3cd22a98ff
+          test "$(git -C source rev-parse HEAD^{tree})" = 7a32672c3c9b1f820ba23b6de205c88bc68136a7
+          git -C source fsck --full
+          test "$(git -C source hash-object .github/workflows/typed-recovery-browser-v1.yml)" = b967d8083f68d2fbebb8fd960d20b1641e6465e0
+      - name: Compile actual Rust browser compiler and execute guest ABI
+        env:
+          EXPECTED_HEAD: 512c2e27fdb397ce1465270b6166dd3cd22a98ff
+          GIT_TERMINAL_PROMPT: '0'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object src/lib.rs)" = 94a7ce5a6826e5a977b662b9556b07a9d53268d0
+          test "$(git hash-object src/typed_overflow_wasm_v1.rs)" = d0f0cdf7a3eaeabb23a984dc9dd08165337824ab
+          test "$(git hash-object tests/typed_recovery_browser_v1.mjs)" = 0d2f1d5a6cca192876761e2c249adb93712df791
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked --release --lib --target wasm32-unknown-unknown --target-dir "$RUNNER_TEMP/build"
+          cargo build --locked --release --bin attoc --target-dir "$RUNNER_TEMP/build"
+          git init -q "$RUNNER_TEMP/corpus"
+          git -C "$RUNNER_TEMP/corpus" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9b092f4281961405e9e1a872f73b35101ca471c8
+          git -C "$RUNNER_TEMP/corpus" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/corpus" rev-parse HEAD^{tree})" = 8aa11452d3605f98fa9153cb20237f71034b8357
+          node tests/typed_recovery_browser_v1.mjs "$RUNNER_TEMP/build/wasm32-unknown-unknown/release/atto_compiler.wasm" "$RUNNER_TEMP/corpus/fixtures/nested-typed-recovery/v3" | tee "$RUNNER_TEMP/browser.log"
+          grep -Fx 'RUST_BROWSER_TYPED_RECOVERY_PASS values=24 divide_zero=6 denied=5 ordinary_reuse=5' "$RUNNER_TEMP/browser.log"
+          bash tests/typed_overflow_wasm_v1.sh "$RUNNER_TEMP/build/release/attoc" "$RUNNER_TEMP/corpus/fixtures/nested-typed-recovery" | tee "$RUNNER_TEMP/scalar.log"
+          grep -Fx 'RUST_NESTED_RECOVERY_PASS dynamic=85683 closed=30 extra=92 invalid=11' "$RUNNER_TEMP/scalar.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
