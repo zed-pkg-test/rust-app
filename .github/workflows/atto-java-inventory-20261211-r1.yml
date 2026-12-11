@@ -32,7 +32,12 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          mvn -B -ntp -DfailIfNoTests=true '-Dtest=IncrementalInventoryCensusTest,IncrementalCleanGraphDifferentialTest' test | tee "$RUNNER_TEMP/inventory.log"
+          cat > "$RUNNER_TEMP/maven-settings.xml" <<'EOF'
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.2.0">
+            <mirrors><mirror><id>central-alternate</id><mirrorOf>central</mirrorOf><url>https://repo1.maven.org/maven2</url></mirror></mirrors>
+          </settings>
+          EOF
+          mvn -s "$RUNNER_TEMP/maven-settings.xml" -B -ntp -C -DfailIfNoTests=true '-Dtest=IncrementalInventoryCensusTest,IncrementalCleanGraphDifferentialTest' test | tee "$RUNNER_TEMP/inventory.log"
           grep -F 'JAVA_INVENTORY_PASS transitions=384 rollback=384' "$RUNNER_TEMP/inventory.log"
           grep -F 'Tests run: 2, Failures: 0, Errors: 0, Skipped: 0' "$RUNNER_TEMP/inventory.log"
           git diff --exit-code HEAD --
