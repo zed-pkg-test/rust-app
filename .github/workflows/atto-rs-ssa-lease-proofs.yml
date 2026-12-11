@@ -1,0 +1,50 @@
+name: Atto SSA and serialized lease exact proof replay
+on:
+  push:
+    branches: [ci/atto-rs-ssa-lease-proofs-20261211]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 1806
+            head: 86e256b9f19868979b3c53590641d55e79056017
+            tree: 0f902fbc325befbc7ac4ca5aa507bd8f9b781ddb
+          - pr: 1805
+            head: 089e784524efe68f292b652bf310918c3e8a9eb6
+            tree: 4e8f51ba74a8bb13bba5cf7ff8467a816e4e8f7f
+    env:
+      EXPECTED_HEAD: ${{ matrix.head }}
+      EXPECTED_TREE: ${{ matrix.tree }}
+      PR: ${{ matrix.pr }}
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          test -z "$(git -C source status --porcelain)"
+      - name: Execute source-local model gates
+        working-directory: source
+        run: |
+          set -euo pipefail
+          if test "$PR" = 1806; then
+            workflow=.github/workflows/checked-ssa-control-flow-model.yml
+          else
+            workflow=.github/workflows/queue-lease-transition-proof.yml
+          fi
+          awk '/^        run: \|$/{run=1;next} run{if(substr($0,1,10)!="          "){run=0;next}print substr($0,11)}' "$workflow" > "$RUNNER_TEMP/gate.sh"
+          test -s "$RUNNER_TEMP/gate.sh"
+          grep -F 'git hash-object' "$RUNNER_TEMP/gate.sh"
+          bash -n "$RUNNER_TEMP/gate.sh"
+          bash "$RUNNER_TEMP/gate.sh"
+          test -z "$(git status --porcelain)"
