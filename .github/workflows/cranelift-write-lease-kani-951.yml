@@ -14,15 +14,15 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 71c4ffe5f76434cda22a77701977b65a5be3cc59
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git a855006f7cf16730a5b4653261acedafc475b9a7
           git -C source checkout -q --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 71c4ffe5f76434cda22a77701977b65a5be3cc59
+          test "$(git -C source rev-parse HEAD)" = a855006f7cf16730a5b4653261acedafc475b9a7
           git -C source fsck --full
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git -C source hash-object .github/workflows/actual-write-lease-kani.yml)" = 96b5c9402d5c1f210ac87443b2f2706c34c78107
       - name: Verify actual source and native regressions
         env:
-          EXPECTED_HEAD: 71c4ffe5f76434cda22a77701977b65a5be3cc59
+          EXPECTED_HEAD: a855006f7cf16730a5b4653261acedafc475b9a7
         working-directory: source
         run: |
           set -euo pipefail
