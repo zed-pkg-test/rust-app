@@ -1,0 +1,46 @@
+name: Exact public Java arena reference qualification
+on:
+  push:
+    branches: ['ci/public-java-arena-reference-20261211']
+permissions: {}
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch immutable public source
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir src
+          cd src
+          git init --quiet
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 3673da118078f2ea4d286fe175954ece0339e37d
+          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 3673da118078f2ea4d286fe175954ece0339e37d
+          test "$(git rev-parse HEAD^{tree})" = a939f480c542d1bf9dc6ed7dd4185381094fb7c2
+      - name: Execute unchanged two reference models
+        env:
+          EXPECTED_HEAD: 3673da118078f2ea4d286fe175954ece0339e37d
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/actor-arena-lifetime-reference.mjs)" = 86e05be8c486bcf4bc9f7e3465724266e5e614fa
+          node --version
+          actual="$(node tests/actor-arena-lifetime-reference.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"states":403,"edges":1332,"retryEdges":296,"admissionEdges":104,"invariantViolations":0}'
+          test "$(git hash-object tests/actor-arena-two-phase-reference.mjs)" = adeba016dbad51b89b58c519d3cadf05d3a25882
+          actual="$(timeout 240s node tests/actor-arena-two-phase-reference.mjs)"
+          printf '%s\n' "$actual"
+          test "$actual" = '{"states":256507,"edges":3017649,"physicalFailures":642438,"accountingFailures":642438,"accountingCompletions":642438,"negativeControls":3,"invariantViolations":0}'
+          git diff --exit-code
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
