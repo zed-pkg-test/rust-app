@@ -1,0 +1,32 @@
+name: HDL exact backpressure induction qualification
+on:
+  push:
+    branches: [ci/atto-hdl-backpressure-induction-20261211]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public source and actual RTL induction
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.hdl.git 4c930f8cd1f9eda83015f7b1de1bcdcd6501e7fe
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4c930f8cd1f9eda83015f7b1de1bcdcd6501e7fe
+          test "$(git rev-parse HEAD^{tree})" = ccaf1b62c1fabf316504fb15668a8aabf961a632
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/hardware-msi-two-address-backpressure-induction.mjs)" = b3a7b0568409420b98c4b33ab222f6da778bf61d
+          test "$(git hash-object rtl/atto_msi_two_address.sv)" = d72f967b60ccc7da2dea9689573d99c8563bf9f3
+          sudo apt-get update -qq
+          sudo apt-get install -y yosys iverilog
+          yosys -V
+          node --version
+          node tests/hardware-msi-two-address-backpressure-induction.mjs | tee "$RUNNER_TEMP/induction.log"
+          test "$(grep -c '^MSI_BACKPRESSURE_INDUCT_PASS ' "$RUNNER_TEMP/induction.log")" = 36
+          test "$(grep -c '^MSI_BACKPRESSURE_INDUCT_COUNTEREXAMPLE ' "$RUNNER_TEMP/induction.log")" = 3
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
