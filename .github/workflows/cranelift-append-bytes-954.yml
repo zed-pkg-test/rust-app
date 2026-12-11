@@ -14,21 +14,21 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git c826be38581fd678d18f8c8e8847d42043eb6c18
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git bcb5ec885b2ac116b1ca68cb5dd339e1c9b3ff9a
           git -C source checkout -q --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = c826be38581fd678d18f8c8e8847d42043eb6c18
+          test "$(git -C source rev-parse HEAD)" = bcb5ec885b2ac116b1ca68cb5dd339e1c9b3ff9a
           git -C source fsck --full
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git -C source hash-object .github/workflows/actual-write-lease-kani.yml)" = 177b2beb11b721e5e9df0bbf38d9b774512f8432
+          test "$(git -C source hash-object .github/workflows/actual-write-lease-kani.yml)" = 82395aa6d8bd2449607252314a94d16d65a9a705
       - name: Verify actual source and native regressions
         env:
-          EXPECTED_HEAD: c826be38581fd678d18f8c8e8847d42043eb6c18
+          EXPECTED_HEAD: bcb5ec885b2ac116b1ca68cb5dd339e1c9b3ff9a
         working-directory: source
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object src/owner_storage_v1.rs)" = d68babde2fffd11aeafd47129ac8c6e84b0353f7
+          test "$(git hash-object src/owner_storage_v1.rs)" = 29805995c46b8894818f4ab0e48d86fd5a30ed46
           test "$(git hash-object formal/write-lease-kani/lib.rs)" = 0b6e7994e9a033e7e847e7045cc7a561f8fa808b
           test "$(git hash-object formal/write-lease-kani/Cargo.toml)" = 6ef01ab85d51d39f76757db5ab953ccccbbc7f45
           test "$(git hash-object src/layout.rs)" = 115afe60240d1019bfc382cb3bd656e72f5f4d91
