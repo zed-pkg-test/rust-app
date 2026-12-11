@@ -1,0 +1,81 @@
+name: Atto inventory Lean and JavaScript execution
+on:
+  push:
+    branches: [ci/atto-inventory-lean-js-20261211-r1]
+    paths: ['.github/workflows/atto-inventory-lean-js-20261211-r1.yml']
+permissions:
+  contents: read
+env:
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SOURCE_HEAD: 693877c0b3af86a02e0145999e4b794b6a28f3e4
+      SOURCE_TREE: fa7b12b4544810b2458c20155068194ae2d2718a
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.js.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='%H %T'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Execute real ESM inventory and existing differential tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --version
+          node --test tests/incremental-inventory-census.test.mjs tests/current-main-incremental-equivalence.test.mjs
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+  common:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SOURCE_HEAD: 5d4e0d88396fbbef8e7004fe52a0e51436253bb5
+      SOURCE_TREE: 15cd34c8f59bc59b846ab5b29056231c8887ae8f
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-common-source.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='%H %T'
+      - name: Integrated reference regression and bounded SMT
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p 'test_incremental*.py' -v
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          actual="$(z3 verification/formal/incremental-inventory-cone.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat sat sat sat)"
+      - name: Check unbounded Lean 4 theorems
+        working-directory: source
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/lean.tar.zst" https://github.com/leanprover/lean4/releases/download/v4.19.0/lean-4.19.0-linux.tar.zst
+          tar --zstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$RUNNER_TEMP"
+          lean="$RUNNER_TEMP/lean-4.19.0-linux/bin/lean"
+          "$lean" --version
+          "$lean" -DwarningAsError=true verification/formal/incremental-inventory-cone.lean | tee "$RUNNER_TEMP/lean-proof.log"
+          ! grep -E 'sorryAx|declaration uses .sorry.' "$RUNNER_TEMP/lean-proof.log"
+          grep -F 'InventoryCone.inventory_union_cone' "$RUNNER_TEMP/lean-proof.log"
+          grep -F 'InventoryCone.fixed_inventory_union' "$RUNNER_TEMP/lean-proof.log"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
