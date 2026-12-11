@@ -1,7 +1,7 @@
 name: Public historical actor upgrade host JUnit qualification
 on:
   push:
-    branches: ['ci/public-java-upgrade-host-junit-20261211']
+    branches: ['ci/public-java-upgrade-counter-retry-20261211']
 permissions: {}
 jobs:
   witness:
@@ -19,10 +19,10 @@ jobs:
           mkdir src
           cd src
           git init --quiet
-          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 6eb40e76b771e8f8f88839918bdda4f192b32a6d
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 9aa9d1e155ff63de2b1e9a7bd0db57e8725e16e5
           git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 6eb40e76b771e8f8f88839918bdda4f192b32a6d
-          test "$(git rev-parse HEAD^{tree})" = bd1567934a6873834baa729881c477dd247931f6
+          test "$(git rev-parse HEAD)" = 9aa9d1e155ff63de2b1e9a7bd0db57e8725e16e5
+          test "$(git rev-parse HEAD^{tree})" = 3080604315353b612779f1fbbd565e8d2840eb89
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Set up GraalVM JDK 25
         uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
@@ -31,11 +31,11 @@ jobs:
           java-version: '25'
           distribution: graalvm
       - name: Run focused actor JUnit regression
-        run: cd "$RUNNER_TEMP/src" && mvn -B -ntp -Dtest=ActorUpgradeEpochGateTest,ActorHotReloadPlacementAndTaskPinTest,ActorTaskGenerationBridgeTest,ActorUpgradePreflightV1Test,ActorRoutePublicationV1Test,ActorRoutePublicationAuthorityAuditTest,ActorRoutePublicationTransportAuditTest,ActorRoutePublicationPlacementAuditTest,ActorUpgradeAtomicPublicationV1Test,LogicalActorProxyMailboxV1Test -DfailIfNoTests=true test
+        run: cd "$RUNNER_TEMP/src" && mvn -B -ntp -Dtest=ActorCounterUpgradeProofTest,ActorUpgradeEpochGateTest,ActorHotReloadPlacementAndTaskPinTest,ActorTaskGenerationBridgeTest,ActorUpgradePreflightV1Test,ActorRoutePublicationV1Test,ActorRoutePublicationAuthorityAuditTest,ActorRoutePublicationTransportAuditTest,ActorRoutePublicationPlacementAuditTest,ActorUpgradeAtomicPublicationV1Test,LogicalActorProxyMailboxV1Test -DfailIfNoTests=true test
       - name: Record exact-tree JUnit receipt (not a Graal isolate proof)
         if: always()
         env:
-          EXPECTED_SHA: 6eb40e76b771e8f8f88839918bdda4f192b32a6d
+          EXPECTED_SHA: 9aa9d1e155ff63de2b1e9a7bd0db57e8725e16e5
         run: |
           cd "$RUNNER_TEMP/src"
           python3 - <<'PY'
@@ -54,6 +54,7 @@ jobs:
           observed = git("rev-parse", "HEAD")
           tree = git("rev-parse", "HEAD^{tree}")
           required = {
+              "ActorCounterUpgradeProofTest": 3,
               "ActorUpgradeEpochGateTest": 7,
               "ActorHotReloadPlacementAndTaskPinTest": 7,
               "ActorTaskGenerationBridgeTest": 5,
