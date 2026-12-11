@@ -14,24 +14,25 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git 593550eff847a3a18067a34a93f1c32a803b1649
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git b03780e72146214fb6a88908e338c1044acc4ee9
           git -C source checkout -q --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 593550eff847a3a18067a34a93f1c32a803b1649
+          test "$(git -C source rev-parse HEAD)" = b03780e72146214fb6a88908e338c1044acc4ee9
           git -C source fsck --full
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git -C source hash-object .github/workflows/typed-recovery-native-v1.yml)" = 8dd9860edff633f21e8a734da28005d6350e15e2
+          test "$(git -C source hash-object .github/workflows/typed-recovery-native-v1.yml)" = ccd8295dd9a99542fb79fb4abc5d35961145f6ec
           test "$(git -C source hash-object compiler/main.cpp)" = 4053a5fd1f523f4468460f29a5a8e2cb64933394
       - name: Build actual Forge and execute shared native guests
         env:
-          EXPECTED_HEAD: 593550eff847a3a18067a34a93f1c32a803b1649
+          EXPECTED_HEAD: b03780e72146214fb6a88908e338c1044acc4ee9
           GIT_TERMINAL_PROMPT: '0'
         working-directory: source
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object compiler/typed_recovery_native_v1.hpp)" = 1e7bc31a469f157404093f44c8f86ef4dc29bba8
-          test "$(git hash-object verification/typed_recovery_native_v1.sh)" = 0af1205449b73be838cd209ab67966b170596c72
+          test "$(git hash-object compiler/typed_recovery_native_v1.hpp)" = b5d09b1a4a6749f3d6899834d856df6c72f31de6
+          test "$(git hash-object verification/typed_recovery_native_v1.sh)" = 5abbc16e25c223847ada67a972b84af6bf40ba2f
+          test "$(git hash-object verification/check_typed_recovery_native_v1.py)" = 3c30e3ff0785aec4a6c0c45698d53d27ad081ed1
           cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
           cmake --build "$RUNNER_TEMP/build" --target oresforge --parallel 2
           git init -q "$RUNNER_TEMP/corpus"
@@ -39,6 +40,7 @@ jobs:
           git -C "$RUNNER_TEMP/corpus" checkout -q --detach FETCH_HEAD
           bash verification/typed_recovery_native_v1.sh "$RUNNER_TEMP/build/oresforge" "$RUNNER_TEMP/corpus/fixtures/nested-typed-recovery/v3" | tee "$RUNNER_TEMP/guest.log"
           grep -Fx 'FORGE_SHARED_RECOVERY_NATIVE_PASS calls=60 invalid=11' "$RUNNER_TEMP/guest.log"
+          grep -Fx 'FORGE_DYNAMIC_RECOVERY_PASS calls=85683 inner_ok=38811,8034,3243,105 inner_caught=27720,5460,2310,0' "$RUNNER_TEMP/guest.log"
           python3 verification/native_call_executable.py --compiler "$RUNNER_TEMP/build/oresforge"
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
