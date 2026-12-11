@@ -14,13 +14,13 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git 18e0f65c68d4ad19c89937b43b346b880a6bfecc
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git 50fb7c2578a542c6bc01726c59adfe670d19a748
           git -C source checkout -q --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 18e0f65c68d4ad19c89937b43b346b880a6bfecc
+          test "$(git -C source rev-parse HEAD)" = 50fb7c2578a542c6bc01726c59adfe670d19a748
           git -C source fsck --full
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git -C source hash-object .github/workflows/bounded-typed-rethrow.yml)" = 9e40532f5f8662e9e4463489c4aa79e71ae473e5
-          test "$(git -C source hash-object compiler/Ores.Net.Compiler.Core/StructuredSource.cs)" = 6850b58bc25f834fd3514019b7cedde3fef4516e
+          test "$(git -C source hash-object .github/workflows/bounded-typed-rethrow.yml)" = 14c82fbc5fd629ae17fb6458f11b16eeb473871b
+          test "$(git -C source hash-object compiler/Ores.Net.Compiler.Core/StructuredSource.cs)" = 23db1deec2217ce3151d5105072a0c4f31e35f75
           test "$(git -C source hash-object compiler/Ores.Net.Compiler.Core/StructuredCfgLowering.cs)" = 080cf5d3f9d08bd5df283bc933e206db9f9d5d24
           test "$(git -C source hash-object compiler/Ores.Net.Compiler.Core/ControlFlowIr.cs)" = 878d59a194fc527b848b5f15108645d7e2374d36
           test "$(git -C source hash-object compiler/Ores.Net.Compiler.Core/CfgCilEmitter.cs)" = 881c523c462c4e6cf9116eef489ff1563393832c
@@ -30,7 +30,7 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
       - name: Execute unchanged native guest corpus and rejection controls
         env:
-          EXPECTED: 18e0f65c68d4ad19c89937b43b346b880a6bfecc
+          EXPECTED: 50fb7c2578a542c6bc01726c59adfe670d19a748
           GIT_TERMINAL_PROMPT: '0'
         working-directory: source
         run: |
@@ -83,6 +83,7 @@ jobs:
             test "$rc" = 1
             test ! -e "$work/OresGenerated.dll"
             test -s "$work/err"
+            cat "$work/err"
             case "$label" in
               unmatched) grep -Fi 'throw' "$work/err" ;;
               wrong-binding) grep -F 'Error mismatch must rethrow the caught binding' "$work/err" ;;
@@ -103,13 +104,13 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git 18e0f65c68d4ad19c89937b43b346b880a6bfecc
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git 50fb7c2578a542c6bc01726c59adfe670d19a748
           git -C source checkout -q --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 18e0f65c68d4ad19c89937b43b346b880a6bfecc
+          test "$(git -C source rev-parse HEAD)" = 50fb7c2578a542c6bc01726c59adfe670d19a748
           git -C source fsck --full
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git -C source hash-object .github/workflows/bounded-typed-rethrow.yml)" = 9e40532f5f8662e9e4463489c4aa79e71ae473e5
-          test "$(git -C source hash-object compiler/Ores.Net.Compiler.Core/StructuredSource.cs)" = 6850b58bc25f834fd3514019b7cedde3fef4516e
+          test "$(git -C source hash-object .github/workflows/bounded-typed-rethrow.yml)" = 14c82fbc5fd629ae17fb6458f11b16eeb473871b
+          test "$(git -C source hash-object compiler/Ores.Net.Compiler.Core/StructuredSource.cs)" = 23db1deec2217ce3151d5105072a0c4f31e35f75
           test "$(git -C source hash-object compiler/Ores.Net.Compiler.Core/StructuredCfgLowering.cs)" = 080cf5d3f9d08bd5df283bc933e206db9f9d5d24
           test "$(git -C source hash-object compiler/Ores.Net.Compiler.Core/ControlFlowIr.cs)" = 878d59a194fc527b848b5f15108645d7e2374d36
           test "$(git -C source hash-object compiler/Ores.Net.Compiler.Core/CfgCilEmitter.cs)" = 881c523c462c4e6cf9116eef489ff1563393832c
@@ -120,6 +121,6 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "18e0f65c68d4ad19c89937b43b346b880a6bfecc"
+          test "$(git rev-parse HEAD)" = "50fb7c2578a542c6bc01726c59adfe670d19a748"
           dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -c Release
           git diff --exit-code HEAD --
