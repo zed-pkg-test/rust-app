@@ -1,0 +1,58 @@
+name: Atto JS exact unified incremental qualification
+on:
+  push:
+    branches: [ci/atto-js-unified-402-302f379-20261211]
+    paths: ['.github/workflows/atto-js-unified-402-302f379.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_HEAD: 302f379b5fe4885220f9069922470a2aee38920f
+  SOURCE_TREE: a68df7209984c74c3acb899395695cfda1b10224
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact public source without credentials
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Execute unified and existing incremental compiler tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters tests/persistent-unified-scalar.test.mjs)" = 84f632f68f85e0c0e5f1e4499195d02462f15896
+          node --test tests/persistent-scalar-fragments.test.mjs tests/persistent-consumer-fragments.test.mjs tests/incremental-fragment-current.test.mjs tests/compiler-cache-current.test.mjs tests/compile-cached-scalar-unit.test.mjs tests/persistent-unified-scalar.test.mjs | tee "$RUNNER_TEMP/incremental.log"
+          grep -F 'UNIFIED_EDIT_HISTORY_PASS histories=64 cold_guest_comparisons=192 rollback_checks=192' "$RUNNER_TEMP/incremental.log"
+      - name: Replay all three SMT transcripts
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          test "$(z3 -T:30 verification/formal/persistent-fragment-admission.smt2)" = "$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat')"
+          test "$(z3 -T:30 verification/formal/persistent-consumer-fragment-admission.smt2)" = "$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat')"
+          test "$(git hash-object --no-filters verification/formal/unified-scalar-generation.smt2)" = 61d0819800b064b79ad24fd28c84d9e419d145b4
+          test "$(z3 -T:30 verification/formal/unified-scalar-generation.smt2)" = "$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat')"
+          echo PERSISTENT_FORMAL_PASS checks=28
+      - name: Execute full repository regression
+        working-directory: source
+        run: npm test
+      - name: Reverify exact source
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
