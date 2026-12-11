@@ -1,0 +1,82 @@
+name: Atto LLVM owner storage exact public candidate b7f2ded
+on:
+  push:
+    branches: [ci/atto-llvm-owner-1881-b7f2ded-20261211]
+    paths: ['.github/workflows/atto-llvm-owner-1881-b7f2ded.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_HEAD: b7f2ded80b5c291aa63f292781f39a74d37125b1
+  SOURCE_TREE: 938ac08f78a5fae36878e06566bc5b3e0f252d8d
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [gcc-o0, gcc-o2, clang-o0, clang-o2, formal, native-guest]
+    env:
+      LANE: ${{ matrix.lane }}
+    steps:
+      - name: Fetch exact public source without credentials
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Run sanitizer and native owner host tests
+        if: ${{ startsWith(matrix.lane, 'gcc-') || startsWith(matrix.lane, 'clang-') }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential clang
+          case "$LANE" in gcc-*) CXX=g++;; clang-*) CXX=clang++;; *) exit 1;; esac
+          case "$LANE" in *-o0) OPT=-O0;; *-o2) OPT=-O2;; *) exit 1;; esac
+          for test in inverted_physical_owner_v1_test inverted_physical_owner_lease_abi_v1_test owner_scope_signal_v1_test owner_nested_scope_signal_v1_test; do
+            "$CXX" -std=c++17 -pthread "$OPT" -g -Wall -Wextra -Wpedantic -Werror -UNDEBUG -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/main/cpp -Isrc/main/cpp/oreslang/types "tests/$test.cpp" -o "$RUNNER_TEMP/$test"
+            timeout 90s "$RUNNER_TEMP/$test"
+            printf 'HOST_SANITIZER_PASS %s %s\n' "$LANE" "$test"
+          done
+      - name: Execute existing formal and lifecycle models
+        if: ${{ matrix.lane == 'formal' }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3 build-essential
+          bash scripts/check_owner_lease_smt_v1.sh "$(command -v z3)"
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror tests/owner_lease_lifecycle_model_v1.cpp -o "$RUNNER_TEMP/owner-model"
+          timeout 30s "$RUNNER_TEMP/owner-model"
+          timeout 60s node tests/owner_retirement_atomic_model_v1.mjs
+          timeout 60s node tests/owner_backing_retirement_model_v1.mjs
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -UNDEBUG -Isrc/main/cpp tests/inverted_owner_abi_llvm_emitter_test.cpp -o "$RUNNER_TEMP/owner-emitter"
+          timeout 30s "$RUNNER_TEMP/owner-emitter"
+          echo OWNER_REFERENCE_MODELS_PASS
+      - name: Build compiler and run actual owner-backed native guests
+        if: ${{ matrix.lane == 'native-guest' }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential cmake clang llvm-dev libssl-dev ninja-build
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc oreslang-inverted-physical-owner-llvm-guest-v1-test oreslang-inverted-owner-abi-llvm-emitter-test --parallel 2
+          for name in inverted_physical_owner_llvm_guest_roundtrip_v1 inverted_owner_abi_mir_guest_roundtrip_v1 inverted_owner_abi_production_atto_source_guest_v1; do
+            ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error -R "^$name$"
+          done
+          echo OWNER_NATIVE_GUEST_PASS
+      - name: Reverify immutable source after tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
