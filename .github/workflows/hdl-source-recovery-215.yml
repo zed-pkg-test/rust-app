@@ -14,15 +14,15 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.hdl.git 30d1e2c4ced2ac0fabea2af48f8ffbbdeeeb6f7f
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.hdl.git b711ce1abdcd1603291ba18413243488729bb1e8
           git -C source checkout -q --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 30d1e2c4ced2ac0fabea2af48f8ffbbdeeeb6f7f
+          test "$(git -C source rev-parse HEAD)" = b711ce1abdcd1603291ba18413243488729bb1e8
           git -C source fsck --full
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git -C source hash-object .github/workflows/typed-recovery-source-rtl.yml)" = 242ebf5117955b9479f2c5d993a5a3a1eec9f6b2
+          test "$(git -C source hash-object .github/workflows/typed-recovery-source-rtl.yml)" = 4c153a6276cf54d4882c7a699885ec7cfdae4301
       - name: Execute generated RTL and existing compiler tests
         env:
-          EXPECTED_HEAD: 30d1e2c4ced2ac0fabea2af48f8ffbbdeeeb6f7f
+          EXPECTED_HEAD: b711ce1abdcd1603291ba18413243488729bb1e8
           GIT_TERMINAL_PROMPT: '0'
         working-directory: source
         run: |
@@ -30,7 +30,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           test "$(git hash-object src/compiler.mjs)" = 1b3eeee1b42b3b4844f9554c1a272be34d7dca2f
           test "$(git hash-object src/typed_recovery.mjs)" = 75eae0e9ca8a3f356cdaa1a2a5f181b903434501
-          test "$(git hash-object tests/typed-recovery-source-rtl.mjs)" = 96859abe878f9f1286ef32f0f24503af8f14e37e
+          test "$(git hash-object tests/typed-recovery-source-rtl.mjs)" = 3be9bcf7d7fb0cdddaf1e60bcc5d4333685e1cc6
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends iverilog
           git init -q "$RUNNER_TEMP/corpus"
