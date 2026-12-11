@@ -7,8 +7,8 @@ permissions:
   contents: read
 env:
   GIT_TERMINAL_PROMPT: '0'
-  SOURCE_HEAD: 343bfed9cb51d0a61ccb646c50a9e7d6f872d852
-  SOURCE_TREE: 0ba23215d816f4ee232753f10685e027f81e3509
+  SOURCE_HEAD: ddb4fac4e42173af84196c692c0529ac2b3deffe
+  SOURCE_TREE: 060a3063ae0ff867336deb03a77e9f64c5e3447b
 jobs:
   native:
     runs-on: ubuntu-24.04
