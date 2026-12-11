@@ -1,0 +1,139 @@
+name: Atto LLVM pinned-base owner integration
+on:
+  push:
+    branches: [ci/atto-llvm-owner-1881-integrated-20261211]
+    paths: ['.github/workflows/atto-llvm-owner-1881-integrated.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_HEAD: 6ebd740f2aaf1d23a1e40ef94d4132c92e2f0c10
+  SOURCE_TREE: a688883940c9cdf122d6cb472c89e77ea5876384
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [compiler-native, layout-gcc, layout-clang, thread-sanitizer, record-boundary]
+    env:
+      LANE: ${{ matrix.lane }}
+    steps:
+      - name: Fetch exact public source without credentials
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD" 063f00f33c93a60f5d86cd5ddb21ba60b325302b
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git -C source checkout --detach 063f00f33c93a60f5d86cd5ddb21ba60b325302b
+          git -C source -c user.name=qualification -c user.email=qualification@example.invalid merge --no-commit --no-ff "$SOURCE_HEAD"
+          git -C source write-tree > "$RUNNER_TEMP/merged-tree"
+          cat "$RUNNER_TEMP/merged-tree"
+          git -C source -c user.name=qualification -c user.email=qualification@example.invalid commit -m "Qualification only: pinned base plus candidate"
+          test "$(git -C source show -s --format=%P HEAD)" = "063f00f33c93a60f5d86cd5ddb21ba60b325302b 6ebd740f2aaf1d23a1e40ef94d4132c92e2f0c10"
+          git -C source log -1 --format='INTEGRATED_HEAD_TREE %H %T'
+      - name: Build actual compiler, run complete native class/string and owner guest selections
+        if: ${{ matrix.lane == 'compiler-native' }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential cmake clang llvm-dev libssl-dev ninja-build
+          rustc --version
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc oreslang-native-class-string-parity-build oreslang-inverted-physical-owner-llvm-guest-v1-test oreslang-inverted-owner-abi-llvm-emitter-test oreslang-inverted-physical-production-ast-emitter --parallel 2
+          for name in native_class_string_parity_release native_class_string_parity_sanitizer inverted_physical_owner_llvm_guest_roundtrip_v1 inverted_owner_abi_mir_guest_roundtrip_v1 inverted_owner_abi_production_atto_source_guest_v1; do
+            ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error -R "^$name$"
+          done
+          bash tests/native_inverted_physical_llvm_access_v1.sh "$RUNNER_TEMP/build/oreslang-inverted-physical-production-ast-emitter" clang
+          bash tests/native_inverted_production_source_mir.sh "$RUNNER_TEMP/build/oreslang-inverted-physical-production-ast-emitter" clang
+      - name: Execute exact typed-layout sanitizer matrix
+        if: ${{ startsWith(matrix.lane, 'layout-') }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential clang
+          case "$LANE" in layout-gcc) CXX=g++;; layout-clang) CXX=clang++;; *) exit 1;; esac
+          for opt in -O0 -O2; do
+            "$CXX" -std=c++17 "$opt" -g -Wall -Wextra -Wpedantic -Werror -UNDEBUG -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/main/cpp tests/inverted_physical_layout_v1_test.cpp -o "$RUNNER_TEMP/layout"
+            timeout 30s "$RUNNER_TEMP/layout" | tee "$RUNNER_TEMP/layout.log"
+            grep -Fx 'INVERTED_TYPED_PHYSICAL_LAYOUT_V1_PASS configurations=246 live_cells=4485 lane_widths=1026 guest_execution=NOT_CLAIMED' "$RUNNER_TEMP/layout.log"
+          done
+      - name: Execute owner and scope thread sanitizer gates
+        if: ${{ matrix.lane == 'thread-sanitizer' }}
+        working-directory: source
+        env:
+          TSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -euo pipefail
+          for name in inverted_physical_owner_lease_abi_v1_test owner_scope_signal_v1_test owner_nested_scope_signal_v1_test; do
+            g++ -std=c++17 -pthread -O1 -g -Wall -Wextra -Wpedantic -Werror -UNDEBUG -fsanitize=thread -Isrc/main/cpp -Isrc/main/cpp/oreslang/types "tests/$name.cpp" -o "$RUNNER_TEMP/$name"
+            timeout 90s "$RUNNER_TEMP/$name"
+          done
+      - name: Compile exact runtime and check record quotas, bytes and rejection controls
+        if: ${{ matrix.lane == 'record-boundary' }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/record.c" <<'EOF'
+          #include "NativeStringRegion.h"
+          #include <stdint.h>
+          #include <string.h>
+          #include <stdio.h>
+          static char large[65537];
+          int main(int argc, char **argv) {
+              if (argc != 2 || ores_string_region_begin(1)) return 10;
+              int64_t h[32] = {0}; int64_t status;
+              if (!strcmp(argv[1], "mixed")) {
+                  h[0] = ores_string_literal("A\0", 2);
+                  h[1] = ores_string_literal("", 0);
+                  h[2] = ores_string_from_i64(INT64_MIN);
+                  h[3] = ores_string_from_bool(1);
+                  status = ores_string_print_record(h, 4, 1, 1);
+              } else if (!strcmp(argv[1], "edge")) {
+                  memset(large, 'x', sizeof large);
+                  h[0] = ores_string_literal(large, 65535);
+                  status = ores_string_print_record(h, 1, 0, 1);
+              } else if (!strcmp(argv[1], "too-big")) {
+                  h[0] = ores_string_literal(large, 65536);
+                  status = ores_string_print_record(h, 1, 0, 1);
+              } else if (!strcmp(argv[1], "bad-handle")) {
+                  h[0] = ores_string_literal("no-output", 9);
+                  status = ores_string_print_record(h, 2, 1, 1);
+              } else if (!strcmp(argv[1], "bad-count")) {
+                  status = ores_string_print_record(h, 33, 0, 1);
+              } else if (!strcmp(argv[1], "empty")) {
+                  status = ores_string_print_record(0, 0, 0, 0);
+              } else return 11;
+              const int64_t final = ores_string_region_end();
+              const int negative = !strcmp(argv[1], "too-big") || !strcmp(argv[1], "bad-handle") || !strcmp(argv[1], "bad-count");
+              return ((status != 0) == negative && (final != 0) == negative) ? 0 : 12;
+          }
+          EOF
+          for cc in gcc clang; do
+            "$cc" -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/main/cpp/oreslang/runtime "$RUNNER_TEMP/record.c" src/main/cpp/oreslang/runtime/NativeStringRegion.c -o "$RUNNER_TEMP/record"
+            "$RUNNER_TEMP/record" mixed | od -An -v -tx1 | tr -d ' \n' > "$RUNNER_TEMP/observed"
+            printf '410020202d3932323333373230333638353437373538303820747275650a' > "$RUNNER_TEMP/expected"
+            cmp "$RUNNER_TEMP/observed" "$RUNNER_TEMP/expected"
+            actual="$("$RUNNER_TEMP/record" edge | wc -c | tr -d ' ')"
+            test "$actual" = 65536
+            for control in too-big bad-handle bad-count empty; do
+              actual="$("$RUNNER_TEMP/record" "$control" | wc -c | tr -d ' ')"
+              test "$actual" = 0
+            done
+            echo "DYNAMIC_RECORD_BOUNDARY_PASS compiler=$cc cases=6"
+          done
+      - name: Reverify immutable source
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git show -s --format=%P HEAD)" = "063f00f33c93a60f5d86cd5ddb21ba60b325302b 6ebd740f2aaf1d23a1e40ef94d4132c92e2f0c10"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$(cat "$RUNNER_TEMP/merged-tree")"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
