@@ -14,10 +14,10 @@ jobs:
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
           mkdir -p "$RUNNER_TEMP/git-home"
           git init "$RUNNER_TEMP/source"
-          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git 9236a032cc456936c8ce5a9bb089a7c38555c9e5
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git e4bb3624e31e4b037322cf35af8a2bc797ec9796
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 9236a032cc456936c8ce5a9bb089a7c38555c9e5
-          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = baf27086987c5a9e149ab8d4f352012ad6f54d7d
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = e4bb3624e31e4b037322cf35af8a2bc797ec9796
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = 075edf225df267a08b80383b1a192f37ed18d284
       - name: Execute actual compiler regressions
         working-directory: ${{ runner.temp }}/source
         env:
@@ -30,3 +30,22 @@ jobs:
           bash tests/run_identity_negative_census.sh
           git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
           test -z "$(git status --porcelain)"
+      - name: Execute actual typed borrow guest and negatives
+        working-directory: ${{ runner.temp }}/source
+        env:
+          ATTO_COMPILER_SOURCE_SHA: e4bb3624e31e4b037322cf35af8a2bc797ec9796
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/fixtures/core-borrow-v1/fail/read-loan.atto)" = e603d911b5bbf5b8eda7e6565b65a0484b3e97b0
+          cargo +1.88.0 build --locked --bin attoc
+          node tests/core-borrow-real-guest.mjs
+          test -z "$(git status --porcelain)"
+      - name: Replay target cache model
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          actual="$(timeout 60 z3 verification/formal/incremental-target-cache.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat')"
