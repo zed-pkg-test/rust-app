@@ -1,0 +1,41 @@
+name: Atto Java exact restart circuit and atomic child admission
+on:
+  push:
+    branches: [ci/atto-java-restart-3469-93e9d41-20261211]
+    paths: ['.github/workflows/atto-java-restart-3469-93e9d41.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_HEAD: 93e9d4119c5ce88e9c28084439a3764108fe2951
+  SOURCE_TREE: 1a13c4faf23d3834c2bcfe01c11f0ad6c52a5de7
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public source without credentials
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain --untracked-files=all)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '25'
+          overwrite-settings: false
+      - name: Execute original standalone and all 58 JUnit gates
+        working-directory: source
+        run: |
+          set -euo pipefail
+          EXPECTED_HEAD="$SOURCE_HEAD" bash scripts/verify-supervisor-escrow-runtime-bridge-v1.sh | tee "$RUNNER_TEMP/supervisor.log"
+          grep -Fx 'PASS exact-source supervisor runtime bridge: 31 real ActorRuntime plus 27 restart-circuit JUnit tests, 0 failed/errored/skipped' "$RUNNER_TEMP/supervisor.log"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
