@@ -1,0 +1,92 @@
+name: Atto Rust independent reference parity batch
+on:
+  push:
+    branches: [ci/atto-rs-round-1866-1883-1887-1909-20261210]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 1866
+            head: 33f75a7bc10c624d4ebf3c46ddd99d8226d0d7c7
+          - pr: 1883
+            head: 3200c594115aca22b88e7a06e029ceb76ed5f6b1
+          - pr: 1887
+            head: 2de930813233d342ab4b8abaa3e0147cc02b1e10
+          - pr: 1909
+            head: d8b5b2dedc3b9cd5eb87e7cbc1c7eb95625cd52f
+    env:
+      EXPECTED_HEAD: ${{ matrix.head }}
+      PR: ${{ matrix.pr }}
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Fetch pinned public source without credentials
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source write-tree)" = "$(git -C source rev-parse HEAD^{tree})"
+          test -z "$(git -C source status --porcelain)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Install solver
+        if: matrix.pr != 1887
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends z3
+      - name: Execute exact reference or production host test
+        working-directory: source
+        run: |
+          set -euo pipefail
+          case "$PR" in
+            1866)
+              test "$(git hash-object tests/q31-chunk-merge-reference.c)" = 93b885e3930f74e2da00327a49f5fa080dbb1f60
+              test "$(git hash-object formal/q31-signed64-intermediates.smt2)" = 19dcd4b31425c0f07c38900c3107e9f37bd6023d
+              test "$(timeout 60 z3 formal/q31-signed64-intermediates.smt2)" = "$(printf '%s\n' sat unsat unsat unsat unsat sat sat sat)"
+              test "$(timeout 60 z3 formal/q31-chunk-merge.smt2)" = "$(printf '%s\n' sat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+              test "$(timeout 60 z3 formal/q31-chunk-admission.smt2)" = "$(printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat sat)"
+              for mode in gcc clang san; do
+                case "$mode" in
+                  gcc) cc=gcc; flags=(-O2);;
+                  clang) cc=clang; flags=(-O2);;
+                  san) cc=clang; flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all);;
+                esac
+                "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-chunk-merge-reference.c -o "$RUNNER_TEMP/q31"
+                out="$("$RUNNER_TEMP/q31")"; printf '%s\n' "$out"
+                test "$out" = "$(printf '%s\n' 'PASS inputs=880 merge_checks=11440 denials=10276' 'PASS pair_matrix=774400 pair_denials=766766 alias_checks=1548800' 'PASS boundary_pairs=24964 count_denials=13454 random_triples=250000')"
+                "$cc" -std=c11 -Wall -Wextra -Werror "${flags[@]}" tests/q31-chunk-merge-invalid.c -o "$RUNNER_TEMP/q31-invalid"
+                out="$("$RUNNER_TEMP/q31-invalid")"; printf '%s\n' "$out"
+                test "$out" = 'Q31_INVALID_STATE_PASS states=1573 valid=199 pairs=2474329 admitted=16805 denied=2457524 alias_checks=4948658'
+              done
+              ;;
+            1883)
+              test "$(git hash-object formal/copy-distinct-root-writes.smt2)" = 18e9caaa4c046aa5c719f3148ea56e24ccb8a58e
+              test "$(git hash-object formal/copy-omission-authority-v1.smt2)" = 85784e9defa907d913fb793a4a24da031b10fd01
+              test "$(timeout 60 z3 formal/copy-distinct-root-writes.smt2)" = "$(printf '%s\n' unsat unsat sat sat)"
+              test "$(timeout 60 z3 formal/copy-omission-authority-v1.smt2)" = "$(printf '%s\n' unsat unsat unsat unsat sat sat sat sat)"
+              echo COPY_ROOT_AUTHORITY_REFERENCE_PASS
+              ;;
+            1887)
+              test "$(git hash-object src/multi_pool_reservation_ledger_v1.rs)" = daba2476d41e4848806ed8cbd4138e05161856d2
+              test "$(git hash-object verification/multi-pool-concurrent-history.rs)" = 8f454d52e35a85c583e4ddfa73b727cc30f2a0c3
+              rustc --version
+              for opt in 0 3; do
+                rustc --edition=2021 -D warnings -C opt-level="$opt" -C overflow-checks=yes verification/multi-pool-concurrent-history.rs -o "$RUNNER_TEMP/history-$opt"
+                timeout 90 "$RUNNER_TEMP/history-$opt" | tee "$RUNNER_TEMP/ledger-$opt.log"
+                grep -Fx 'RUST_LEDGER_HISTORY_PASS histories=1296 stale=2592 duplicate_races=1296 ordering_controls=2' "$RUNNER_TEMP/ledger-$opt.log"
+              done
+              ;;
+            1909)
+              test "$(git hash-object formal/NamedIntegerNormalization.smt2)" = ae8b4b17414d1592501e8493c68a764a320ef004
+              test "$(git hash-object formal/NamedIntegerNormalizationBV.smt2)" = b0be94e45b7e552e857744b63890ab810fee1ada
+              test "$(timeout 60 z3 formal/NamedIntegerNormalization.smt2)" = "$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat)"
+              test "$(timeout 60 z3 formal/NamedIntegerNormalizationBV.smt2)" = "$(printf '%s\n' unsat unsat unsat unsat sat sat sat)"
+              echo CANONICAL_NORMALIZATION_PROOFS_PASS
+              ;;
+            *) exit 1;;
+          esac
+          test -z "$(git status --porcelain)"
