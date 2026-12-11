@@ -1,0 +1,55 @@
+name: Exact reconciled TenantVM upgrade
+on:
+  push:
+    branches: ['ci/public-tenant-reconciled-20261211']
+permissions: {}
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch exact public integration tree
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src"
+          git init --quiet
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 5a30e8b8f1f692dcafc801d8a8ac6acf95dd102c
+          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 5a30e8b8f1f692dcafc801d8a8ac6acf95dd102c
+          test "$(git rev-parse HEAD^{tree})" = 4005d4a69a2a807a51fcbc15f3c8bb327a27a42f
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/main/cpp/oreslang/runtime/TenantVm.cpp)" = cc1f5ffcf9fee5338e705e66a2a08bc1850c3c2d
+          test "$(git hash-object tests/tenant-vm/tenant_vm_test.cpp)" = 599b37fbd2025d74db664bcbd9d008484ad3a23e
+          test "$(git hash-object tests/tenant-vm/CMakeLists.txt)" = 22cf1ed196eedb523dba9cc22cb09b3516a6a57a
+      - name: Assert missing full-coverage dependencies fail configuration
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          if cmake -S tests/tenant-vm -B "$RUNNER_TEMP/missing" -DTENANT_VM_REQUIRE_FULL_COVERAGE=ON -DTENANT_VM_ATTO_COMPILER="$RUNNER_TEMP/nonexistent-attoc" > "$RUNNER_TEMP/missing.log" 2>&1; then
+            cat "$RUNNER_TEMP/missing.log"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/missing.log"
+          grep -F 'Tenant VM full coverage requires' "$RUNNER_TEMP/missing.log"
+          echo FULL_COVERAGE_NEGATIVE_PASS
+      - name: Execute six selected upgrade and parent regressions with sanitizer matrix
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          for mode in plain sanitized; do
+            flags=()
+            if test "$mode" = sanitized; then flags=(-DTENANT_VM_SANITIZE=ON); fi
+            cmake -S tests/tenant-vm -B "$RUNNER_TEMP/tv-$mode" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "${flags[@]}"
+            cmake --build "$RUNNER_TEMP/tv-$mode" --target tenant_vm_test -j2
+            for case_name in hot_upgrade_switches_code_and_keeps_state an_inflight_turn_finishes_on_the_old_code upgrade_refuses_unsafe_changes upgrade_under_load_stress tenant_recycling_restores_heap_quota_and_fences_aliases zero_restart_window_is_rejected_and_zero_budget_is_bounded; do
+              ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 120 "$RUNNER_TEMP/tv-$mode/tenant_vm_test" "$case_name" | tee "$RUNNER_TEMP/$mode-$case_name.log"
+              grep -Fx '1 cases, 0 failed' "$RUNNER_TEMP/$mode-$case_name.log"
+            done
+            echo "TENANT_RECONCILED_PASS $mode cases=6"
+          done
+          git diff --exit-code HEAD --
