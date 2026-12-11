@@ -14,15 +14,15 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 60d55eb590f3ffc499a17c1392e1280944e2c109
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git f8cc0561355ed1e9149b81993672a0008617b071
           git -C source checkout -q --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 60d55eb590f3ffc499a17c1392e1280944e2c109
+          test "$(git -C source rev-parse HEAD)" = f8cc0561355ed1e9149b81993672a0008617b071
           git -C source fsck --full
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git -C source hash-object .github/workflows/actual-write-lease-kani.yml)" = 1e9ec72019bbf52f04b16d040a63bcd2b19f2728
+          test "$(git -C source hash-object .github/workflows/actual-write-lease-kani.yml)" = de59e5674f1f3c66da9c972b0fd2ea888b301075
       - name: Verify actual source and native regressions
         env:
-          EXPECTED_HEAD: 60d55eb590f3ffc499a17c1392e1280944e2c109
+          EXPECTED_HEAD: f8cc0561355ed1e9149b81993672a0008617b071
         working-directory: source
         run: |
           set -euo pipefail
@@ -31,7 +31,7 @@ jobs:
           test "$(git hash-object src/owner_storage_v1.rs)" = 4cd9082e64c898b5d837410648cca5cb28de3263
           test "$(git hash-object formal/write-lease-kani/lib.rs)" = 0b6e7994e9a033e7e847e7045cc7a561f8fa808b
           test "$(git hash-object formal/write-lease-kani/Cargo.toml)" = 6ef01ab85d51d39f76757db5ab953ccccbbc7f45
-          test "$(git hash-object src/layout.rs)" = 3c9e3de7c3d79fe7e6b8c04ebf430e39f3ac7c79
+          test "$(git hash-object src/layout.rs)" = 115afe60240d1019bfc382cb3bd656e72f5f4d91
           rustc --edition=2024 --test -D warnings tests/owner_storage_v1_standalone.rs -o "$RUNNER_TEMP/owner"
           "$RUNNER_TEMP/owner"
           bash tests/owner_storage_v1_compile_fail.sh
