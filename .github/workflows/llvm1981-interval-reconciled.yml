@@ -1,0 +1,55 @@
+name: LLVM interval and checked guest regression
+on:
+  push:
+    branches: ['ci/llvm1981-interval-reconciled-20261211']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git f0c1415c41fea8504643d945e63351e0889dea32
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = f0c1415c41fea8504643d945e63351e0889dea32
+          test "$(git rev-parse 'HEAD^{tree}')" = 26f3d2d169032d152674d03d9b4ebe5c4be08512
+          git fsck --full
+          test -z "$(git status --porcelain)"
+      - name: Execute interval proofs and native references
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(git hash-object tests/checked_i32_interval_domain.cpp)" = 7b23ec7ca898f8a17fa5f07c87cfa9d96a70b9dc
+          test "$(git hash-object tests/fixtures/checked-i32-interval-monotonicity.smt2)" = 83072da3e393e43b5d0805b5c4ba37ce078d7717
+          timeout 60 z3 tests/fixtures/checked-i32-interval-monotonicity.smt2 > "$RUNNER_TEMP/model.log" 2> "$RUNNER_TEMP/model.err"
+          test ! -s "$RUNNER_TEMP/model.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/model.log"
+          for cxx in g++ clang++; do
+            for opt in -O0 -O2; do
+              "$cxx" -std=c++20 "$opt" -Wall -Wextra -Werror tests/checked_i32_interval_domain.cpp -o "$RUNNER_TEMP/interval"
+              "$RUNNER_TEMP/interval" | grep -Fx 'I32_INTERVAL_NATIVE_PASS refinements=186576 joins=110032 compositions=373152 exact_hulls=14352'
+            done
+          done
+          clang++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror tests/checked_i32_interval_domain.cpp -o "$RUNNER_TEMP/interval-san"
+          "$RUNNER_TEMP/interval-san" | grep -Fx 'I32_INTERVAL_NATIVE_PASS refinements=186576 joins=110032 compositions=373152 exact_hulls=14352'
+          node --test tests/checked_i32_shared_matrix.test.mjs
+      - name: Build actual LLVM compiler and execute shared guests
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          sudo apt-get update -qq
+          sudo apt-get install -y llvm-19-dev clang-19 lld-19 ninja-build libssl-dev libzstd-dev binutils
+          test "$(git hash-object tests/fixtures/checked-i32-guard-boundary-matrix-v1.json)" = 55976da3e81412321747a07e8318585d3fa3c340
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          node tests/checked_i32_shared_matrix.mjs "$RUNNER_TEMP/build/oreslang-llvmc" clang-19
+          git diff --exit-code HEAD
+          git log -1 --format='QUALIFIED_SOURCE_HEAD %H TREE %T'
