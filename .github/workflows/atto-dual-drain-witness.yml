@@ -1,0 +1,37 @@
+name: Atto Java dual-drain actual host witness
+on:
+  push:
+    branches: [ci/atto-dual-drain-witness-20261211]
+permissions:
+  contents: read
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      EXPECTED: 71004de81b02ac532020bf48aabd5187cdb87c25
+      TREE: 8ac7bb8553985e561be32616c24c7ec051bc653f
+    steps:
+      - name: Fetch exact public tree and execute actual host classes
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorUpgradeEpochGate.java)" = 30faea897f3245810a4ae4d1bcf524f25bc52eb8
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/LogicalActorProxyMailboxV1.java)" = a6d8199bce454b3cf4a2bcc308c2070ead043cd7
+          mkdir -p "$RUNNER_TEMP/classes"
+          javac --release 17 -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/{ActorUpgradeEpochGate,LogicalActorProxyMailboxV1}.java formal/ActorUpgradeDualDrainWitness.java
+          for mode in normal int; do
+            flags=()
+            if [ "$mode" = int ]; then flags+=(-Xint); fi
+            java "${flags[@]}" -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.ActorUpgradeDualDrainWitness | grep -E '^DUAL_DRAIN_WITNESS_PASS histories=48 blocked=192 committed=24 aborted=24 checks=[0-9]+$'
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
