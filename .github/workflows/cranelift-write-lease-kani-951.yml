@@ -14,15 +14,15 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 5f8aea83846120a5708c5e9f6955416ca99ffc41
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 60d55eb590f3ffc499a17c1392e1280944e2c109
           git -C source checkout -q --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 5f8aea83846120a5708c5e9f6955416ca99ffc41
+          test "$(git -C source rev-parse HEAD)" = 60d55eb590f3ffc499a17c1392e1280944e2c109
           git -C source fsck --full
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git -C source hash-object .github/workflows/actual-write-lease-kani.yml)" = 605c8132bb1309e2e3bb91b7ca62b27fa9429e13
+          test "$(git -C source hash-object .github/workflows/actual-write-lease-kani.yml)" = 1e9ec72019bbf52f04b16d040a63bcd2b19f2728
       - name: Verify actual source and native regressions
         env:
-          EXPECTED_HEAD: 5f8aea83846120a5708c5e9f6955416ca99ffc41
+          EXPECTED_HEAD: 60d55eb590f3ffc499a17c1392e1280944e2c109
         working-directory: source
         run: |
           set -euo pipefail
@@ -31,7 +31,7 @@ jobs:
           test "$(git hash-object src/owner_storage_v1.rs)" = 4cd9082e64c898b5d837410648cca5cb28de3263
           test "$(git hash-object formal/write-lease-kani/lib.rs)" = 0b6e7994e9a033e7e847e7045cc7a561f8fa808b
           test "$(git hash-object formal/write-lease-kani/Cargo.toml)" = 6ef01ab85d51d39f76757db5ab953ccccbbc7f45
-          test "$(git hash-object src/layout.rs)" = 07b0ee1e5a9731bccb7617e6432e74f7d4114d6d
+          test "$(git hash-object src/layout.rs)" = 3c9e3de7c3d79fe7e6b8c04ebf430e39f3ac7c79
           rustc --edition=2024 --test -D warnings tests/owner_storage_v1_standalone.rs -o "$RUNNER_TEMP/owner"
           "$RUNNER_TEMP/owner"
           bash tests/owner_storage_v1_compile_fail.sh
@@ -55,6 +55,11 @@ jobs:
             cargo kani --manifest-path formal/write-lease-kani/Cargo.toml --harness "$name" | tee "$RUNNER_TEMP/$name.log"
             grep -F 'VERIFICATION:- SUCCESSFUL' "$RUNNER_TEMP/$name.log"
             echo "ACTUAL_OWNER_ADMISSION_PASS $name"
+          done
+          for name in actual_layout_aos_cells actual_layout_soa_cells actual_layout_aosoa_cells; do
+            cargo kani --manifest-path formal/write-lease-kani/Cargo.toml --harness "$name" | tee "$RUNNER_TEMP/$name.log"
+            grep -F 'VERIFICATION:- SUCCESSFUL' "$RUNNER_TEMP/$name.log"
+            echo "ACTUAL_LAYOUT_CELLS_PASS $name"
           done
           git diff --exit-code HEAD --
           git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
