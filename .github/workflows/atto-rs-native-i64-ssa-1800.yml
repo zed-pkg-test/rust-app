@@ -1,0 +1,60 @@
+name: Atto native i64 admission and SSA exact qualification
+on:
+  push:
+    branches: [ci/atto-rs-native-i64-ssa-1800-20261210]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      EXPECTED_HEAD: 98962037e1cb5f99539ddd0a0c3b1eb12e20e60f
+      EXPECTED_TREE: 2b19d22a2213fb6c03155107de9f50759068078e
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Verify pinned public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          test -z "$(git -C source status --porcelain)"
+          git -C source fsck --no-reflogs
+      - name: Execute reference models
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node native/verification/static_admission_model.mjs | grep -Fx 'STATIC_ADMISSION_MODEL_PASS cases=294912 rejected=34816 known=15632 unknown=244464 mutants=[27168, 13584]'
+          node native/verification/explicit_ssa_model.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          for model in static_admission_v1 explicit_ssa_v1 checked_mul_wide_v1; do
+            z3 "native/verification/$model.smt2" > "$RUNNER_TEMP/$model.out"
+            cat "$RUNNER_TEMP/$model.out"
+          done
+          printf '%s\n' unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/static_admission_v1.out"
+          printf '%s\n' unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/explicit_ssa_v1.out"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/checked_mul_wide_v1.out"
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++20 -O2 -Wall -Wextra -Werror native/verification/checked_mul_reference.cpp -o "$RUNNER_TEMP/mul"
+            "$RUNNER_TEMP/mul" | grep -Fx 'CHECKED_MUL_REFERENCE_PASS cases=265860 accepted=68396 rejected=197464'
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all native/verification/checked_mul_reference.cpp -o "$RUNNER_TEMP/mul-san"
+          "$RUNNER_TEMP/mul-san" | grep -Fx 'CHECKED_MUL_REFERENCE_PASS cases=265860 accepted=68396 rejected=197464'
+      - name: Install pinned native Rust
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+      - name: Actual compiler and linked native guests
+        working-directory: source/native
+        run: cargo +1.100.1 test --locked --test static_admitted_i64 --test explicit_ssa_i64 --test checked_i64_preflight -- --nocapture
+      - name: Strict native Clippy
+        working-directory: source/native
+        run: cargo +1.100.1 clippy --locked --all-targets -- -D warnings
+      - name: Full native target suite
+        working-directory: source/native
+        run: cargo +1.100.1 test --locked --all-targets
+      - name: Native formatting
+        working-directory: source/native
+        run: cargo +1.100.1 fmt --all -- --check
