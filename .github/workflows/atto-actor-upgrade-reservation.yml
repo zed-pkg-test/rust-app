@@ -1,0 +1,55 @@
+name: Atto actual actor scheduler upgrade reservation
+on:
+  push:
+    branches: [ci/atto-actor-upgrade-reservation-20261211]
+permissions:
+  contents: read
+jobs:
+  actor-upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EXPECTED: 8915f4f9dd8e07fb02add1f6c3bf4139c1275013
+      TREE: 0b3c15b750ad68f4f9b2ae89318247824fb8c507
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Fetch exact public compiler source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$EXPECTED"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED"
+          test "$(git -C source rev-parse HEAD^{tree})" = "$TREE"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+          cache: maven
+      - name: Execute actual actor runtime upgrade and budget regression tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          java --version
+          bash scripts/verify-native-image-component-version.sh pom.xml
+          mvn -B -ntp -Dtest=ActorHotUpgradeTest,ActorUpgradeBudgetCorrespondenceTest,ActorUpgradeEpochGateTest -Dsurefire.failIfNoSpecifiedTests=true test
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          root=pathlib.Path("target/surefire-reports")
+          required={"migrationKeepsExclusiveUpgradeReservationUntilPublication","stopDuringMigrationAbortsPreparedHeapWithoutPublishing"}
+          executed=set()
+          for file in root.glob("TEST-*.xml"):
+              suite=ET.parse(file).getroot()
+              for case in suite.findall("testcase"):
+                  if all(case.find(tag) is None for tag in ("failure","error","skipped")):
+                      executed.add(case.get("name"))
+          if not required.issubset(executed):
+              raise SystemExit("Missing executed regression: "+str(required-executed))
+          print("ACTUAL_ACTOR_UPGRADE_RESERVATION_PASS",sorted(required))
+          PY
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
