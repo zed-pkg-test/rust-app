@@ -14,17 +14,18 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 18790c4607bfadf4851626e2049c3f75e6823ff8
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git e303acb50e1b15b0d50356b8c33acc890afcb7ef
           git -C source checkout -q --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 18790c4607bfadf4851626e2049c3f75e6823ff8
+          test "$(git -C source rev-parse HEAD)" = e303acb50e1b15b0d50356b8c33acc890afcb7ef
           git -C source fsck --full
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git -C source hash-object .github/workflows/actual-owner-storage-kani.yml)" = bb5eb89b374ad0c1d61fd7616bf97696f61e21f9
+          test "$(git -C source hash-object .github/workflows/actual-owner-storage-kani.yml)" = d86b281a22a5313303d795fc1f6c8fc5fd5c2719
+          test "$(git -C source hash-object formal/owner-storage-kani/Cargo.toml)" = 3816510aa088f108488b43ecf0ca0915c272644a
           test "$(git -C source hash-object src/layout.rs)" = 07b0ee1e5a9731bccb7617e6432e74f7d4114d6d
           test "$(git -C source hash-object src/owner_storage_v1.rs)" = dd49df474ae5c54ca841e7e0fbd972ce564920c1
       - name: Verify exact source and execute actual Rust regressions
         env:
-          EXPECTED: 18790c4607bfadf4851626e2049c3f75e6823ff8
+          EXPECTED: e303acb50e1b15b0d50356b8c33acc890afcb7ef
         working-directory: source
         run: |
           set -euo pipefail
@@ -45,7 +46,7 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          kani formal/owner_storage_kani.rs --harness owner_append_atomicity | tee "$RUNNER_TEMP/kani.log"
+          cargo kani --manifest-path formal/owner-storage-kani/Cargo.toml --harness owner_append_atomicity | tee "$RUNNER_TEMP/kani.log"
           grep -F 'VERIFICATION:- SUCCESSFUL' "$RUNNER_TEMP/kani.log"
           git diff --exit-code HEAD --
           git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
