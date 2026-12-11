@@ -1,0 +1,65 @@
+name: Atto canonical normalization exact parity
+on:
+  push:
+    branches: [ci/atto-rs-normalization-canonical-1909-20261210]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EXPECTED: 6a4c8e29550ea1c2009168534fef5807a337e5c0
+      EXPECTED_TREE: b51e5d5e98cb238f4a392ad1edc262230699e9ac
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth 1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+      - name: Execute source-local parity and mutation gate
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cmp formal/NamedIntegerNormalization.smt2 verification/named_integer_normalization.smt2
+          cmp formal/NamedIntegerNormalizationBV.smt2 verification/named_integer_normalization_bv.smt2
+          test "$(git hash-object verification/named_integer_normalization.smt2)" = ae8b4b17414d1592501e8493c68a764a320ef004
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          timeout 60s z3 -smt2 verification/named_integer_normalization.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          cat "$RUNNER_TEMP/proof.out"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof.out"
+          test "$(git hash-object verification/named_integer_normalization_bv.smt2)" = b0be94e45b7e552e857744b63890ab810fee1ada
+          timeout 60s z3 -smt2 verification/named_integer_normalization_bv.smt2 > "$RUNNER_TEMP/proof-bv.out" 2> "$RUNNER_TEMP/proof-bv.err"
+          test ! -s "$RUNNER_TEMP/proof-bv.err"
+          cat "$RUNNER_TEMP/proof-bv.out"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof-bv.out"
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          import {spawnSync} from 'node:child_process';
+          const cases = [
+            ["named_integer_normalization.smt2", "(ite (< r 0) (ite (> d 0) (+ r d) (- r d)) r)", 8,
+              [["no-adjustment", "r", 0], ["always-add", "(ite (< r 0) (+ r d) r)", 0], ["adjust-positive", "(+ r mag)", 3]]],
+            ["named_integer_normalization_bv.smt2", "(ite (bvslt r zero) (ite (bvsgt d zero) (bvadd r d) (bvsub r d)) r)", 7,
+              [["no-adjustment", "r", 0], ["always-add", "(ite (bvslt r zero) (bvadd r d) r)", 0], ["adjust-positive", "(bvadd r ((_ extract 63 0) mag))", 2]]],
+          ];
+          for (const [name, original, count, mutants] of cases) {
+            const model = readFileSync("verification/" + name, "utf8");
+            if (model.split(original).length !== 2) throw Error("mutation target not unique: " + name);
+            for (const [tag, replacement, query] of mutants) {
+              const run = spawnSync("z3", ["-in", "-smt2"], {input:model.replace(original,replacement), encoding:"utf8", timeout:60000});
+              const out = (run.stdout || "").trimEnd().split("\n");
+              if (run.error || run.status !== 0 || run.stderr || out.length !== count ||
+                  out.some(x => x !== "sat" && x !== "unsat") || out[query] !== "sat")
+                throw Error("undetected or invalid mutation: " + name + " " + tag + ": " + out);
+              console.log("NORMALIZATION_MUTANT_DETECTED", name, tag, "query=" + (query + 1));
+            }
+          }
+          JS
