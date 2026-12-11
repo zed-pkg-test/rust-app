@@ -1,0 +1,111 @@
+name: Public historical actor upgrade host JUnit qualification
+on:
+  push:
+    branches: ['ci/public-java-upgrade-host-junit-20261211']
+permissions: {}
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch public immutable source without credentials
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir src
+          cd src
+          git init --quiet
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 6eb40e76b771e8f8f88839918bdda4f192b32a6d
+          git -c core.hooksPath=/dev/null checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6eb40e76b771e8f8f88839918bdda4f192b32a6d
+          test "$(git rev-parse HEAD^{tree})" = bd1567934a6873834baa729881c477dd247931f6
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Set up GraalVM JDK 25
+        uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - name: Run focused actor JUnit regression
+        run: cd "$RUNNER_TEMP/src" && mvn -B -ntp -Dtest=ActorUpgradeEpochGateTest,ActorHotReloadPlacementAndTaskPinTest,ActorTaskGenerationBridgeTest,ActorUpgradePreflightV1Test,ActorRoutePublicationV1Test,ActorRoutePublicationAuthorityAuditTest,ActorRoutePublicationTransportAuditTest,ActorRoutePublicationPlacementAuditTest,ActorUpgradeAtomicPublicationV1Test,LogicalActorProxyMailboxV1Test -DfailIfNoTests=true test
+      - name: Record exact-tree JUnit receipt (not a Graal isolate proof)
+        if: always()
+        env:
+          EXPECTED_SHA: 6eb40e76b771e8f8f88839918bdda4f192b32a6d
+        run: |
+          cd "$RUNNER_TEMP/src"
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          def git(*args):
+              return subprocess.run(
+                  ["git", *args], capture_output=True, text=True,
+                  check=False).stdout.strip()
+
+          expected = os.environ["EXPECTED_SHA"]
+          observed = git("rev-parse", "HEAD")
+          tree = git("rev-parse", "HEAD^{tree}")
+          required = {
+              "ActorUpgradeEpochGateTest": 7,
+              "ActorHotReloadPlacementAndTaskPinTest": 7,
+              "ActorTaskGenerationBridgeTest": 5,
+              "ActorUpgradePreflightV1Test": 5,
+              "ActorRoutePublicationV1Test": 11,
+              "ActorRoutePublicationAuthorityAuditTest": 2,
+              "ActorRoutePublicationTransportAuditTest": 1,
+              "ActorRoutePublicationPlacementAuditTest": 1,
+              "ActorUpgradeAtomicPublicationV1Test": 10,
+              "LogicalActorProxyMailboxV1Test": 17,
+          }
+          total = {"tests": 0, "errors": 0, "failures": 0, "skipped": 0}
+          per_class = {}
+          complete = True
+          for classname, minimum in required.items():
+              report = Path(
+                  f"target/surefire-reports/TEST-dev.oreslang.runtime.{classname}.xml")
+              counts = {"tests": 0, "errors": 0, "failures": 0, "skipped": 0}
+              parsed = False
+              if report.is_file():
+                  try:
+                      root = ET.parse(report).getroot()
+                      for key in counts:
+                          counts[key] = int(root.get(key, "0"))
+                          total[key] += counts[key]
+                      parsed = True
+                  except (ET.ParseError, ValueError):
+                      pass
+              complete &= (parsed and counts["tests"] >= minimum
+                           and not (counts["errors"] or counts["failures"]
+                                    or counts["skipped"]))
+              per_class[classname] = {"xml_parsed": parsed, **counts}
+          verified = (len(expected) == 40 and observed == expected
+                      and len(tree) == 40 and complete)
+          receipt = {
+              "test_classes": list(required.keys()),
+              "per_class": per_class,
+              "expected_head": expected,
+              "observed_head": observed,
+              "git_tree_sha": tree,
+              "junit_xml_parsed": complete,
+              "host_junit_verified": verified,
+              "native_untrusted_isolate_verified": False,
+              "source_actor_hot_reload_verified": False,
+              "atomic_host_route_publication_verified": verified,
+              **total,
+          }
+          out = Path("target/ci-evidence/actor-epoch-junit.json")
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_text(json.dumps(receipt, sort_keys=True) + "\n",
+                         encoding="utf-8")
+          print("Focused test evidence:", receipt)
+          if not verified:
+              raise SystemExit("missing or failed exact-head JUnit test receipt")
+          PY
