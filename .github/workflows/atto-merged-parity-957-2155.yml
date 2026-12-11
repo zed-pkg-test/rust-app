@@ -1,0 +1,80 @@
+name: Atto reconciled LLVM metadata and Cranelift compiler checks
+on:
+  push:
+    branches: [ci/atto-merged-parity-957-2155-20261211]
+    paths: ['.github/workflows/atto-merged-parity-957-2155.yml']
+permissions: {contents: read}
+env:
+  GIT_TERMINAL_PROMPT: '0'
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: llvm
+            head: 024e02cc8e3cfe73e1bd5eeca1bd10ba867a6d6c
+            tree: 5d23041db619f5f6ad2448d8288b33facd955055
+          - backend: cranelift
+            head: afe47e3cb303987e381c4ba8b19ce12e666896bb
+            tree: 65b458e94884cd31d82e6613c725d33c7d71e753
+    env:
+      BACKEND: ${{ matrix.backend }}
+      SOURCE_HEAD: ${{ matrix.head }}
+      SOURCE_TREE: ${{ matrix.tree }}
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain=v1 --untracked-files=all)"
+      - name: LLVM original metadata corpora and exhaustive census
+        if: matrix.backend == 'llvm'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          bash tests/identity_census.sh
+          bash tests/run_identity_negative_census.sh
+          test "$(git hash-object --no-filters tests/identity_unicode_census.rs)" = ea3db64ff21384cae2114f57a00e2a834a44be18
+          for mode in debug release; do
+            flags=()
+            if [[ "$mode" == release ]]; then flags+=(-O); fi
+            rustc --edition=2021 --test "${flags[@]}" tests/identity_unicode_census.rs -o "$RUNNER_TEMP/census"
+            "$RUNNER_TEMP/census" --nocapture | tee "$RUNNER_TEMP/result"
+            grep -Fx 'DECL_ID_UNICODE accepted=1112031 controls=33 invalid_scalars=2048 widths=[95, 1920, 61440, 1048576]' "$RUNNER_TEMP/result"
+          done
+      - name: Cranelift original incremental gate and strict lint
+        if: matrix.backend == 'cranelift'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          run_nonempty() {
+            cargo test --color never --locked "$@" -- --nocapture | tee "$RUNNER_TEMP/log"
+            grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed;' "$RUNNER_TEMP/log"
+          }
+          run_nonempty --bin orescranelift incremental_object_tests::exact_native_object_reuse
+          run_nonempty --lib sha256::tests::
+          run_nonempty --lib compiler_cache_key::tests::
+          run_nonempty --lib compiler_artifact_receipt::tests::
+          run_nonempty --lib compiler_artifact_store::tests::
+          run_nonempty --lib compiler_artifact_store::linked_session::tests::
+          run_nonempty --lib linked_native::aot_objects::tests::
+          run_nonempty --lib incremental_object::tests::
+          run_nonempty --lib compiler_cache_key_policy::tests::
+          run_nonempty --lib compiler_cache_ledger::tests::
+          run_nonempty --test ordinary_unicode_predicate
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Reverify immutable source
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git diff --exit-code HEAD
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
