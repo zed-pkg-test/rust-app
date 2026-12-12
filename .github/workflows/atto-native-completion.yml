@@ -1,0 +1,144 @@
+name: Atto native completion and shared space current-main qualification
+on:
+  push:
+    branches: [ci/atto-native-completion-20261212-b]
+permissions:
+  contents: read
+jobs:
+  history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: c427a5d3c5ba7d920461e2c3d992ce603320f0ef
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: c427a5d3c5ba7d920461e2c3d992ce603320f0ef
+          persist-credentials: false
+      - name: Execute source-owned qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object src/main/cpp/oreslang/runtime/OwnerCompletionPump.hpp)" = 04a45b14721b85e49914f3007cc8cd5c6cd1b4ae
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          for opt in -O0 -O2; do
+            g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime tests/owner_completion_history_test.cpp -o /tmp/atto-history
+            timeout 90 /tmp/atto-history
+          done
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -Isrc/main/cpp/oreslang/runtime tests/owner_completion_history_test.cpp -o /tmp/atto-history-san
+          timeout 90 /tmp/atto-history-san
+  overlap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: c427a5d3c5ba7d920461e2c3d992ce603320f0ef
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: c427a5d3c5ba7d920461e2c3d992ce603320f0ef
+          persist-credentials: false
+      - name: Execute source-owned qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object src/main/cpp/oreslang/runtime/OwnerCompletionPump.hpp)" = 04a45b14721b85e49914f3007cc8cd5c6cd1b4ae
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          for opt in -O0 -O2; do
+            g++ -std=c++17 "$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime tests/owner_completion_active_overlap_test.cpp -o "$RUNNER_TEMP/overlap"
+            timeout 90 "$RUNNER_TEMP/overlap"
+          done
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -Isrc/main/cpp/oreslang/runtime tests/owner_completion_active_overlap_test.cpp -o "$RUNNER_TEMP/overlap-san"
+          timeout 90 "$RUNNER_TEMP/overlap-san"
+  pump:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: bc713f0473da862f83dc8ea4b471d11d86b11a3d
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: bc713f0473da862f83dc8ea4b471d11d86b11a3d
+          persist-credentials: false
+      - name: Execute source-owned qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object src/main/cpp/oreslang/runtime/OwnerCompletionPump.hpp)" = 04a45b14721b85e49914f3007cc8cd5c6cd1b4ae
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          for opt in 0 2; do
+            g++ -std=c++17 -O"$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime tests/shared_space_completion_pump_test.cpp -o "$RUNNER_TEMP/pump"
+            timeout 60 "$RUNNER_TEMP/pump"
+          done
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -Isrc/main/cpp/oreslang/runtime tests/shared_space_completion_pump_test.cpp -o "$RUNNER_TEMP/pump-san"
+          timeout 60 "$RUNNER_TEMP/pump-san"
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: bc713f0473da862f83dc8ea4b471d11d86b11a3d
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: bc713f0473da862f83dc8ea4b471d11d86b11a3d
+          persist-credentials: false
+      - name: Execute source-owned qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object src/main/cpp/oreslang/runtime/OwnerCompletionPump.hpp)" = 04a45b14721b85e49914f3007cc8cd5c6cd1b4ae
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          for opt in 0 2; do
+            g++ -std=c++17 -O"$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime tests/shared_space_gate_test.cpp -o "$RUNNER_TEMP/gate"
+            timeout 30 "$RUNNER_TEMP/gate"
+          done
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -Isrc/main/cpp/oreslang/runtime tests/shared_space_gate_test.cpp -o "$RUNNER_TEMP/gate-san"
+          timeout 30 "$RUNNER_TEMP/gate-san"
+  retirement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: bc713f0473da862f83dc8ea4b471d11d86b11a3d
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: bc713f0473da862f83dc8ea4b471d11d86b11a3d
+          persist-credentials: false
+      - name: Execute source-owned qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object src/main/cpp/oreslang/runtime/OwnerCompletionPump.hpp)" = 04a45b14721b85e49914f3007cc8cd5c6cd1b4ae
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          for source in tests/shared_space_participant_test.cpp tests/shared_space_dispatch_test.cpp; do
+            for opt in 0 2; do
+              g++ -std=c++17 -O"$opt" -Wall -Wextra -Wpedantic -Werror -pthread -Isrc/main/cpp/oreslang/runtime "$source" -o "$RUNNER_TEMP/participants"
+              timeout 45 "$RUNNER_TEMP/participants"
+            done
+            clang++ -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -Isrc/main/cpp/oreslang/runtime "$source" -o "$RUNNER_TEMP/participants-san"
+            timeout 45 "$RUNNER_TEMP/participants-san"
+          done
