@@ -1,0 +1,141 @@
+name: Public Atto native runtime and scheduler refinement exact-head qualification
+on:
+  push:
+    branches: ['ci/atto-runtime-public-qualification-20261212-1805']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public Rust compiler source and every physical blob
+        id: rust_source
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
+          mkdir "$RUNNER_TEMP/atto-rust"
+          cd "$RUNNER_TEMP/atto-rust"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 23104fbab3cf21d80be552201654086eb0b26b36
+          git -c core.hooksPath=/dev/null -c core.autocrlf=false checkout --detach 23104fbab3cf21d80be552201654086eb0b26b36
+          test "$(git rev-parse HEAD)" = '23104fbab3cf21d80be552201654086eb0b26b36'
+          test "$(git rev-parse 'HEAD^{tree}')" = '4ff75fca445649202b8b0dae711bff0886210e92'
+          python3 - <<'PY'
+          import hashlib, os, stat, subprocess
+          rows = subprocess.check_output(["git","ls-tree","-r","-z","HEAD"]).split(b"\0")
+          entries = [r for r in rows if r]
+          assert len(entries) == 2965, len(entries)
+          for row in entries:
+              meta, path = row.split(b"\t",1)
+              mode, kind, oid = meta.split(b" ")
+              assert mode in (b"100644",b"100755") and kind == b"blob", row
+              st = os.lstat(path)
+              assert stat.S_ISREG(st.st_mode) and bool(st.st_mode & stat.S_IXUSR)==(mode==b"100755"),path
+              with open(path,"rb") as f: data=f.read()
+              actual=hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest().encode()
+              assert actual==oid, path
+          print("PUBLIC_EXACT_TREE_VERIFIED blobs="+str(len(entries)))
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute Rust physical drain and admission differential in debug and optimized modes
+        if: steps.rust_source.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-rust"
+          rustc --version
+          test "$(git hash-object verification/state_admission_drain.rs)" = bf4cf209d21fa47c3e33aff1e1ea297c3b98531b
+          test "$(git hash-object src/state_admission.rs)" = 9c35ac850d7decb31981efaddf1b2b4f3cecff0c
+          for mode in debug optimized; do
+            flags=(-C opt-level=0 -C debug-assertions=yes)
+            if [ "$mode" = optimized ]; then flags=(-C opt-level=3 -C debug-assertions=no); fi
+            rustc --edition=2021 -D warnings "${flags[@]}" verification/state_admission_drain.rs -o "$RUNNER_TEMP/drain"
+            timeout 60 "$RUNNER_TEMP/drain" > "$RUNNER_TEMP/$mode.out" 2> "$RUNNER_TEMP/$mode.err"
+            test ! -s "$RUNNER_TEMP/$mode.err"
+            cat "$RUNNER_TEMP/$mode.out"
+            printf '%s\n' 'STATE_DRAIN_PASS cases=18 reader_releases=54' | diff - "$RUNNER_TEMP/$mode.out"
+            rustc --edition=2021 --test -D warnings "${flags[@]}" src/state_admission.rs -o "$RUNNER_TEMP/gate-tests"
+            timeout 120 "$RUNNER_TEMP/gate-tests" --test-threads=1 --nocapture | tee "$RUNNER_TEMP/gate-$mode.out"
+            grep -F 'STATE_ADMISSION_DIFFERENTIAL transitions=813615' "$RUNNER_TEMP/gate-$mode.out"
+            grep -E 'test result: ok\. 12 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/gate-$mode.out"
+          done
+          git diff --exit-code HEAD --
+      - name: Execute original Z3 solver proof and Rust transcript verifier
+        if: always() && steps.rust_source.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-rust"
+          if ! command -v z3 >/dev/null; then sudo apt-get update; sudo apt-get install -y z3; fi
+          z3 --version
+          test "$(git hash-object verification/state_admission_packed_refinement_v1.smt2)" = 807b7614cfb99a41545106abf8d12c6727a8dcb1
+          z3 -smt2 verification/state_admission_packed_refinement_v1.smt2 > "$RUNNER_TEMP/refinement.out"
+          cat "$RUNNER_TEMP/refinement.out"
+          rustc --edition=2021 -D warnings verification/verify_state_admission_packed_refinement.rs -o "$RUNNER_TEMP/verify-refinement"
+          "$RUNNER_TEMP/verify-refinement" "$RUNNER_TEMP/refinement.out"
+          git diff --exit-code HEAD --
+      - name: Execute constant import regression and real Wasm guests
+        if: always() && steps.rust_source.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-rust"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/atto-rust-target"
+          cargo test --locked --offline --test const_import_link
+          cargo build --locked --offline --bin attoc
+          ATTOC="$CARGO_TARGET_DIR/debug/attoc" node tests/constant_import_guest.mjs
+          git diff --exit-code HEAD --
+      - name: Verify exact public LLVM source and every physical blob
+        id: llvm_source
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
+          mkdir "$RUNNER_TEMP/atto-llvm"
+          cd "$RUNNER_TEMP/atto-llvm"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 85794b615ae0ed81481c75da6c8b0500cc4650c3
+          git -c core.hooksPath=/dev/null -c core.autocrlf=false checkout --detach 85794b615ae0ed81481c75da6c8b0500cc4650c3
+          test "$(git rev-parse HEAD)" = '85794b615ae0ed81481c75da6c8b0500cc4650c3'
+          test "$(git rev-parse 'HEAD^{tree}')" = 'fe93018459ff0dbe70581a3ef7aab951e8310c0b'
+          python3 - <<'PY'
+          import hashlib, os, stat, subprocess
+          rows = subprocess.check_output(["git","ls-tree","-r","-z","HEAD"]).split(b"\0")
+          entries = [r for r in rows if r]
+          assert len(entries) == 5577, len(entries)
+          for row in entries:
+              meta, path = row.split(b"\t",1)
+              mode, kind, oid = meta.split(b" ")
+              assert mode in (b"100644",b"100755") and kind == b"blob", row
+              st = os.lstat(path)
+              assert stat.S_ISREG(st.st_mode) and bool(st.st_mode & stat.S_IXUSR)==(mode==b"100755"),path
+              with open(path,"rb") as f: data=f.read()
+              actual=hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest().encode()
+              assert actual==oid, path
+          print("PUBLIC_EXACT_TREE_VERIFIED blobs="+str(len(entries)))
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute real native Task scheduler regression with GCC and Clang ASan UBSan
+        if: always() && steps.llvm_source.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-llvm"
+          for cc in gcc clang; do
+            "$cc" --version
+            for profile in strict sanitize; do
+              flags=(-O2)
+              if [ "$profile" = sanitize ]; then flags=(-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie); fi
+              "$cc" -std=c11 -Wall -Wextra -Wpedantic -Werror -UNDEBUG -pthread "${flags[@]}" -DORESLANG_SOURCE_TASK_TESTING=1 -Isrc/main/cpp tests/source_task_i64_runtime_test.c src/main/cpp/oreslang/runtime/SourceTaskRuntime.c src/main/cpp/oreslang/runtime/NativeActorScheduler.c -o "$RUNNER_TEMP/task-$cc-$profile"
+              for i in $(seq 1 10); do
+                ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30 "$RUNNER_TEMP/task-$cc-$profile" > "$RUNNER_TEMP/task.log" 2>&1 || { cat "$RUNNER_TEMP/task.log"; exit 1; }
+                grep -q SOURCE_TASK_RUNTIME_PASS "$RUNNER_TEMP/task.log"
+                echo "ACTUAL_NATIVE_TASK_RUNTIME_PASS compiler=$cc profile=$profile repetition=$i"
+              done
+            done
+          done
+          git diff --exit-code HEAD --
