@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      SOURCE_HEAD: '133755f80f81bbc36da83f5a44c5d7c0f6ac7cff'
+      SOURCE_HEAD: '69a66bad7c47e8a4da6e6c7dc502b5d64ebdf65b'
     steps:
       - name: Fetch exact public candidate anonymously
         run: |
@@ -19,9 +19,10 @@ jobs:
           git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$SOURCE_HEAD"
           git -C source checkout --detach FETCH_HEAD
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 9fbdae943f2fb6241708c8cddca0e54968aad904
           test -z "$(git -C source status --porcelain)"
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git -C source hash-object src/main/java/dev/oreslang/types/TypeChecker.java)" = 0a575f228d4dbefe4bdfcf36a1b72436dc641412
+          test "$(git -C source hash-object src/main/java/dev/oreslang/types/TypeChecker.java)" = 907da1e2091a2dfc48a23fcd375598a906ed5649
           test "$(git -C source hash-object src/test/java/dev/oreslang/AttoStdlibDeployRouteGuestTest.java)" = 3568a9e2dab738489bb8dc2ea28d96eec583dbdb
           test "$(git -C source hash-object src/test/resources/atto-hot-deploy/deploy_route.atto)" = 03a547861f83570be55defd9e893240d2054f7a8
           test "$(git -C source hash-object src/test/resources/atto-hot-deploy/bucket-vectors-v1.txt)" = a68933d2472f744b0ad668fe51460052844803d9
@@ -52,5 +53,6 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 9fbdae943f2fb6241708c8cddca0e54968aad904
           git -C source diff --exit-code HEAD --
           git -C source log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
