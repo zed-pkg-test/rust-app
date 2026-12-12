@@ -1,0 +1,70 @@
+name: Exact public LLVM same-process actor deployment
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/atto-llvm-deploy-000d629.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SOURCE_HEAD: 'b1ff3c11348eaeac609ae7851ac9e715c86e4ab8'
+      SOURCE_TREE: 'ab8a017b50d7fb68e4391b4c3b4fdbc935f79edb'
+      COMMON_HEAD: '4cd1f357e63e9fdf9728e1c0e014f37dd827156c'
+      COMMON_TREE: '5afe7c2bbb3d63dda03b9a76c2ecee31ba32082c'
+    steps:
+      - name: Fetch exact public trees anonymously
+        run: |
+          set -euo pipefail
+          for item in source common; do
+            git init "$item"
+            if [ "$item" = source ]; then
+              url=https://github.com/atto-lang/atto-source.llvm.git
+              head="$SOURCE_HEAD"
+              tree="$SOURCE_TREE"
+            else
+              url=https://github.com/atto-lang/atto-common-source.git
+              head="$COMMON_HEAD"
+              tree="$COMMON_TREE"
+            fi
+            git -C "$item" -c credential.helper= -c http.extraHeader= fetch --depth=1 "$url" "$head"
+            git -C "$item" checkout --detach FETCH_HEAD
+            test "$(git -C "$item" rev-parse HEAD)" = "$head"
+            test "$(git -C "$item" rev-parse 'HEAD^{tree}')" = "$tree"
+            test -z "$(git -C "$item" status --porcelain)"
+            git -C "$item" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          done
+          test "$(git -C common hash-object stdlib/core/deploy_route.atto)" = 70c0bf22b7edd2e9736accef727e0dc54e97e73f
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y clang llvm-dev cmake ninja-build
+          llvm-config --version
+          clang --version
+      - name: Execute native identity and actual compiled guest deployment gates
+        working-directory: source
+        run: |
+          set -euo pipefail
+          for cc in gcc clang; do
+            for opt in 1 2; do
+              "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O"$opt" -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie -pthread -Isrc/main/cpp tests/atto_image_identity_v1_test.c -o "$RUNNER_TEMP/image-identity"
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30s "$RUNNER_TEMP/image-identity"
+            done
+          done
+          cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build build --target oreslang-llvmc --parallel 2
+          ATTOLANG_LLVMC="$PWD/build/oreslang-llvmc" CLANG=clang CC=clang ATTO_COMMON_SOURCE="$PWD/../common" timeout 1200 scripts/test-atto-actor-hot-deploy-v1.sh | tee "$RUNNER_TEMP/deploy.log"
+          grep -F ATTO_DEPLOY_CANARY_PANIC_PASS "$RUNNER_TEMP/deploy.log"
+      - name: Verify immutable source after execution
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test "$(git -C common rev-parse HEAD)" = "$COMMON_HEAD"
+          test "$(git -C common rev-parse 'HEAD^{tree}')" = "$COMMON_TREE"
+          git -C source diff --exit-code HEAD --
+          git -C common diff --exit-code HEAD --
