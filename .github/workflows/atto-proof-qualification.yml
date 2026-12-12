@@ -1,0 +1,107 @@
+name: Atto exact public arithmetic and lifecycle proof qualification
+on:
+  push:
+    branches: [ci/atto-parity-proof-20261212-b]
+permissions:
+  contents: read
+jobs:
+  q31:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: c03fb26795d73bdb0da0cbf650eb57164fa0a238
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.wasm
+          ref: c03fb26795d73bdb0da0cbf650eb57164fa0a238
+          persist-credentials: false
+      - name: Execute source-owned qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/q31-finish-machine.smt2)" = 8635eb5d69ba9c01b544049fae237d584cff4e79
+          test "$(git hash-object formal/q31-finish-order.smt2)" = f9ff4aa6e1d244138da5ba471ea9c22ffe519a9f
+          test "$(git hash-object formal/q31-merge-machine.smt2)" = 756496973b8ebb7878558e316d5b7e178d2a3c29
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          observed="$(timeout 60s z3 -smt2 formal/q31-merge-machine.smt2)"
+          printf '%s\n' "$observed"
+          test "$observed" = "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat)"
+          observed="$(timeout 60s z3 -smt2 formal/q31-finish-machine.smt2)"
+          printf '%s\n' "$observed"
+          test "$observed" = "$(printf '%s\n' unsat unsat unsat unsat sat sat sat)"
+          observed="$(timeout 60s z3 -smt2 formal/q31-finish-order.smt2)"
+          printf '%s\n' "$observed"
+          test "$observed" = "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+  rational:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: b7e461eb5186e822acf9acc35743f1d158a5c8eb
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.wasm
+          ref: b7e461eb5186e822acf9acc35743f1d158a5c8eb
+          persist-credentials: false
+      - name: Execute source-owned qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object verification/exact-rational-i64-wasm.c)" = 3d58e00335010e350853b795fc8e1a8105dfecaf
+          test "$(git hash-object verification/exact-rational-i64-wasm.mjs)" = 5b050589fb9212e4194a6faa2e6f296bee597267
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          clang --version
+          node --version
+          flags=(--target=wasm32 -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -nostdlib -Wl,--no-entry -Wl,--export=rational_status -Wl,--export=rational_value -Wl,--strip-all)
+          clang "${flags[@]}" verification/exact-rational-i64-wasm.c -o "$RUNNER_TEMP/baseline.wasm"
+          node verification/exact-rational-i64-wasm.mjs baseline "$RUNNER_TEMP/baseline.wasm"
+          for m in MUT_TRUNCATE MUT_REJECT_MIN MUT_WRAP; do
+            clang "${flags[@]}" -D"$m" verification/exact-rational-i64-wasm.c -o "$RUNNER_TEMP/$m.wasm"
+            status=0
+            node verification/exact-rational-i64-wasm.mjs mutant "$RUNNER_TEMP/$m.wasm" > "$RUNNER_TEMP/$m.log" 2>&1 || status=$?
+            test "$status" -eq 1
+            grep -E '^WASM_RATIONAL_MISMATCH ' "$RUNNER_TEMP/$m.log"
+          done
+          git diff --exit-code HEAD --
+  grant:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: 05252af81e51a066b1864ff8f2f6efa8f47ecb86
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 05252af81e51a066b1864ff8f2f6efa8f47ecb86
+          persist-credentials: false
+      - name: Execute source-owned qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          z3 tests/tenant-grant-algebra.smt2 | tee /tmp/tenant-grant-algebra.txt
+          test "$(grep -xE 'sat|unsat|unknown' /tmp/tenant-grant-algebra.txt | paste -sd, -)" = "unsat,unsat,unsat,unsat,unsat,sat"
+          node --version
+          node tests/tenant-grant-lifecycle.mjs
+          node tests/tenant-operation-conservation.mjs
