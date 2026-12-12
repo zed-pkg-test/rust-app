@@ -1,0 +1,162 @@
+name: Exact public scheduler parity and spec baseline audit
+on:
+  push:
+    branches: ['ci/atto-scheduler-parity-20261212-1825']
+permissions: {}
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify immutable public checkout and physical blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git b933680973e9dc003de50693f1294086aa87e22b
+          git -c core.hooksPath=/dev/null -c core.autocrlf=false checkout --detach b933680973e9dc003de50693f1294086aa87e22b
+          test "$(git rev-parse HEAD)" = 'b933680973e9dc003de50693f1294086aa87e22b'
+          test "$(git rev-parse 'HEAD^{tree}')" = 'ef1db8263c6ca1e240477518e398eea2311091d8'
+          python3 - <<'PY'
+          import os,hashlib,stat,subprocess
+          rows=[r for r in subprocess.check_output(["git","ls-tree","-rz","HEAD"]).split(b"\0") if r]
+          assert rows
+          for row in rows:
+              meta,path=row.split(b"\t",1)
+              mode,kind,oid=meta.split(b" ")
+              assert mode in (b"100644",b"100755") and kind==b"blob",row
+              st=os.lstat(path)
+              assert stat.S_ISREG(st.st_mode) and bool(st.st_mode&stat.S_IXUSR)==(mode==b"100755"),path
+              with open(path,"rb") as f: data=f.read()
+              assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest().encode()==oid,path
+          print("PUBLIC_EXACT_TREE_VERIFIED blobs="+str(len(rows)))
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original java reference gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          if ! command -v z3 >/dev/null; then sudo apt-get update -qq; sudo apt-get install -y z3; fi
+          actual="$(z3 -T:30 experiments/locality/locality_transaction.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat')"
+          jdk="${JAVA_HOME_21_X64:?JDK 21 required}"
+          "$jdk/bin/javac" -Xlint:all -Werror -d "$RUNNER_TEMP/locality" experiments/locality/LocalityBudgetHost.java
+          for mode in default interpreted; do
+            opts=()
+            if [ "$mode" = interpreted ]; then opts=(-Xint); fi
+            timeout 60 "$jdk/bin/java" "${opts[@]}" -cp "$RUNNER_TEMP/locality" LocalityBudgetHost | tee "$RUNNER_TEMP/locality-$mode.log"
+            grep -Fx 'JAVA_LOCALITY_HOST_PASS cases=1067040 checks=7469280' "$RUNNER_TEMP/locality-$mode.log"
+          done
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify immutable public checkout and physical blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 5005bc31146b4ef7cafa0b989857541f80e85134
+          git -c core.hooksPath=/dev/null -c core.autocrlf=false checkout --detach 5005bc31146b4ef7cafa0b989857541f80e85134
+          test "$(git rev-parse HEAD)" = '5005bc31146b4ef7cafa0b989857541f80e85134'
+          test "$(git rev-parse 'HEAD^{tree}')" = '2932b5961289a9c57fbfd3e294736785b5ddad77'
+          python3 - <<'PY'
+          import os,hashlib,stat,subprocess
+          rows=[r for r in subprocess.check_output(["git","ls-tree","-rz","HEAD"]).split(b"\0") if r]
+          assert rows
+          for row in rows:
+              meta,path=row.split(b"\t",1)
+              mode,kind,oid=meta.split(b" ")
+              assert mode in (b"100644",b"100755") and kind==b"blob",row
+              st=os.lstat(path)
+              assert stat.S_ISREG(st.st_mode) and bool(st.st_mode&stat.S_IXUSR)==(mode==b"100755"),path
+              with open(path,"rb") as f: data=f.read()
+              assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest().encode()==oid,path
+          print("PUBLIC_EXACT_TREE_VERIFIED blobs="+str(len(rows)))
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original rust reference gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" experiments/mailbox-writer-guard-v1.rs -o "$RUNNER_TEMP/guard-$opt"
+            timeout 30 "$RUNNER_TEMP/guard-$opt" --nocapture
+          done
+          bash experiments/mailbox-writer-guard-compile-fail-v1.sh
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C opt-level="$opt" experiments/lexical-child-debt-v1.rs -o "$RUNNER_TEMP/lexical-$opt"
+            timeout 30 "$RUNNER_TEMP/lexical-$opt" --nocapture
+          done
+  spec:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify immutable public checkout and physical blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-spec.git 2705fec2126f63c31486b33ff7d6f7b1b07f9b25
+          git -c core.hooksPath=/dev/null -c core.autocrlf=false checkout --detach 2705fec2126f63c31486b33ff7d6f7b1b07f9b25
+          test "$(git rev-parse HEAD)" = '2705fec2126f63c31486b33ff7d6f7b1b07f9b25'
+          test "$(git rev-parse 'HEAD^{tree}')" = '81fcca4c06fbe6be9c58ca36f84c649b2e838e01'
+          python3 - <<'PY'
+          import os,hashlib,stat,subprocess
+          rows=[r for r in subprocess.check_output(["git","ls-tree","-rz","HEAD"]).split(b"\0") if r]
+          assert rows
+          for row in rows:
+              meta,path=row.split(b"\t",1)
+              mode,kind,oid=meta.split(b" ")
+              assert mode in (b"100644",b"100755") and kind==b"blob",row
+              st=os.lstat(path)
+              assert stat.S_ISREG(st.st_mode) and bool(st.st_mode&stat.S_IXUSR)==(mode==b"100755"),path
+              with open(path,"rb") as f: data=f.read()
+              assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest().encode()==oid,path
+          print("PUBLIC_EXACT_TREE_VERIFIED blobs="+str(len(rows)))
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute original spec reference gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          cargo test --locked --offline --manifest-path tools/spec-lint/Cargo.toml
+          node --test conformance/runtime-suspension-reasons-v1-registry.test.mjs tests/runtime-threading-contract.test.mjs
+          # Preserve the full lint result; compare against the exact original base.
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/spec-lint-target"
+          set +e
+          cargo run --locked --offline --quiet --manifest-path tools/spec-lint/Cargo.toml -- . > "$RUNNER_TEMP/spec-head.log" 2>&1
+          head_rc=$?
+          set -e
+          cat "$RUNNER_TEMP/spec-head.log"
+          test "$head_rc" -le 1
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-spec.git 7045b5e36e302d7fbdf1c4c95d15616c0a2fa532
+          git -c core.hooksPath=/dev/null checkout --detach 7045b5e36e302d7fbdf1c4c95d15616c0a2fa532
+          test "$(git rev-parse HEAD)" = 7045b5e36e302d7fbdf1c4c95d15616c0a2fa532
+          set +e
+          cargo run --locked --offline --quiet --manifest-path tools/spec-lint/Cargo.toml -- . > "$RUNNER_TEMP/spec-base.log" 2>&1
+          base_rc=$?
+          set -e
+          cat "$RUNNER_TEMP/spec-base.log"
+          test "$head_rc" = "$base_rc"
+          diff -u "$RUNNER_TEMP/spec-base.log" "$RUNNER_TEMP/spec-head.log"
+          echo SPEC_LINT_BASELINE_IDENTICAL
+          # Full lint is not waived: retain failing status when either fails.
+          test "$head_rc" = 0
