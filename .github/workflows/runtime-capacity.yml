@@ -1,0 +1,28 @@
+name: Source-free runtime capacity canary
+on:
+  push:
+    branches: ['ci/atto-runtime-sourcefree-20261212-1805']
+permissions: {}
+jobs:
+  canary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Execute independent Rust and native C controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --version
+          clang --version
+          cat > "$RUNNER_TEMP/probe.rs" <<'RS'
+          #[test]
+          fn overflow_is_rejected() { assert_eq!(u64::MAX.checked_add(1), None); }
+          #[test]
+          fn normal_arithmetic() { assert_eq!(41_u64.checked_add(1), Some(42)); }
+          RS
+          rustc --edition=2021 --test -D warnings "$RUNNER_TEMP/probe.rs" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+          printf '%s\n' '#include <assert.h>' 'int main(void) { assert(20+22==42); return 0; }' > "$RUNNER_TEMP/probe.c"
+          clang -std=c11 -Wall -Wextra -Werror -fsanitize=undefined "$RUNNER_TEMP/probe.c" -o "$RUNNER_TEMP/probe-c"
+          "$RUNNER_TEMP/probe-c"
+          echo SOURCE_FREE_CAPACITY_ONLY
