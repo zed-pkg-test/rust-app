@@ -1,0 +1,72 @@
+name: Exact public JS generation and terminal drain gates
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/atto-js-generation-63ec618.yml'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_HEAD: '63ec618894e068327036c1add363169726d187af'
+      SOURCE_TREE: '2631f1b26ab84c42e3c3613f861da2f637541aff'
+    steps:
+      - name: Fetch public source anonymously
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git "$EXPECTED_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Execute original exact blob gates and proofs
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/actor-terminal-drain.mjs)" = ce1b68ee19786d57e1d8bd26590468f182811ce3
+          test "$(git hash-object tests/terminal-drain-product.test.mjs)" = 32d338f471ca94aff3e2fef5e6d11a24bc667782
+          test "$(git hash-object formal/terminal-drain-product.smt2)" = 1ed916c7487304da8b6d2beef8452d7a8437933c
+          node --test tests/terminal-drain-product.test.mjs | tee "$RUNNER_TEMP/product.txt"
+          grep -Fxq '# PASS PRODUCT schedules=14406 steps=28812 commutations=4802' "$RUNNER_TEMP/product.txt"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 formal/terminal-drain-product.smt2 > "$RUNNER_TEMP/product-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/product-expected.txt"
+          diff -u "$RUNNER_TEMP/product-expected.txt" "$RUNNER_TEMP/product-proof.txt"
+          cat "$RUNNER_TEMP/product-proof.txt"
+          test "$(git hash-object formal/terminal-drain-n-lane.smt2)" = bf038a19a413c31d68fceb85924a5bc24fe87332
+          z3 formal/terminal-drain-n-lane.smt2 > "$RUNNER_TEMP/n-lane-proof.txt"
+          diff -u "$RUNNER_TEMP/product-expected.txt" "$RUNNER_TEMP/n-lane-proof.txt"
+          cat "$RUNNER_TEMP/n-lane-proof.txt"
+          test "$(git hash-object formal/terminal-drain-generation.smt2)" = e9621a4ba128ec163cae4ddf2aebad8218cd5280
+          z3 formal/terminal-drain-generation.smt2 > "$RUNNER_TEMP/generation-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/generation-expected.txt"
+          diff -u "$RUNNER_TEMP/generation-expected.txt" "$RUNNER_TEMP/generation-proof.txt"
+          cat "$RUNNER_TEMP/generation-proof.txt"
+          test "$(git hash-object src/actor-generation-fence.mjs)" = 13a75affc510f269c46dcfadf4215ff70885e629
+          test "$(git hash-object tests/actor-generation-queued-replay.test.mjs)" = 4dd05ca94e85c3a346978b744ca11a627a87b2b9
+          node --test tests/actor-generation-queued-replay.test.mjs | tee "$RUNNER_TEMP/queued-generation.txt"
+          grep -Fxq '# PASS QUEUED_GENERATION schedules=100 probes=320 callbacks=160 denials=160' "$RUNNER_TEMP/queued-generation.txt"
+          test "$(git hash-object tests/actor-generation-replacement.test.mjs)" = 936731d77d5d19c6cbf6ceacda1aa3fd18cd4232
+          node --test tests/actor-generation-replacement.test.mjs | tee "$RUNNER_TEMP/generation-replacement.txt"
+          grep -Fxq '# PASS REPLACEMENT schedules=108 probes=1296 callbacks=216 denials=1080 equal_foreign=216' "$RUNNER_TEMP/generation-replacement.txt"
+          test "$(git hash-object formal/terminal-drain-owner-identity.smt2)" = 1edd63440a8bb7a74059fb85d38584e23d95e285
+          z3 formal/terminal-drain-owner-identity.smt2 > "$RUNNER_TEMP/owner-identity.txt"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/owner-identity-expected.txt"
+          diff -u "$RUNNER_TEMP/owner-identity-expected.txt" "$RUNNER_TEMP/owner-identity.txt"
+          cat "$RUNNER_TEMP/owner-identity.txt"
+      - name: Verify immutable source after execution
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git -C source diff --exit-code HEAD --
