@@ -1,0 +1,58 @@
+name: Exact public Java deployment routing candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/atto-java-deploy-route-133755f.yml'
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SOURCE_HEAD: 'cca40f4ae18006b28b094500216d423d1abbad13'
+    steps:
+      - name: Fetch exact public candidate anonymously
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 6f80a0cd18498a19bc2489dd0bd0396b51edaaa5
+          test -z "$(git -C source status --porcelain)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git -C source hash-object src/main/java/dev/oreslang/types/TypeChecker.java)" = 907da1e2091a2dfc48a23fcd375598a906ed5649
+          test "$(git -C source hash-object src/test/java/dev/oreslang/AttoStdlibDeployRouteGuestTest.java)" = 3568a9e2dab738489bb8dc2ea28d96eec583dbdb
+          test "$(git -C source hash-object src/test/resources/atto-hot-deploy/deploy_route.atto)" = 03a547861f83570be55defd9e893240d2054f7a8
+          test "$(git -C source hash-object src/test/resources/atto-hot-deploy/bucket-vectors-v1.txt)" = a68933d2472f744b0ad668fe51460052844803d9
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - name: Run actual routing guest and XOR regression tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          java -version
+          suites=AttoStdlibDeployRouteGuestTest,LogicalPunctuationOperatorTest,AttoScalarV1GuestTest,ReservedOperatorTest
+          mvn -B -ntp -Dtest="$suites" -DfailIfNoTests=true test
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for name in ("AttoStdlibDeployRouteGuestTest","LogicalPunctuationOperatorTest","AttoScalarV1GuestTest","ReservedOperatorTest"):
+              reports=list(Path("target/surefire-reports").glob("TEST-*."+name+".xml"))
+              assert len(reports)==1, (name,reports)
+              a=ET.parse(reports[0]).getroot().attrib
+              assert int(a["tests"])>0 and all(int(a[k])==0 for k in ("skipped","errors","failures")), (name,a)
+              print(name,a["tests"],"PASS")
+          PY
+      - name: Verify immutable source after execution
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 6f80a0cd18498a19bc2489dd0bd0396b51edaaa5
+          git -C source diff --exit-code HEAD --
+          git -C source log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
