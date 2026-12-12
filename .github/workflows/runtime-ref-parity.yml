@@ -1,0 +1,175 @@
+name: Exact public generation terminal drain and JS allocator references
+on:
+  push:
+    branches: ['ci/atto-runtime-ref-parity-20261212-1830']
+permissions: {}
+jobs:
+  generation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify immutable public checkout and physical blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 5fcfd9a8295f50e62b71ab843ccf767af1456554
+          git -c core.hooksPath=/dev/null -c core.autocrlf=false checkout --detach 5fcfd9a8295f50e62b71ab843ccf767af1456554
+          test "$(git rev-parse HEAD)" = '5fcfd9a8295f50e62b71ab843ccf767af1456554'
+          test "$(git rev-parse 'HEAD^{tree}')" = '5f227a04bda29d0fcd43ae2b84dd81c2aeb13f22'
+          python3 - <<'PY'
+          import os,hashlib,stat,subprocess
+          rows=[r for r in subprocess.check_output(["git","ls-tree","-rz","HEAD"]).split(b"\0") if r]
+          assert rows
+          for row in rows:
+              meta,path=row.split(b"\t",1)
+              mode,kind,oid=meta.split(b" ")
+              assert mode in (b"100644",b"100755") and kind==b"blob",row
+              st=os.lstat(path)
+              assert stat.S_ISREG(st.st_mode) and bool(st.st_mode&stat.S_IXUSR)==(mode==b"100755"),path
+              with open(path,"rb") as f: data=f.read()
+              assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest().encode()==oid,path
+          print("PUBLIC_EXACT_TREE_VERIFIED blobs="+str(len(rows)))
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Run original source-owned reference test commands
+        shell: bash
+        env:
+          EXPECTED_HEAD: '5fcfd9a8295f50e62b71ab843ccf767af1456554'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          src=experiments/stdio-generation-authority-v1/GenerationAuthority.java
+          git hash-object "$src"
+          java -version
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" "$src"
+          java -cp "$RUNNER_TEMP" GenerationAuthority
+          java -Xint -cp "$RUNNER_TEMP" GenerationAuthority
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          proof=experiments/stdio-generation-authority-v1/authority_identity.smt2
+          git hash-object "$proof"
+          z3 "$proof" > "$RUNNER_TEMP/authority-results"
+          printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n' > "$RUNNER_TEMP/authority-expected"
+          diff -u "$RUNNER_TEMP/authority-expected" "$RUNNER_TEMP/authority-results"
+          cat "$RUNNER_TEMP/authority-results"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" experiments/stdio-generation-authority-v1/CarrierHandoff.java
+          java -cp "$RUNNER_TEMP" CarrierHandoff
+          java -Xint -cp "$RUNNER_TEMP" CarrierHandoff
+          javac -Xlint:all -Werror -cp "$RUNNER_TEMP" -d "$RUNNER_TEMP" experiments/stdio-generation-authority-v1/IntegratedHandoff.java
+          timeout 30 java -cp "$RUNNER_TEMP" IntegratedHandoff
+          timeout 30 java -Xint -cp "$RUNNER_TEMP" IntegratedHandoff
+          node experiments/stdio-generation-authority-v1/integrated_handoff_model.mjs
+          test -z "$(git status --porcelain --untracked-files=all)"
+  terminal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify immutable public checkout and physical blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 56bb46ebfdda9a1dba78148d1510678a25a795d7
+          git -c core.hooksPath=/dev/null -c core.autocrlf=false checkout --detach 56bb46ebfdda9a1dba78148d1510678a25a795d7
+          test "$(git rev-parse HEAD)" = '56bb46ebfdda9a1dba78148d1510678a25a795d7'
+          test "$(git rev-parse 'HEAD^{tree}')" = '57dde3eea7e348d555ddb799aa98030170571f83'
+          python3 - <<'PY'
+          import os,hashlib,stat,subprocess
+          rows=[r for r in subprocess.check_output(["git","ls-tree","-rz","HEAD"]).split(b"\0") if r]
+          assert rows
+          for row in rows:
+              meta,path=row.split(b"\t",1)
+              mode,kind,oid=meta.split(b" ")
+              assert mode in (b"100644",b"100755") and kind==b"blob",row
+              st=os.lstat(path)
+              assert stat.S_ISREG(st.st_mode) and bool(st.st_mode&stat.S_IXUSR)==(mode==b"100755"),path
+              with open(path,"rb") as f: data=f.read()
+              assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest().encode()==oid,path
+          print("PUBLIC_EXACT_TREE_VERIFIED blobs="+str(len(rows)))
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Run original source-owned reference test commands
+        shell: bash
+        env:
+          EXPECTED_HEAD: '56bb46ebfdda9a1dba78148d1510678a25a795d7'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export JAVA_HOME="${JAVA_HOME_21_X64:?JDK 21 is required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          javac -version
+          javac --release 21 -Xlint:all -Werror -d "$RUNNER_TEMP" verification/terminal-drain/TerminalDrainReference.java verification/terminal-drain/TerminalDrainReferenceTest.java
+          java -cp "$RUNNER_TEMP" TerminalDrainReferenceTest
+          test "$(git hash-object verification/terminal-drain/TerminalDrainReference.java)" = 4100e43a6070b62de6403acedafc9b9542939cf9
+          test "$(git hash-object verification/terminal-drain/TerminalDrainProductTest.java)" = 1e3742f250e54b3db14b146c42fbbfafdd80dad7
+          javac --release 21 -Xlint:all -Werror -cp "$RUNNER_TEMP" -d "$RUNNER_TEMP" verification/terminal-drain/TerminalDrainProductTest.java
+          java -cp "$RUNNER_TEMP" TerminalDrainProductTest | tee "$RUNNER_TEMP/product-jvm.txt"
+          java -Xint -cp "$RUNNER_TEMP" TerminalDrainProductTest | tee "$RUNNER_TEMP/product-interpreter.txt"
+          grep -Fxq 'PASS PRODUCT schedules=14406 steps=28812 commutations=4802' "$RUNNER_TEMP/product-jvm.txt"
+          grep -Fxq 'PASS PRODUCT schedules=14406 steps=28812 commutations=4802' "$RUNNER_TEMP/product-interpreter.txt"
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify immutable public checkout and physical blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 524def7565bfb2cff80d237ddfe3b8c9d5f212d6
+          git -c core.hooksPath=/dev/null -c core.autocrlf=false checkout --detach 524def7565bfb2cff80d237ddfe3b8c9d5f212d6
+          test "$(git rev-parse HEAD)" = '524def7565bfb2cff80d237ddfe3b8c9d5f212d6'
+          test "$(git rev-parse 'HEAD^{tree}')" = '23a63630c225bfb1bd5477fb5c3e6eacc5b84706'
+          python3 - <<'PY'
+          import os,hashlib,stat,subprocess
+          rows=[r for r in subprocess.check_output(["git","ls-tree","-rz","HEAD"]).split(b"\0") if r]
+          assert rows
+          for row in rows:
+              meta,path=row.split(b"\t",1)
+              mode,kind,oid=meta.split(b" ")
+              assert mode in (b"100644",b"100755") and kind==b"blob",row
+              st=os.lstat(path)
+              assert stat.S_ISREG(st.st_mode) and bool(st.st_mode&stat.S_IXUSR)==(mode==b"100755"),path
+              with open(path,"rb") as f: data=f.read()
+              assert hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest().encode()==oid,path
+          print("PUBLIC_EXACT_TREE_VERIFIED blobs="+str(len(rows)))
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Run original source-owned reference test commands
+        shell: bash
+        env:
+          EXPECTED_HEAD: '524def7565bfb2cff80d237ddfe3b8c9d5f212d6'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object tests/stable_generator_arena_replay.mjs)" = '167aa0d3e548d4ebcf698308fa04f5984d4d7432'
+          test "$(git hash-object tests/fixtures/stable-generator-arena-v1.trace)" = 'f59348632f48e36802783638763d5ccd4047c3c2'
+          test "$(git hash-object tests/stable_generator_session_model.mjs)" = '9d822043bd760bfba4abf16b2d19348b41689191'
+          node tests/stable_generator_arena_replay.mjs tests/fixtures/stable-generator-arena-v1.trace | tee /tmp/stable-js.txt
+          grep -Fx 'STABLE_JS_REPLAY_PASS profiles=5 operations=10421' /tmp/stable-js.txt
+          node tests/stable_generator_session_model.mjs | tee /tmp/stable-session-model.txt
+          grep -Fx '{"scope":"bounded serial session abstraction","bounds":{"slots":2,"generations":2,"incarnations":2},"states":144,"transitions":6048,"denied":5461,"stale":2160,"postStop":144,"restarts":3,"settleAfterStop":72,"trim":56,"defects":{"post-stop":"operation guard","trim-live":"operation guard","stale-gen":"operation guard","early-refund":"backing charge","stale-inc":"operation guard","restart-live":"operation guard","no-scrub":"scrub and retire"}}' /tmp/stable-session-model.txt
+          test -z "$(git status --porcelain)"
