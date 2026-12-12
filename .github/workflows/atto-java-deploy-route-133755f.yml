@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      SOURCE_HEAD: '69a66bad7c47e8a4da6e6c7dc502b5d64ebdf65b'
+      SOURCE_HEAD: 'cca40f4ae18006b28b094500216d423d1abbad13'
     steps:
       - name: Fetch exact public candidate anonymously
         run: |
@@ -19,7 +19,7 @@ jobs:
           git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$SOURCE_HEAD"
           git -C source checkout --detach FETCH_HEAD
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
-          test "$(git -C source rev-parse 'HEAD^{tree}')" = 9fbdae943f2fb6241708c8cddca0e54968aad904
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 6f80a0cd18498a19bc2489dd0bd0396b51edaaa5
           test -z "$(git -C source status --porcelain)"
           git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git -C source hash-object src/main/java/dev/oreslang/types/TypeChecker.java)" = 907da1e2091a2dfc48a23fcd375598a906ed5649
@@ -53,6 +53,6 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
-          test "$(git -C source rev-parse 'HEAD^{tree}')" = 9fbdae943f2fb6241708c8cddca0e54968aad904
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 6f80a0cd18498a19bc2489dd0bd0396b51edaaa5
           git -C source diff --exit-code HEAD --
           git -C source log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
