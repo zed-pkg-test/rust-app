@@ -1,0 +1,100 @@
+name: Exact public NET NativeAOT actor await and TCP retirement
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/atto-net-await-732137b.yml'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SOURCE_HEAD: '732137bfb556eaf5e859fcb65a02d700e6ec51bf'
+      SOURCE_TREE: 'f870b959b8952dadecb4266c01d9bf71b15cec4e'
+      EXPECTED_HEAD: '732137bfb556eaf5e859fcb65a02d700e6ec51bf'
+    steps:
+      - name: Fetch immutable public source anonymously
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain)"
+          git -C source log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute original managed actor tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-fA-F]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain)"
+          echo "NET_SUPERVISOR_HOST_HEAD=$(git rev-parse HEAD) TREE=$(git rev-parse HEAD^{tree})"
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -c Release -- --supervisor-terminal-host-only | tee supervisor-terminal.log
+          grep -Fx NET_SUPERVISOR_TERMINAL_RESERVATION_HOST_TESTS_PASS supervisor-terminal.log
+          grep -Fx NET_NESTED_STATE_AUTHORITY_CURRENT_MAIN_TEST_PASS supervisor-terminal.log
+          grep -Fx NET_ACTOR_CANCEL_RETIREMENT_HOST_TESTS_PASS supervisor-terminal.log
+          grep -Fx NET_SCHEDULED_CARRIER_RETIREMENT_HOST_TESTS_PASS supervisor-terminal.log
+          grep -Fx NET_SUPERVISOR_DISPATCH_PRIORITY_HOST_TESTS_PASS supervisor-terminal.log
+          grep -Fx NET_MIGRATABLE_CARRIER_SEGMENTS_HOST_TESTS_PASS supervisor-terminal.log
+          grep -Fx NET_SUPERVISOR_HANDLER_DISPATCH_HOST_TESTS_PASS supervisor-terminal.log
+          grep -Fx NET_BOUNDED_REENTRANT_RECEIVES_HOST_TESTS_PASS supervisor-terminal.log
+          grep -Fx NET_AUTOMATIC_ACTOR_PUMP_HOST_TESTS_PASS supervisor-terminal.log
+          grep -Fx NET_DEDICATED_ACTOR_PUMP_CARRIERS_HOST_TESTS_PASS supervisor-terminal.log
+          grep -Fx NET_EXTERNAL_TCP_CAUSAL_GENERATED_FRAMES_PASS supervisor-terminal.log
+          grep -Fx NET_EXTERNAL_TCP_COMPILED_ACTOR_TERMINAL_PASS supervisor-terminal.log
+          grep -Fx NET_VERIFIED_ACTOR_AWAIT_FRAME_TESTS_PASS supervisor-terminal.log
+          grep -Fx NET_SOURCE_OWNED_ACTOR_TASK_TESTS_PASS supervisor-terminal.log
+          grep -Fx NET_TWO_AWAIT_ACTOR_FRAMES_TESTS_PASS supervisor-terminal.log
+          grep -Fx NET_TRAPPED_ACTOR_AWAIT_TESTS_PASS supervisor-terminal.log
+          grep -Fx NET_CAPTURED_ACTOR_TASKS_TESTS_PASS supervisor-terminal.log
+      - name: Regenerate actual guest code and execute NativeAOT
+        working-directory: source
+        run: |
+          set -euo pipefail
+          dotnet run --project compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release -- emit-actor-await-csharp verification/Ores.Net.Tests/AwaitCounter.atto --out "$RUNNER_TEMP/AwaitActor.g.cs"
+          git diff --no-index --ignore-cr-at-eol verification/Ores.Net.Tests/GeneratedAwaitActor.g.cs "$RUNNER_TEMP/AwaitActor.g.cs"
+          dotnet run --project compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release -- emit-actor-await-csharp verification/Ores.Net.Tests/TaskCounter.atto --out "$RUNNER_TEMP/TaskActor.g.cs"
+          git diff --no-index --ignore-cr-at-eol verification/Ores.Net.Tests/GeneratedTaskActor.g.cs "$RUNNER_TEMP/TaskActor.g.cs"
+          for actor in MultiTaskCounter FaultTaskCounter TrapTaskCounter TrapFaultCounter TrapFutureCounter CaptureTaskCounter; do
+            dotnet run --project compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release -- emit-actor-await-csharp "verification/Ores.Net.Tests/$actor.atto" --out "$RUNNER_TEMP/Generated$actor.g.cs"
+            git diff --no-index --ignore-cr-at-eol "verification/Ores.Net.Tests/Generated$actor.g.cs" "$RUNNER_TEMP/Generated$actor.g.cs"
+          done
+          if [[ "$RUNNER_OS" == Windows ]]; then rid=win-x64; exe=Ores.Net.ActorAwaitProbe.exe; else rid=linux-x64; exe=Ores.Net.ActorAwaitProbe; fi
+          dotnet publish verification/Ores.Net.ActorAwaitProbe/Ores.Net.ActorAwaitProbe.csproj -c Release -r "$rid" -p:PublishAot=true -o "$RUNNER_TEMP/await-native"
+          "$RUNNER_TEMP/await-native/$exe" | tee actor-await-native.log
+          grep -Fx NET_EXTERNAL_TCP_CAUSAL_GENERATED_FRAMES_PASS actor-await-native.log
+          grep -Fx NET_EXTERNAL_TCP_COMPILED_ACTOR_TERMINAL_PASS actor-await-native.log
+          grep -Fx NET_VERIFIED_ACTOR_AWAIT_FRAME_TESTS_PASS actor-await-native.log
+          grep -Fx NET_SOURCE_OWNED_ACTOR_TASK_TESTS_PASS actor-await-native.log
+          grep -Fx NET_TWO_AWAIT_ACTOR_FRAMES_TESTS_PASS actor-await-native.log
+          grep -Fx NET_TRAPPED_ACTOR_AWAIT_TESTS_PASS actor-await-native.log
+          grep -Fx NET_CAPTURED_ACTOR_TASKS_TESTS_PASS actor-await-native.log
+      - name: Execute NativeAOT TCP and pipe retirement
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          git log -1 --format='QUALIFIED_HEAD_TREE %H %T'
+          dotnet --list-sdks
+          project=verification/Ores.Net.ActorExternalCompletionProbe/Ores.Net.ActorExternalCompletionProbe.csproj
+          dotnet publish "$project" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/Ores.Net.ActorExternalCompletionProbe" | grep -F 'ELF 64-bit'
+          timeout 180 "$RUNNER_TEMP/native/Ores.Net.ActorExternalCompletionProbe" | tee "$RUNNER_TEMP/pipe"
+          grep -Fx 'ATTO_NET_PIPE_PHYSICAL_COMPLETION_PASS cycles=32 data=16 eof=16' "$RUNNER_TEMP/pipe"
+          grep -Fx 'ATTO_NET_DUAL_PIPE_PHYSICAL_CANCEL_PASS cycles=32 cancel_first=16 data_first=16' "$RUNNER_TEMP/pipe"
+          grep -Fx 'ATTO_NET_ACTOR_TCP_TERMINATION_SETTLEMENT_PASS stop=1 drain=1 fault=1' "$RUNNER_TEMP/pipe"
+          grep -Fx 'ATTO_NET_EXTERNAL_COMPLETION_PIN_BEFORE_START_PASS' "$RUNNER_TEMP/pipe"
+          git diff --exit-code HEAD --
+      - name: Verify immutable source after execution
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git -C source diff --exit-code HEAD --
