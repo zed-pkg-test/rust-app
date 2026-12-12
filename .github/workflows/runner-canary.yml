@@ -1,0 +1,9 @@
+name: Source-free hosted Rust toolchain canary
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: rustc --version && cargo --version && node --version
