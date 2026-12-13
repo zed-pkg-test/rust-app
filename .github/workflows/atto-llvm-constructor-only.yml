@@ -1,0 +1,31 @@
+name: LLVM exact constructor correction
+on:
+  push:
+    branches: [ci/atto-llvm-constructor-only-20261213]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Compile exact source and verify constructor contracts
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 1ee195f11abe737c3a3d230211dd02ccf365bc83
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 1ee195f11abe737c3a3d230211dd02ccf365bc83
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends llvm-19-dev clang-19 libclang-19-dev z3
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm -DORE_CLANG=/usr/bin/clang-19
+          cmake --build build --target oreslang-llvmc oreslang-no-gc-ir-audit-build --parallel 2
+          export ORESLANG_LLVMC="$PWD/build/oreslang-llvmc"
+          export ORES_NO_GC_IR_AUDIT="$PWD/build/oreslang-no-gc-ir-audit"
+          export CLANG=/usr/bin/clang-19
+          z3 formal/constructor-literal-default-fold.smt2 > "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/proof"
+          cat "$RUNNER_TEMP/proof"
+          ctest --test-dir build -R '^(native_scalar_constructor_|reject_scalar_constructor_)' --output-on-failure --no-tests=error
