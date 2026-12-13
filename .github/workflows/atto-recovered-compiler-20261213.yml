@@ -1,0 +1,111 @@
+name: Atto recovered compiler regressions (public pinned source)
+on:
+  push:
+    branches: ['ci/atto-recovered-compiler-20261213']
+permissions: {}
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Test recovered scalar denotation on current public base
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          base=0392fd8d285ce76d39c1af0e2cff15f0c23a4f63
+          donor=3c362a61f42abb1136000298993a2940992da1d3
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$base" "$donor"
+          git checkout --detach "$base"
+          for p in tests/scalar_denotation_parity.rs tests/scalar_denotation_wasm_guest.rs; do
+            test ! -e "$p"
+            git checkout "$donor" -- "$p"
+          done
+          test "$(git hash-object tests/scalar_denotation_parity.rs)" = d76335cf1ab2d0d788d61427646209f1d212d41d
+          test "$(git hash-object tests/scalar_denotation_wasm_guest.rs)" = 06ace78490904117b5f6af12fc8ff0bc4b9683b6
+          git fsck --full --no-dangling
+          tree="$(git write-tree)"
+          printf 'TESTED_BASE_DONOR_TREE %s %s %s\n' "$base" "$donor" "$tree"
+          rustc --version
+          cargo --version
+          node --version
+          cargo test --locked --test scalar_denotation_parity
+          cargo test --locked --test scalar_denotation_wasm_guest -- --ignored --nocapture
+          git diff --exit-code --
+          test "$(git write-tree)" = "$tree"
+          printf 'EXECUTED_BASE_DONOR_TREE %s %s %s\n' "$base" "$donor" "$tree"
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Build pinned public LLVM compiler and test recovered native census
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          base=1ea57709f65592903eef6d768b07c9fa1e882c2b
+          donor=4886a056b539ea11d50f2518eb9afa94284e5727
+          root="$(mktemp -d)"
+          cd "$root"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$base" "$donor"
+          git checkout --detach "$base"
+          test ! -e tests/native_member_namespace.py
+          git checkout "$donor" -- tests/native_member_namespace.py
+          test "$(git hash-object tests/native_member_namespace.py)" = 743a6aa002187e41dd3a3899a1fba733a9d968c7
+          git fsck --full --no-dangling
+          tree="$(git write-tree)"
+          printf 'TESTED_BASE_DONOR_TREE %s %s %s\n' "$base" "$donor" "$tree"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang llvm-dev lld cmake ninja-build
+          cmake -G Ninja -S "$root" -B "$RUNNER_TEMP/llvm-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$RUNNER_TEMP/llvm-build" --target oreslang-llvmc --parallel 2
+          sha256sum "$RUNNER_TEMP/llvm-build/oreslang-llvmc"
+          python3 tests/native_member_namespace.py --compiler "$RUNNER_TEMP/llvm-build/oreslang-llvmc" | tee "$RUNNER_TEMP/census.log"
+          grep -Fx 'PASS: native member census 160/160 (120 accepted, 40 rejected)' "$RUNNER_TEMP/census.log"
+          git diff --exit-code --
+          test "$(git write-tree)" = "$tree"
+          printf 'EXECUTED_BASE_DONOR_TREE %s %s %s\n' "$base" "$donor" "$tree"
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Build pinned public LLVM compiler and run actual Wasm bridge
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          base=c6b9fbd8a5f240ebdfd4c17ca5f638ede25bcf7e
+          donor=c3bfb0d05a193afeed7ce5851d6cafb316146679
+          llvm=1ea57709f65592903eef6d768b07c9fa1e882c2b
+          root="$(mktemp -d)"
+          git init -q "$root/llvm"
+          git -C "$root/llvm" -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$llvm"
+          git -C "$root/llvm" checkout --detach "$llvm"
+          git -C "$root/llvm" fsck --full --no-dangling
+          git -C "$root/llvm" log -1 --format='LLVM_SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang llvm-dev lld cmake ninja-build
+          cmake -G Ninja -S "$root/llvm" -B "$root/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$root/build" --target oreslang-llvmc --parallel 2
+          git init -q "$root/wasm"
+          cd "$root/wasm"
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git "$base" "$donor"
+          git checkout --detach "$base"
+          for p in tests/dynamic-mul-bridge.mjs tests/dynamic-mul-bridge-controls.mjs; do
+            test ! -e "$p"
+            git checkout "$donor" -- "$p"
+          done
+          test "$(git hash-object tests/dynamic-mul-bridge.mjs)" = 6825c07b08e35005fa38fb0ce1243d44f8417811
+          test "$(git hash-object tests/dynamic-mul-bridge-controls.mjs)" = 388ae777b37fce809a6a336b01373b92ceb1a045
+          git fsck --full --no-dangling
+          tree="$(git write-tree)"
+          printf 'TESTED_BASE_DONOR_TREE %s %s %s\n' "$base" "$donor" "$tree"
+          node --version
+          node tests/dynamic-mul-bridge.mjs --inventory
+          node tests/dynamic-mul-bridge-controls.mjs
+          node tests/dynamic-mul-bridge.mjs "$root/build/oreslang-llvmc" | tee "$RUNNER_TEMP/mul.log"
+          grep -Fx 'WASM_DYNAMIC_MUL_PASS cases=169 values=99 overflows=70' "$RUNNER_TEMP/mul.log"
+          git diff --exit-code --
+          test "$(git write-tree)" = "$tree"
+          git -C "$root/llvm" diff --exit-code HEAD --
+          printf 'EXECUTED_BASE_DONOR_TREE %s %s %s\n' "$base" "$donor" "$tree"
