@@ -1,46 +1,30 @@
-name: Public Atto Rust current-main integration
+name: Public Atto Java deterministic failure qualification
 on:
   push:
-    branches: [ci/atto-rs-integration-ae176d5-20261213]
+    branches: [ci/atto-java-failure-witness-ef10ca3-20261213]
 permissions: {}
 jobs:
-  integration:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - lane: baseline
-            commit: 92b59e1dc4227ef206c7680f1d8d8b14d14c9c27
-            tree: 5567af840346e3ee41bff683ab12859f1d55e80b
-          - lane: checked-wake
-            commit: ae176d50f2cc7d67fd7ef4f4810d800546f6a0e0
-            tree: aaf2bf96a2a4bbd5f144a4f98ba42e52fb6bda53
+  witness:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      EXPECTED_HEAD: ${{ matrix.commit }}
-      EXPECTED_TREE: ${{ matrix.tree }}
+    timeout-minutes: 35
     steps:
       - name: Verify exact public source
         run: |
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git ef10ca3f239ae74a8ca269c7ec9dd68dff63431f
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
-      - name: Check compiler and all configured test targets
+          test "$(git rev-parse HEAD)" = ef10ca3f239ae74a8ca269c7ec9dd68dff63431f
+          test "$(git rev-parse HEAD^{tree})" = c37a22cc09e4e5a8be0d6e84c893b413068a0304
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          distribution: graalvm
+          java-version: '25'
+      - name: Run actual guest and deterministic failure receipt
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          cargo check --locked --lib
-          cargo test --locked --no-run
-      - name: Run complete configured suite
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/atto"
-          cargo test --locked --no-fail-fast
-      - name: Verify tracked source
-        if: always()
-        run: git -C "$RUNNER_TEMP/atto" diff --exit-code HEAD --
+          bash scripts/run-deterministic-failure-witness.sh
+          git diff --exit-code HEAD --
