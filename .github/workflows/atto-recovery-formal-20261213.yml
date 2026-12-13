@@ -1,0 +1,180 @@
+name: Atto exact public recovery and formal qualification
+on:
+  push:
+    branches: [qualify/atto-recovery-formal-native-20261213-1208]
+    paths: ['.github/workflows/atto-recovery-formal-20261213.yml']
+permissions:
+  contents: read
+jobs:
+  protocol:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Fetch exact public source (no credentials)
+        working-directory: .
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-protocol-verification.git e6a2e1f22d21608d961e1fce09539e78fd500761
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "e6a2e1f22d21608d961e1fce09539e78fd500761"
+          git -C source log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          test -z "$(git -C source status --porcelain)"
+      - name: Verify exact source and run finite oracle
+        env:
+          EXPECTED: e6a2e1f22d21608d961e1fce09539e78fd500761
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          for path in models/cbc-actor-temporal-oracle-v1.mjs tests/cbc-actor-temporal-oracle-v1.test.mjs; do
+            test "$(git rev-parse "HEAD:$path")" = "$(git hash-object --no-filters "$path")"
+          done
+          node --version
+          node --test tests/cbc-actor-temporal-oracle-v1.test.mjs
+      - name: Prove symbolic lifecycle rank for arbitrary finite ticket counts
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:models/actor-lifecycle-rank.smt2)" = "$(git hash-object --no-filters models/actor-lifecycle-rank.smt2)"
+          if ! command -v z3 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends z3
+          fi
+          z3 --version
+          actual="$(z3 -smt2 models/actor-lifecycle-rank.smt2)"
+          printf '%s\n' "$actual"
+          expected="$(printf 'unsat\n%.0s' {1..7}; printf 'sat\n%.0s' {1..10})"
+          test "$actual" = "$expected"
+      - name: Execute bounded TLC positive and resurrection negative control
+        run: |
+          set -euo pipefail
+          for path in tla/CbcActorLifecycleV1.tla tla/CbcActorLifecycleV1.cfg tla/CbcActorLifecycleV1-mutant.cfg; do
+            test "$(git rev-parse "HEAD:$path")" = "$(git hash-object --no-filters "$path")"
+          done
+          curl --fail --silent --show-error --location https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o "$RUNNER_TEMP/tla2tools.jar"
+          java -version
+          cd tla
+          java -cp "$RUNNER_TEMP/tla2tools.jar" tlc2.TLC -workers 1 -config CbcActorLifecycleV1.cfg CbcActorLifecycleV1.tla | tee "$RUNNER_TEMP/positive"
+          grep -F 'Model checking completed. No error has been found.' "$RUNNER_TEMP/positive"
+          set +e
+          java -cp "$RUNNER_TEMP/tla2tools.jar" tlc2.TLC -workers 1 -config CbcActorLifecycleV1-mutant.cfg CbcActorLifecycleV1.tla > "$RUNNER_TEMP/mutant" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/mutant"
+          test "$rc" -ne 0
+          grep -F 'Error: Action property Sticky is violated.' "$RUNNER_TEMP/mutant"
+          echo TLC_LIFECYCLE_AND_RESURRECTION_CONTROL_PASS
+  lean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Fetch exact public source (no credentials)
+        working-directory: .
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-formal-verification.git 93dcb097122cbb0b6e8c66e59939ccdbd37112f5
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "93dcb097122cbb0b6e8c66e59939ccdbd37112f5"
+          git -C source log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          test -z "$(git -C source status --porcelain)"
+      - name: Kernel check and reject a resurrection mutant
+        run: |
+          set -euo pipefail
+          test "$(git hash-object lean/CbcAffineV1.lean)" = 604209fddeb32ca7be630388c631f79ccbbcd763
+          sudo apt-get update -qq
+          sudo apt-get install -y elan
+          elan toolchain install leanprover/lean4:v4.19.0
+          elan run leanprover/lean4:v4.19.0 lean --version
+          elan run leanprover/lean4:v4.19.0 lean -DwarningAsError=true lean/CbcAffineV1.lean
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('lean/CbcAffineV1.lean').read_text()
+          anchor='  | _, _ => none'
+          assert s.count(anchor)==1
+          Path('/tmp/CbcAffineMutant.lean').write_text(s.replace(anchor,'  | .consumed, .borrow => some .owned\n'+anchor))
+          PY
+          if elan run leanprover/lean4:v4.19.0 lean -DwarningAsError=true /tmp/CbcAffineMutant.lean > "$RUNNER_TEMP/mutant.log" 2>&1; then
+            echo 'Unexpected mutant acceptance'; exit 1
+          fi
+          grep -E 'error:.*(rfl|unsolved goals|type mismatch)' "$RUNNER_TEMP/mutant.log"
+          echo LEAN_AFFINE_KERNEL_AND_MUTANT_PASS
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - name: Fetch exact public source (no credentials)
+        working-directory: .
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 272ac8e5069742fcb8aaed600c38a1f9d67e62ad
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "272ac8e5069742fcb8aaed600c38a1f9d67e62ad"
+          git -C source log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compile exact shared byte-budget guest and execute native image
+        env:
+          EXPECTED_HEAD: 272ac8e5069742fcb8aaed600c38a1f9d67e62ad
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/atto_libraries/net_shared_byte_budget.atto)" = a57a95919fcaf5114d1032d46de3d358d1fd112b
+          { printf 'define module byte_budget as\n'; cat vendor/atto-stdlib/upstream/stdlib/core/byte_budget.atto; printf 'end\n'; } | cmp - stdlib/core/byte_budget.atto
+          printf '%s\n' '3114bd9b4d15ec8088d1a1b8d4f1411e65e4aa7a4766cf624529c6e3feb58e2e  vendor/atto-stdlib/upstream/stdlib/core/byte_budget.atto' '862f0393fab9df148f376cc84ed27e10cf68082a8899e2ba67e600d561e3b31a  stdlib/core/byte_budget.atto' | sha256sum -c -
+          dotnet publish compiler/Ores.Net.Compiler -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/compiler" -warnaserror
+          bash verification/assert-linux-native-release.sh "$RUNNER_TEMP/compiler/oresnet"
+          "$RUNNER_TEMP/compiler/oresnet" compile-modules tests/atto_libraries/net_shared_byte_budget.atto --root tests/atto_libraries --out "$RUNNER_TEMP/generated/OresGenerated.dll"
+          dotnet publish host/Ores.Net.NativeHost -c Release -r linux-x64 -p:PublishAot=true -p:GeneratedAssembly="$RUNNER_TEMP/generated/OresGenerated.dll" -o "$RUNNER_TEMP/app" -warnaserror
+          bash verification/assert-linux-native-release.sh "$RUNNER_TEMP/app/oreslang-app"
+          test "$("$RUNNER_TEMP/app/oreslang-app")" = 42
+          echo SHARED_BYTE_BUDGET_NATIVE_PASS
+  rust-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact public source (no credentials)
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git c02069ade907d183db4df255f46b3f8b1c5f85e3
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "c02069ade907d183db4df255f46b3f8b1c5f85e3"
+          git -C source log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          test -z "$(git -C source status --porcelain)"
+      - name: Reproduce compiler library baseline without suppressing failures
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          set +e
+          cargo check --lib --locked --offline --message-format=json > "$RUNNER_TEMP/diagnostics.jsonl" 2> "$RUNNER_TEMP/compiler.stderr"
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/compiler.stderr"
+          python3 - "$RUNNER_TEMP/diagnostics.jsonl" <<'PY'
+          import json, sys, collections
+          errors = []
+          for line in open(sys.argv[1]):
+              event = json.loads(line)
+              if event.get('reason') == 'compiler-message' and event['message']['level'] == 'error':
+                  msg = event['message']
+                  errors.append(msg)
+                  print(msg.get('rendered') or msg['message'])
+          print('COMPILER_ERROR_DIAGNOSTICS', len(errors))
+          print('ERROR_CODE_COUNTS', dict(collections.Counter((m.get('code') or {}).get('code','none') for m in errors)))
+          PY
+          exit "$rc"
