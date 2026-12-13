@@ -1,0 +1,37 @@
+name: Actual native registry admission histories
+on:
+  push:
+    branches: [ci/atto-native-admission-history-20261213]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Verify exact shared oracle and native history traces
+        run: |
+          set -euo pipefail
+          for pair in common-source:30b3fc5dafe6aafb91171358ad5110f4a50529c6 source.llvm:3b4f9d873ab7f108fe1eb6d6a54265a04d0b9cae source.forge:f819962beca0e0cccfffba911f83431a2ce255d0; do
+            repo="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$repo"
+            git -C "$repo" fetch --depth=1 "https://github.com/atto-lang/atto-$repo.git" "$sha"
+            git -C "$repo" checkout --detach FETCH_HEAD
+            test "$(git -C "$repo" rev-parse HEAD)" = "$sha"
+            git -C "$repo" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          done
+          node common-source/formal/registry-admission-history-v1.mjs --self-test
+          for backend in llvm forge; do
+            inc=runtime
+            if [ "$backend" = llvm ]; then inc=src/main/cpp/oreslang/runtime; fi
+            for cxx in g++ clang++; do
+              echo "PROFILE $backend $cxx"
+              "$cxx" -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -I"source.$backend/$inc" common-source/verification/native-registry-admission-history-v1.cpp -o "$RUNNER_TEMP/observe"
+              timeout 90 "$RUNNER_TEMP/observe" > "$RUNNER_TEMP/trace.jsonl"
+              node common-source/formal/registry-admission-history-v1.mjs "$RUNNER_TEMP/trace.jsonl"
+            done
+          done
