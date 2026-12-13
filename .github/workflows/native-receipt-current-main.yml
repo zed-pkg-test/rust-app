@@ -1,0 +1,63 @@
+name: Native receipt product current-main requalification
+on:
+  push:
+    branches: ['ci/native-receipt-current-main-20261213']
+    paths: ['.github/workflows/native-receipt-current-main.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.llvm
+            head: 9a34e8f86ab0dfd5e4a4d6a4a9b7960a2e2e88bb
+            tree: 6f8c87c8ab48e865d02fcf2e46fd1d4c839442d5
+            include: src/main/cpp/oreslang/runtime
+            tests: tests
+          - repo: atto-source.forge
+            head: c799cfbcf814ba76b44a58c4a6a9aaaa728f0c0e
+            tree: fb1b8907dfe2e40c4540d896b5f4c29e58707950
+            include: runtime
+            tests: verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      REPO: ${{ matrix.repo }}
+      HEAD_SHA: ${{ matrix.head }}
+      TREE_SHA: ${{ matrix.tree }}
+      INC: ${{ matrix.include }}
+      TESTS: ${{ matrix.tests }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Verify exact public tree and regression blobs
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          test "$(git hash-object "$TESTS/pool_receipt_product_test.cpp")" = 2761d154aaabf5ad125f5c344743cfbafc64fe46
+          test "$(git hash-object "$TESTS/pool_multi_lease_test.cpp")" = 0ca00fadf4c0c262219f4d2d6a8554d3c1de1576
+      - name: Execute actual native regressions
+        working-directory: source
+        run: |
+          set -euo pipefail
+          for cxx in g++ clang++; do
+            for test in pool_receipt_product_test pool_multi_lease_test physical_receipt_tail_test; do
+              "$cxx" -std=c++17 -O2 -pthread -Wall -Wextra -Wpedantic -Werror -I"$INC" "$TESTS/$test.cpp" -o /tmp/receipt-test
+              timeout 90 /tmp/receipt-test | tee "/tmp/$test.log"
+            done
+            grep -Fx 'NATIVE_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' /tmp/pool_receipt_product_test.log
+            grep -Fx 'MULTI_LEASE_PASS cases=384 settlements=1536 abandoned=64' /tmp/pool_multi_lease_test.log
+            grep -Fx 'NATIVE_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128 seal_races=128' /tmp/physical_receipt_tail_test.log
+          done
+          clang++ -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -I"$INC" "$TESTS/pool_receipt_product_test.cpp" -o /tmp/receipt-san
+          timeout 90 /tmp/receipt-san | tee /tmp/receipt-san.log
+          grep -Fx 'NATIVE_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' /tmp/receipt-san.log
+          git diff --exit-code HEAD --
