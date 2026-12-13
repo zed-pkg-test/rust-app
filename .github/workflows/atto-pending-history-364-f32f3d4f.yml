@@ -1,0 +1,29 @@
+name: Atto pending continuation exact-head qualification
+on:
+  push:
+    branches: [ci/atto-pending-history-364-f32f3d4f]
+permissions:
+  contents: read
+jobs:
+  history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: f32f3d4ff4f62290e9a1533b9a9de46175c0814b
+          persist-credentials: false
+      - name: Verify immutable inputs and run all history checkers
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "f32f3d4ff4f62290e9a1533b9a9de46175c0814b"
+          test "$(git hash-object formal/deployment-continuation-history-v1.mjs)" = "66507483cd7abc2bb5c3d275bc5ab64a24a21312"
+          test "$(git hash-object formal/deployment-continuation-linearizability-v1.mjs)" = "315a339b2674222293948fc5e533bb16d24001a1"
+          test "$(git hash-object formal/deployment-continuation-pending-v1.mjs)" = "69849a82df0a821b42a8c8f41b9784f2a8672501"
+          node --version
+          test "$(node formal/deployment-continuation-history-v1.mjs --self-test)" = '{"permutations":720,"accepted":12,"rejected":708,"negativeControls":19,"positiveAdditional":4}'
+          test "$(node formal/deployment-continuation-linearizability-v1.mjs --self-test)" = '{"cases":2520,"legal":1302,"illegal":1218,"additional":4,"outcomeCases":720,"outcomeLegal":146,"outcomeIllegal":574,"outcomeControls":8}'
+          test "$(node formal/deployment-continuation-pending-v1.mjs --self-test)" = '{"cases":1158,"legal":414,"illegal":744,"extended":90,"controls":10}'
+          node formal/deployment-worker-claim-cleanup-v1.mjs
+          echo ATTO_PENDING_HISTORY_EXACT_HEAD_PASS
