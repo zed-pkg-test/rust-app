@@ -1,0 +1,71 @@
+name: LLVM host toolchain build qualification
+on:
+  push:
+    branches: ['ci/llvm-host-build-2248-20261213']
+permissions:
+  contents: read
+jobs:
+  host-compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Exact public source checkout
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init .
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git f452da0d0476a49a12ac76942146b11435ea49c8
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f452da0d0476a49a12ac76942146b11435ea49c8
+          git fsck --full
+      - name: Verify exact checkout and install matching toolchain
+        env:
+          EXPECTED_HEAD: f452da0d0476a49a12ac76942146b11435ea49c8
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git rev-parse HEAD HEAD^{tree}
+          sudo apt-get update -qq
+          sudo apt-get install -y cmake clang-18 lld-18 llvm-18-dev libclang-rt-18-dev
+          clang++-18 --version
+          llvm-config-18 --version
+          # Use matching LLD for the compiler module's -fuse-ld=lld.
+          mkdir -p "$RUNNER_TEMP/atto-cfi-bin"
+          ln -s "$(command -v ld.lld-18)" "$RUNNER_TEMP/atto-cfi-bin/ld.lld"
+          echo "$RUNNER_TEMP/atto-cfi-bin" >> "$GITHUB_PATH"
+      - name: Execute standalone host toolchain probe
+        run: |
+          set -euo pipefail
+          cmake -S tools/native-cfi-probe -B "$RUNNER_TEMP/cfi-probe" -DCMAKE_CXX_COMPILER=clang++-18 -DATTO_CFI_LINKER=lld
+          cmake --build "$RUNNER_TEMP/cfi-probe" --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/cfi-probe" --output-on-failure --no-tests=error
+          if cmake -S tools/native-cfi-probe -B "$RUNNER_TEMP/cfi-bad" -DCMAKE_CXX_COMPILER=clang++-18 -DATTO_CFI_LINKER=atto-nonexistent-linker > "$RUNNER_TEMP/cfi-bad.log" 2>&1; then
+            echo 'unexpected downgrade'; exit 1
+          fi
+          grep -F 'Required host CFI compile/link probe failed; no downgrade' "$RUNNER_TEMP/cfi-bad.log"
+      - name: Build actual host compiler with required CFI
+        run: |
+          set -euo pipefail
+          cmake -S . -B "$RUNNER_TEMP/host-cfi" -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DLLVM_DIR="$(llvm-config-18 --cmakedir)" -DCMAKE_PROJECT_INCLUDE="$PWD/cmake/AttoRequireHostCfi.cmake" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/host-cfi" --target oreslang-llvmc --parallel 2 --verbose
+          test -x "$RUNNER_TEMP/host-cfi/oreslang-llvmc"
+          sha256sum "$RUNNER_TEMP/host-cfi/oreslang-llvmc"
+      - name: Compile and execute ordinary guest at O0 and O2
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' 'pub fnc main(): int { return 40 + 2; }' > "$work/main.atto"
+          "$RUNNER_TEMP/host-cfi/oreslang-llvmc" "$work/main.atto" > "$work/guest.ll"
+          test -s "$work/guest.ll"
+          for opt in O0 O2; do
+            clang-18 "-$opt" -x ir "$work/guest.ll" -o "$work/guest"
+            rc=0
+            "$work/guest" > "$work/stdout" 2> "$work/stderr" || rc=$?
+            test "$rc" -eq 42
+            test ! -s "$work/stdout"
+            test ! -s "$work/stderr"
+            sha256sum "$work/guest"
+          done
+          git diff --exit-code HEAD --
+          echo 'HOST_CFI_BUILD_AND_SCALAR_GUEST_FUNCTIONAL_TEST_ONLY; GUEST_CFI_AND_ACTIVE_ENFORCEMENT_NOT_VERIFIED'
