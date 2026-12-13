@@ -1,0 +1,30 @@
+name: Atto abstract wire proof replay
+on:
+  push:
+    branches: ['ci/atto-scalar-wire-proof-20261213']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Execute exact public abstract bit-pattern model and mutants
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=86eacb5e9b4955a51a72d72e483d5a4c14510ae1
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/scalar-wire-bit-patterns-v1.smt2)" = e4eefa486afdf07feae761dc87a78aef5bbd6b61
+          test "$(git hash-object formal/verify-scalar-wire-bit-patterns.mjs)" = 9d9e30f401fbf57a355d30b4edba0b11e19ab0e6
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          node formal/verify-scalar-wire-bit-patterns.mjs | tee "$RUNNER_TEMP/proof.log"
+          grep -Fx 'SCALAR_WIRE_ABSTRACT_PASS queries=60 mutants=4' "$RUNNER_TEMP/proof.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
