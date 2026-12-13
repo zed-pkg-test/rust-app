@@ -1,0 +1,26 @@
+name: Atto restored channel diagnostic and library regression
+on:
+  push:
+    branches: [qualify/channel-width-library-recovery-20261213]
+permissions:
+  contents: read
+jobs:
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source and run actual library tests
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 9de7d01d710dd9065cc9c5d37732f2761a077060
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 9de7d01d710dd9065cc9c5d37732f2761a077060
+          test "$(git hash-object src/parser.rs)" = 38bcd9e3e22fc0fcaf658fc71c673222e962d66d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --version
+          cargo test --locked --offline --lib
+      - name: Run optimized production unit tests
+        working-directory: source
+        run: cargo test --release --locked --offline --lib
