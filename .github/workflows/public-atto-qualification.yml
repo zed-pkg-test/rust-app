@@ -1,7 +1,7 @@
-name: Public Atto Java checked unwrap and borrow regression
+name: Public Atto Java combined Result disposition and checked unwrap
 on:
   push:
-    branches: [ci/atto-java-unwrap-5d28221-20261213]
+    branches: [ci/atto-java-result-integrated-10d2744-20261213]
 permissions: {}
 jobs:
   junit:
@@ -10,9 +10,9 @@ jobs:
       matrix:
         include:
           - lane: result
-            commit: 5d2822164646c2c10011b955436078cdf298fa18
-            tree: 97e1ccbd43263ee0465823fefaf92a4d8b3c3cf0
-            tests: ResultVoidSemanticsTest,TrapResultSemanticsTest,OptionResultSemanticsTest,CheckedUnwrapPipelineExecutionTest,CoreOptionResultBorrowSafetyTest
+            commit: 10d2744a3f14fb41d0433678bcefb2dcb72789b0
+            tree: a2c509007c45b13955dc3f6862a4bd2405b29443
+            tests: DirectResultDispositionTest,ResultVoidSemanticsTest,TrapResultSemanticsTest,OptionResultSemanticsTest,CheckedUnwrapPipelineExecutionTest,CoreOptionResultBorrowSafetyTest,AnnotationRegistryTest,ParserAnnotationRetentionGateTest
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
