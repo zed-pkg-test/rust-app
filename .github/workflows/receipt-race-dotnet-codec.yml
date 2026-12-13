@@ -1,0 +1,78 @@
+name: Receipt arbitration and NET scalar codec
+on:
+  push:
+    branches: ['ci/receipt-races-and-dotnet-codec-20261213']
+permissions:
+  contents: read
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            sha: db39e7166ddbf14520ace570cdcd88aba1312743
+          - repo: atto-source.cranelift
+            sha: aa2319cd1c002915c20fc226a02217ade1e0d57d
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact source and threaded receipt arbitration
+        env:
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          git fsck --full
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for opt in 0 3; do
+            rustc --edition=2024 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" tests/physical_receipt_race_product_v1.rs -o "$RUNNER_TEMP/race"
+            timeout 90 "$RUNNER_TEMP/race" --exact receipt_terminal_arbitration --nocapture | tee "$RUNNER_TEMP/race-$opt.log"
+            grep -F '1 passed; 0 failed' "$RUNNER_TEMP/race-$opt.log"
+          done
+  net:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sha: a21d5dc024320486d4475c15ed9aa18a6e046ea2
+            project: verification/PhysicalReceiptRaceProduct/PhysicalReceiptRaceProduct.csproj
+            exe: PhysicalReceiptRaceProduct
+          - sha: c22715777befe04aeada56709ff38af9f8821143
+            project: tests/host/ScalarInterfaceCodecV1/ScalarInterfaceCodecV1.csproj
+            exe: ScalarInterfaceCodecV1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Exact public source managed and NativeAOT
+        env:
+          SHA: ${{ matrix.sha }}
+          PROJECT: ${{ matrix.project }}
+          EXE: ${{ matrix.exe }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git "$SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          git fsck --full
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for config in Debug Release; do
+            timeout 120 dotnet run --project "$PROJECT" -c "$config" | tee "$RUNNER_TEMP/$config.log"
+            if [ "$EXE" = ScalarInterfaceCodecV1 ]; then grep -Fx DOTNET_SCALAR_CODEC_PARITY_PASS "$RUNNER_TEMP/$config.log"; fi
+          done
+          dotnet publish "$PROJECT" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/$EXE" | grep -F 'ELF 64-bit'
+          timeout 120 "$RUNNER_TEMP/native/$EXE" | tee "$RUNNER_TEMP/aot.log"
+          if [ "$EXE" = ScalarInterfaceCodecV1 ]; then grep -Fx DOTNET_SCALAR_CODEC_PARITY_PASS "$RUNNER_TEMP/aot.log"; fi
