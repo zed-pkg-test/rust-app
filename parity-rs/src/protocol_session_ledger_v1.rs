@@ -168,3 +168,76 @@ impl Ledger {
         true
     }
 }
+
+#[cfg(test)]
+mod machine_width_boundary_tests {
+    use super::*;
+
+    fn ledger(limit: u64) -> Ledger {
+        Ledger::new("Start", "End", 1, limit, vec![Rule {
+            from: "Start".into(), request: "Read".into(),
+            to: "Start".into(), reply: "Read".into(),
+        }]).unwrap()
+    }
+
+    // Seed reachable counter projections under the ordinary lock. No production
+    // setter, unsafe code, or replacement of the actual ledger transitions.
+    #[test]
+    fn issuance_reaches_last_id_without_refund_or_wrap() {
+        for limit in [u64::MAX - 1, u64::MAX] {
+            let l = ledger(limit);
+            l.inner.lock().unwrap().last_session = limit - 1;
+            let h = l.open().unwrap();
+            assert_eq!(h.session, limit);
+            assert!(l.open().is_none());
+            assert!(l.abort(&h));
+            assert!(!l.abort(&h) && l.open().is_none());
+            assert_eq!(l.inner.lock().unwrap().last_session, limit);
+        }
+    }
+
+    #[test]
+    fn ordinal_exhaustion_retires_only_authorized_valid_edge() {
+        for limit in [u64::MAX - 1, u64::MAX] {
+            let l = ledger(limit);
+            let h = l.open().unwrap();
+            l.inner.lock().unwrap().slots.get_mut(&h.session).unwrap().ordinal = limit - 1;
+            let p = l.prepare(&h, "Read").unwrap();
+            assert_eq!(p.ordinal, limit);
+            assert!(l.admit(&p) && l.commit(&p));
+            let next = l.reply(&p, "Read").unwrap();
+            assert!(l.prepare(&next, "Wrong").is_none() && l.open().is_none());
+            assert!(l.prepare(&next, "Read").is_none());
+            assert!(!l.abort(&next) && !l.admit(&p) && !l.commit(&p));
+            assert_eq!(l.cancel_outcome(&p), Cancellation::Rejected);
+            assert!(l.reply(&p, "Read").is_none());
+            let fresh = l.open().unwrap();
+            assert_eq!(fresh.session, 2);
+            assert!(l.abort(&fresh));
+        }
+    }
+
+    #[test]
+    fn final_generation_rejects_stale_authority_and_is_absorbing() {
+        for limit in [u64::MAX - 1, u64::MAX] {
+            let l = ledger(limit);
+            l.inner.lock().unwrap().generation = limit - 1;
+            let h = l.open().unwrap();
+            let p = l.prepare(&h, "Read").unwrap();
+            assert!(l.restart());
+            let fresh = l.open().unwrap();
+            let q = l.prepare(&fresh, "Read").unwrap();
+            assert_eq!(q.generation, limit);
+            assert_eq!(q.session, p.session);
+            assert_eq!(q.ordinal, p.ordinal);
+            assert!(!l.admit(&p) && !l.commit(&p) && !l.cancel(&p));
+            assert!(l.reply(&p, "Read").is_none());
+            assert!(l.admit(&q) && l.commit(&q));
+            assert!(!l.restart() && !l.restart() && l.open().is_none());
+            assert!(l.reply(&q, "Read").is_none() && !l.cancel(&q));
+            let i = l.inner.lock().unwrap();
+            assert!(i.retired && i.slots.is_empty());
+            assert_eq!(i.generation, limit);
+        }
+    }
+}
