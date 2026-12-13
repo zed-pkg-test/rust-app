@@ -1,7 +1,7 @@
 name: Public Atto Rust compiler producer guest qualification
 on:
   push:
-    branches: [ci/public-rust-esm-task-boundary-20261213]
+    branches: [ci/public-rust-typed-task-profile-20261213]
 permissions:
   contents: read
 jobs:
@@ -17,15 +17,15 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q "$RUNNER_TEMP/source"
-          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git ac52429c7626445a7b8ed94ed87eab1f7db87d96
+          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git cb5107742e9786fd71ff5f08ed19e0924d7ce38a
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
           cd "$RUNNER_TEMP/source"
-          test "$(git rev-parse HEAD)" = "ac52429c7626445a7b8ed94ed87eab1f7db87d96"
+          test "$(git rev-parse HEAD)" = "cb5107742e9786fd71ff5f08ed19e0924d7ce38a"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object --no-filters 'Cargo.toml')" = "a91810b8431c8127f4119058b16d783789f56bb8"
           test "$(git hash-object --no-filters 'Cargo.lock')" = "387853d3838d48e0c89d77fbecfcd41d53fbd4ca"
           test "$(git hash-object --no-filters 'src/lexer.rs')" = "93322d4f2a55bcbb24e3f852b74a030a4c903f2f"
-          test "$(git hash-object --no-filters 'tests/browser/checked-scalar-esm.test.mjs')" = "f2d6960c01fa252cd412b804c7394bf0309546c9"
+          test "$(git hash-object --no-filters 'tests/browser/checked-scalar-esm.test.mjs')" = "5adcab4e08dcded563aa84fac8c7c511824c5fdd"
           test "$(git hash-object --no-filters 'tests/fixtures/line-ending-guest-v1.json')" = "8502f060767c510d3552545a8110489fc63c76dc"
           test "$(git hash-object src/js_scalar.rs)" = "3400f04abf78bbc5812b5693022ed9bbe937287f"
           rustup target add wasm32-unknown-unknown
@@ -35,5 +35,23 @@ jobs:
           export ATTO_COMPILER_WASM="$PWD/target/wasm32-unknown-unknown/release/atto_compiler.wasm"
           test -s "$ATTO_COMPILER_WASM"
           sha256sum "$ATTO_COMPILER_WASM"
-          node --test tests/browser/checked-scalar-esm.test.mjs
+          node --test tests/browser/checked-scalar-esm.test.mjs | tee "$RUNNER_TEMP/guest.log"
+          grep -F 'TYPED_TASK_PROFILE_ALIASES=4' "$RUNNER_TEMP/guest.log"
+          git diff --exit-code HEAD --
+  all-targets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check every Cargo target on the exact candidate
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git cb5107742e9786fd71ff5f08ed19e0924d7ce38a
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "cb5107742e9786fd71ff5f08ed19e0924d7ce38a"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo check --locked --all-targets
+          cargo test --locked
           git diff --exit-code HEAD --
