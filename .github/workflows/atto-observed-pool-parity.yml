@@ -1,0 +1,31 @@
+name: Atto observed pool parity exact sources
+on:
+  push:
+    branches: [ci/atto-observed-pool-parity-20261213]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Compare actual public backend histories
+        run: |
+          set -euo pipefail
+          for pair in common-source:4fb5b30bcac1b72e59980e87816a3c4a51a72323 source.js:23a2fd495a441ac27c08965d03569e72e3aee018 source.wasm:6c61b11dd892f555aef9432677fc67c7b37504f5; do
+            repo="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$repo"
+            git -C "$repo" fetch --depth=1 "https://github.com/atto-lang/atto-$repo.git" "$sha"
+            git -C "$repo" checkout --detach FETCH_HEAD
+            test "$(git -C "$repo" rev-parse HEAD)" = "$sha"
+            git -C "$repo" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          done
+          for backend in js wasm; do
+            timeout 90 node common-source/verification/pooled-observed-history-v1.mjs "$PWD/source.$backend/src/actor-pooled-io-v1.mjs" "$PWD/source.$backend/src/actor-retirement-ledger-v1.mjs" > "$RUNNER_TEMP/$backend.json"
+          done
+          cmp "$RUNNER_TEMP/js.json" "$RUNNER_TEMP/wasm.json"
+          node -e 'const {cases,reads,snapshots,denied}=JSON.parse(require("node:fs").readFileSync(process.argv[1]));if(cases!==32||reads!==64||snapshots!==416||denied!==368)process.exit(1);console.log({cases,reads,snapshots,denied});' "$RUNNER_TEMP/js.json"
