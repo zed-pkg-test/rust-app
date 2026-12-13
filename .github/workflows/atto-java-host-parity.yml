@@ -1,0 +1,52 @@
+name: Java host reference qualification
+on:
+  push:
+    branches: ['ci/atto-java-host-parity-3713-3716-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: effects
+            head: 5c7660d3c2c6a2c7313276dff0ef94e5fc791298
+          - suite: slot
+            head: 69ecce3e7ea8120b9ef5942f3c2f42a40cebaba1
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - env:
+          SUITE: ${{ matrix.suite }}
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          javac -version
+          mkdir "$RUNNER_TEMP/classes"
+          if [[ "$SUITE" == effects ]]; then
+            a=src/main/java/dev/oreslang/compiler/CallableEffectSpellingV1.java
+            b=src/test/java/dev/oreslang/compiler/CallableEffectSpellingV1Smoke.java
+            test "$(git hash-object "$a")" = cd131a3526802b13f37cf9fa59bcbc94c09fc1ac
+            test "$(git hash-object "$b")" = 9db5c727a282bdf4b1814f57aa6b96c0a630ea8f
+            javac -encoding UTF-8 -Xlint:all -Werror -d "$RUNNER_TEMP/classes" "$a" "$b"
+            java -cp "$RUNNER_TEMP/classes" dev.oreslang.compiler.CallableEffectSpellingV1Smoke | tee "$RUNNER_TEMP/result"
+            grep -Fx 'HOST_ONLY rows=12288 duplicate_controls=24576 prefix_aliases=4 invalid_controls=7' "$RUNNER_TEMP/result"
+          else
+            test "$(git hash-object tests/host/ScalarSlotReference.java)" = 4c14a33d244fdc0cf7b09c7f91b46fcb21c5b641
+            javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" tests/host/ScalarSlotReference.java
+            java -cp "$RUNNER_TEMP/classes" ScalarSlotReference | tee "$RUNNER_TEMP/result"
+            grep -Fx 'SCALAR_SLOT_REFERENCE_PASS golden=2 field_changes=10 ambiguous_concat=1 malformed=3' "$RUNNER_TEMP/result"
+          fi
+          git diff --exit-code HEAD --
