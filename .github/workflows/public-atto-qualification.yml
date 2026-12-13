@@ -1,0 +1,107 @@
+name: Public Atto exact revision qualification
+on:
+  push:
+    branches: [ci/atto-source-free-capacity-20261213-v5]
+permissions: {}
+jobs:
+  qualification:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: host-cfi
+            repository: atto-source.llvm
+            commit: f452da0d0476a49a12ac76942146b11435ea49c8
+            tree: b48815b9c3e8eb5f3a57d0d3b8fc9f748dca2f3b
+          - lane: struct-regressions
+            repository: atto-source.llvm
+            commit: eccd77a07a400dd054f691a42e07025b253602b1
+            tree: 6ee72c9d227a366fafc5d0a5f2e171a4dababeeb
+          - lane: integrity-symbolic
+            repository: atto-target-profiles
+            commit: 352183155a6f7557d6326cc647024e6035294924
+            tree: 07f912b12560a44c83f32ab62d26ea5c8a86c51e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GIT_TERMINAL_PROMPT: "0"
+      GIT_CONFIG_NOSYSTEM: "1"
+      GIT_CONFIG_GLOBAL: /dev/null
+      GIT_LFS_SKIP_SMUDGE: "1"
+      EXPECTED_REPO: ${{ matrix.repository }}
+      EXPECTED_HEAD: ${{ matrix.commit }}
+      EXPECTED_TREE: ${{ matrix.tree }}
+    steps:
+      - name: Retrieve exact public source without credentials
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/public-source"
+          cd "$RUNNER_TEMP/public-source"
+          git init -q
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$EXPECTED_REPO.git" "$EXPECTED_HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          git rev-parse HEAD HEAD^{tree}
+      - name: Build CFI host compiler and execute scalar guests
+        if: matrix.lane == 'host-cfi'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/public-source"
+          sudo apt-get update -qq
+          sudo apt-get install -y cmake clang-18 lld-18 llvm-18-dev libclang-rt-18-dev
+          mkdir -p "$RUNNER_TEMP/atto-cfi-bin"
+          ln -s "$(command -v ld.lld-18)" "$RUNNER_TEMP/atto-cfi-bin/ld.lld"
+          export PATH="$RUNNER_TEMP/atto-cfi-bin:$PATH"
+          clang++-18 --version
+          cmake -S tools/native-cfi-probe -B "$RUNNER_TEMP/cfi-probe" -DCMAKE_CXX_COMPILER=clang++-18 -DATTO_CFI_LINKER=lld
+          cmake --build "$RUNNER_TEMP/cfi-probe" --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/cfi-probe" --output-on-failure --no-tests=error
+          cmake -S . -B "$RUNNER_TEMP/host-cfi" -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DLLVM_DIR="$(llvm-config-18 --cmakedir)" -DCMAKE_PROJECT_INCLUDE="$PWD/cmake/AttoRequireHostCfi.cmake" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/host-cfi" --target oreslang-llvmc --parallel 2 --verbose
+          sha256sum "$RUNNER_TEMP/host-cfi/oreslang-llvmc"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' 'pub fnc main(): int { return 40 + 2; }' > "$work/main.atto"
+          "$RUNNER_TEMP/host-cfi/oreslang-llvmc" "$work/main.atto" > "$work/guest.ll"
+          test -s "$work/guest.ll"
+          for opt in O0 O2; do
+            clang-18 "-$opt" -x ir "$work/guest.ll" -o "$work/guest"
+            rc=0
+            "$work/guest" > "$work/stdout" 2> "$work/stderr" || rc=$?
+            test "$rc" -eq 42
+            test ! -s "$work/stdout"
+            test ! -s "$work/stderr"
+            sha256sum "$work/guest"
+          done
+          echo HOST_CFI_BUILD_AND_GUEST_FUNCTIONAL_ONLY
+      - name: Execute reconciled struct guest and proof regression suite
+        if: matrix.lane == 'struct-regressions'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/public-source"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          rustc --version
+          node --version
+          (cd frontend; cargo test --locked --test struct_with_members_target; cargo test --locked --lib; cargo build --locked --bin attoc; ATTOC=./target/debug/attoc node tests/struct_with_value_guest.mjs)
+          z3 -T:30 verification/formal/struct-branch-init.smt2 | tee "$RUNNER_TEMP/struct-proof.txt"
+          printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nunsat\n' | diff - "$RUNNER_TEMP/struct-proof.txt"
+          z3 -T:30 verification/formal/struct-equal-branch.smt2 | tee "$RUNNER_TEMP/equal-proof.txt"
+          printf 'unsat\nunsat\nunsat\nsat\nsat\n' | diff - "$RUNNER_TEMP/equal-proof.txt"
+      - name: Execute native integrity symbolic Rust tests
+        if: matrix.lane == 'integrity-symbolic'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/public-source"
+          rustc --version
+          rustc --edition=2021 --test src/native_integrity_model_v1.rs -o "$RUNNER_TEMP/native_integrity_model"
+          "$RUNNER_TEMP/native_integrity_model" --nocapture
+          echo SYMBOLIC_MODEL_ONLY
+      - name: Check immutable source after tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/public-source"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          git diff --exit-code HEAD --
