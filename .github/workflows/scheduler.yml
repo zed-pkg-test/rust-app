@@ -1,0 +1,20 @@
+name: Public Atto scheduler ranking
+on:
+  push:
+    branches: [ci/public-atto-scheduler-ranking-20261213]
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git hash-object scheduler.rs)" = "28aa9781459480764fbeb9bf361ed5f2ad3b2958"
+          rustc --version
+          rustc --edition=2021 --test -D warnings scheduler.rs -o "$RUNNER_TEMP/scheduler"
+          "$RUNNER_TEMP/scheduler"
