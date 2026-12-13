@@ -60,3 +60,5 @@ jobs:
           node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.cases!==279936||r.accepted!==216||r.rejected!==279720||JSON.stringify(r.witnesses)!==JSON.stringify({alias:1728,identity:1728,unused:5616,version:432}))process.exit(1)' "$RUNNER_TEMP/consumer.json"
           git diff --exit-code HEAD --
           echo LINK_MODEL_REFERENCE_ONLY_PASS
+
+# Explicit push to trigger the isolated qualification workflow.
