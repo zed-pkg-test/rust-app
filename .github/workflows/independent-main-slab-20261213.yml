@@ -1,0 +1,28 @@
+name: Atto independently scoped main heap
+on:
+  push:
+    branches: [qualify/independent-main-slab-20261213]
+permissions:
+  contents: read
+jobs:
+  heap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact main-based heap and temporal tests
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git f1bcdd3a9e547eefa98834ffbd300e06d0184e6a
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = f1bcdd3a9e547eefa98834ffbd300e06d0184e6a
+          test "$(git rev-parse HEAD^{tree})" = 590223954487cd6e261397f0d1e25ec010fc1520
+          test "$(git hash-object src/actor_slab_heap.rs)" = b634a9165ff9d8467bd3941cc9305a51057bed1b
+          test "$(git hash-object src/actor_slab_temporal_heap.rs)" = 3aa6cd9cc5d310c9ab12a164faf4c1052fff6b6e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          printf '%s\n' '#[path="actor_slab_heap.rs"] mod actor_slab_heap;' '#[path="actor_slab_temporal_heap.rs"] mod actor_slab_temporal_heap;' > src/standalone_heap_test.rs
+          for opt in 0 3; do
+            rustc --edition=2021 --test -C opt-level="$opt" -C overflow-checks=yes src/standalone_heap_test.rs -o "$RUNNER_TEMP/heap"
+            "$RUNNER_TEMP/heap"
+          done
