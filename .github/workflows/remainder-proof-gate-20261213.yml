@@ -1,0 +1,34 @@
+name: Atto merged abstract proof regression gates
+on:
+  push:
+    branches: [qualify/remainder-proof-gate-20261213]
+permissions:
+  contents: read
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Execute exact source scripts
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git b66531fb579f7aea2d69d5609df4020012eb0f27
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = b66531fb579f7aea2d69d5609df4020012eb0f27
+          test "$(git hash-object .github/workflows/downward-task-arena-proof.yml)" = e0204ddcedd21e397389b0c0d87418d6fc2a8ba8
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if ! command -v z3 >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends z3
+          fi
+          z3 --version
+          bash verification/formal/check-downward-task-arena.sh
+          bash verification/formal/check-signed-remainder.sh
+          # Mutation control: the transcript gate must reject a weakened model.
+          sed 's/(assert (not (and (<= 0 corrected) (< corrected magnitude))))/(assert true)/' verification/formal/signed-remainder-correction.smt2 > "$RUNNER_TEMP/mutant.smt2"
+          cp verification/formal/check-signed-remainder.sh "$RUNNER_TEMP/check-signed-remainder.sh"
+          cp "$RUNNER_TEMP/mutant.smt2" "$RUNNER_TEMP/signed-remainder-correction.smt2"
+          if bash "$RUNNER_TEMP/check-signed-remainder.sh"; then exit 1; fi
+          echo 'TRANSCRIPT_GATE_MUTANT_REJECTED'
