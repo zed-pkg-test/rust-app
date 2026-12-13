@@ -1,0 +1,33 @@
+name: Atto opposing arena proof
+on:
+  push:
+    branches: [qualify/downward-arena-proof-20261213]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify source and execute solver
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 9952ca9544e1fcc7598228cf7c1b2826142b345b
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 9952ca9544e1fcc7598228cf7c1b2826142b345b
+          test "$(git hash-object verification/formal/downward-task-arena-separation.smt2)" = 4e9cb026bd3bb9dd626e35a13f1d1677f596e1ee
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if ! command -v z3 >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends z3
+          fi
+          z3 --version
+          python3 - <<'PY'
+          import subprocess
+          actual=subprocess.check_output(['z3','-smt2','verification/formal/downward-task-arena-separation.smt2'],text=True,timeout=60).splitlines()
+          print('SOLVER_RESULTS',actual)
+          assert actual==['unsat']*4+['sat']*2
+          print('ARENA_MODEL_PASS obligations=4 controls=2')
+          PY
