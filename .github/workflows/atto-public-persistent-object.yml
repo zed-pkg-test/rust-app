@@ -1,0 +1,46 @@
+name: Public persistent scalar object reuse
+on:
+  push:
+    branches: ['ci/atto-public-persistent-object-2274-20261213']
+    paths: ['.github/workflows/atto-public-persistent-object.yml']
+permissions: {}
+jobs:
+  artifact:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Source-free capacity
+        run: g++ --version
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git config gc.auto 0
+          git config maintenance.auto false
+          head=d4610bd452831720f635fcc26e154b0e64b78483
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$head:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$head"
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/checked_scalar_interface_artifact.py)" = f0f4c654ac2ed3bfe2b18c2700fe4e7c10c88e2a
+          test "$(git hash-object src/main/cpp/oreslang/main.cpp)" = e1433f661c79236084733771ee38e6feca46ab08
+      - name: Build actual compiler and run artifact and direct-linkage tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 llvm-19 llvm-19-dev cmake ninja-build libzstd-dev
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DATTO_TEST_INTERFACE_CONSUMER=ON -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          python3 tests/checked_scalar_interface_artifact.py --compiler "$RUNNER_TEMP/build/oreslang-llvmc"
+          test "$(git hash-object tests/checked_interface_file_roundtrip.py)" = cedba593c9db4742687d56d788048d97cd3a74fc
+          python3 tests/checked_interface_file_roundtrip.py --compiler "$RUNNER_TEMP/build/oreslang-llvmc" --clang /usr/bin/clang-19
+          rustc --edition=2021 -D warnings scripts/audit_no_gc_ir.rs -o "$RUNNER_TEMP/build/oreslang-no-gc-ir-audit"
+          export ORESLANG_LLVMC="$RUNNER_TEMP/build/oreslang-llvmc" ORES_NO_GC_IR_AUDIT="$RUNNER_TEMP/build/oreslang-no-gc-ir-audit" CLANG=/usr/bin/clang-19
+          bash tests/atto_interface_mixed_linkage.sh
+          test "$(git hash-object tests/persistent_scalar_object_reuse.py)" = 4da39b9c76aa05b9517fb98d606f66ef90bd072b
+          python3 tests/persistent_scalar_object_reuse.py --compiler "$RUNNER_TEMP/build/oreslang-llvmc" --clang /usr/bin/clang-19
+          git diff --exit-code HEAD --
