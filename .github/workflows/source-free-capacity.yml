@@ -1,0 +1,22 @@
+name: Source-free C and Rust capacity
+on:
+  push:
+    branches: [ci/atto-source-free-capacity-20261213-v5]
+permissions: {}
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Execute synthetic toolchain checks
+        run: |
+          set -eu
+          d="$(mktemp -d)"
+          trap 'rm -rf "$d"' EXIT
+          printf '%s\n' 'int main(void) { return 6 * 7 == 42 ? 0 : 1; }' > "$d/check.c"
+          cc -std=c11 -Wall -Wextra -Werror "$d/check.c" -o "$d/check"
+          "$d/check"
+          printf '%s\n' '#[test] fn arithmetic() { assert_eq!(6 * 7, 42); }' > "$d/check.rs"
+          rustc --edition=2021 --test "$d/check.rs" -o "$d/check"
+          "$d/check"
+          echo SOURCE_FREE_CAPACITY_ONLY
