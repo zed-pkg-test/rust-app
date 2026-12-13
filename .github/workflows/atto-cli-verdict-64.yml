@@ -1,0 +1,23 @@
+name: Atto CLI verdict integration
+on:
+  push:
+    branches: ['ci/atto-cli-verdict-64-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-cli.git 13ea7e9af7d3b4ab79d1904ae2ff294cc0664a89
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 13ea7e9af7d3b4ab79d1904ae2ff294cc0664a89
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo test --locked -p oreslang-cli --test check -- --nocapture
+          cargo test --locked -p oreslang-compiler-client
+          git diff --exit-code HEAD --
