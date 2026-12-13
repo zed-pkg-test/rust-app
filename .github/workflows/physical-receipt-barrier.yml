@@ -1,7 +1,7 @@
 name: Java physical receipt barrier exact public source
 on:
   push:
-    branches: ['ci/java-retirement-reconciled-20261213']
+    branches: ['ci/java-native-data-receipts-20261213']
 permissions:
   contents: read
 jobs:
@@ -16,13 +16,13 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git e5117fbb60cf261ecf93c408f2824668e6de0378
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 9e41899c3fff5669fb0835637e11229cb769f2e7
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = e5117fbb60cf261ecf93c408f2824668e6de0378
+          test "$(git rev-parse HEAD)" = 9e41899c3fff5669fb0835637e11229cb769f2e7
           git fsck --full
           test -z "$(git status --porcelain)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorRuntime.java)" = c0634787b3c22567b0ce695b0af6b4f2f698c168
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorRuntime.java)" = 1aa0cf08a253d3521eafa034aef382fa5ee77311
           test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorPhysicalRetirementRegistry.java)" = 15513be17976255f01886b383919ce325061d7d9
           test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalRetirementRegistryTest.java)" = df653da63654da816c00c9983e45019b39e1ebfa
           test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorCleanRetirementClaimTest.java)" = e3f203f111e548361c518d4da2b238f4549835f2
@@ -31,11 +31,14 @@ jobs:
           test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalRetirementDifferentialSmoke.java)" = 533c9c7a40d020f160151416b84f9ce5037b42d0
           test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalRetirementDifferentialTest.java)" = 0cd9b51444a3107073fcbcbb8cadb8ed30d1af28
           test "$(git hash-object .github/workflows/actor-host-physical-retirement.yml)" = 1ac4f95057b8409f48fa1af49b5e20d3e7863872
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/AsyncNativeIo.java)" = eba28f76223f5a281598245e1db550079f13503a
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/OresContext.java)" = 943ecf7c43f8cf338788f186cf74ad68b2be5e12
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/AsyncNativePhysicalReceiptTest.java)" = 93ee96ea8f035e42783e3e1d6387e3e8bdca8540
           export JAVA_HOME="${JAVA_HOME_25_X64:?JDK 25 required}"
           export PATH="$JAVA_HOME/bin:$PATH"
           java -version
-          mvn -B -ntp -Dores.runtime.carriers=native -Dtest=ActorPhysicalChannelLeaseTest,ActorPhysicalRetirementDifferentialTest,ActorPhysicalRetirementRegistryTest,ActorCleanRetirementClaimTest -DfailIfNoTests=true test
-          for pair in ActorPhysicalRetirementDifferentialTest:1 ActorPhysicalChannelLeaseTest:2 ActorPhysicalRetirementRegistryTest:3 ActorCleanRetirementClaimTest:5; do
+          mvn -B -ntp -Dores.runtime.carriers=native -Dtest=AsyncNativePhysicalReceiptTest,ActorPhysicalChannelLeaseTest,ActorPhysicalRetirementDifferentialTest,ActorPhysicalRetirementRegistryTest,ActorCleanRetirementClaimTest -DfailIfNoTests=true test
+          for pair in AsyncNativePhysicalReceiptTest:2 ActorPhysicalRetirementDifferentialTest:1 ActorPhysicalChannelLeaseTest:2 ActorPhysicalRetirementRegistryTest:3 ActorCleanRetirementClaimTest:5; do
             name="${pair%:*}"; count="${pair#*:}"
             report="target/surefire-reports/TEST-dev.oreslang.runtime.$name.xml"
             test -s "$report"
