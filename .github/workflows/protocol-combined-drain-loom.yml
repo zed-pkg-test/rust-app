@@ -1,0 +1,51 @@
+name: Protocol combined drain Loom parity
+on:
+  push:
+    branches: ['ci/protocol-combined-drain-loom-20261213']
+    paths: ['.github/workflows/protocol-combined-drain-loom.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            head: 0cb413f8f586f43e478bbf94cd4b9b625ee5ec1f
+            tree: fd0c06074252c28855b31cf36219fe2bf7e1a4d2
+          - repo: atto-source.cranelift
+            head: 98450c36e78ad2042f75add65016cc8024a89725
+            tree: 1e75d82c2fb6fca7689e5c7e7f664cbbca43c434
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public candidate
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          test "$(git hash-object --no-filters src/protocol_physical_bridge_v1.rs)" = 1a23f4e5bf3011afb595d7d4297f9fbc0c7ff3a5
+          test "$(git hash-object --no-filters src/physical_receipt_registry_v1.rs)" = fe7cf10a181f432eaa154a7f2820127075246e01
+          test "$(git hash-object --no-filters verification/loom-ledger/tests/protocol_physical_bridge.rs)" = a8ec7e92f6092b123185d6471c23c0c39ac3b3ae
+      - name: Actual ordinary host regression
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustc --edition 2021 --test tests/protocol_physical_bridge_v1.rs -o /tmp/bridge
+          /tmp/bridge --nocapture
+      - name: Model check combined mutexes and logical ledger regression
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test protocol_physical_bridge --test protocol_session -- --test-threads=1 --nocapture
+          git diff --quiet
