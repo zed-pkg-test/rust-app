@@ -1,0 +1,65 @@
+name: Public exact-source Atto loan reference witness
+on:
+  push:
+    branches: [ci/public-typed-local-loan-fabb235f-20261213]
+    paths:
+      - '.github/workflows/atto-typed-local-loan-public-witness.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public conformance commit without credentials
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/atto-loan"
+          cd "$RUNNER_TEMP/atto-loan"
+          git init -q
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git fabb235fdef2629463993d3cf316a3f4838c28a5
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = fabb235fdef2629463993d3cf316a3f4838c28a5
+          test "$(git rev-parse HEAD^{tree})" = d97b79db512151e56e5d417ed1d348c203fa0833
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/typed-local-loan-cleanup-bounded-v1.js)" = 04ecfaa58f4cca5b9daa1c3c2cedff10e87864cd
+          test "$(git hash-object formal/projected-reborrow-bounded-v1.js)" = 8dbb1cc39b595ad1b1aa5096673a4c1a6b893171
+          test "$(git hash-object formal/typed-local-loan-invariant-v1.smt2)" = ece6790336bdcae8eddd7356d95281a2f92a3c62
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          check-latest: false
+      - name: Execute bounded reference models
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-loan"
+          node --version
+          node formal/typed-local-loan-cleanup-bounded-v1.js > "$RUNNER_TEMP/cleanup.json"
+          node formal/projected-reborrow-bounded-v1.js > "$RUNNER_TEMP/projection.json"
+          node --input-type=commonjs - <<'JS'
+          const fs = require('node:fs');
+          const assert = require('node:assert/strict');
+          for (const [f,states,transitions,accepted,denied,mutants] of [
+            ['cleanup.json',306,7956,3879,4077,['overflow','double-release','stale-release','cancel-leak','move-live']],
+            ['projection.json',273,15561,2125,13436,['overlap','widen','escalate','orphan','unfrozen']]
+          ]) {
+            const r=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/'+f,'utf8'));
+            assert.equal(r.classification,'MODEL_ONLY');
+            assert.deepEqual([r.states,r.transitions,r.accepted,r.denied,r.violations],[states,transitions,accepted,denied,0]);
+            assert.deepEqual(Object.keys(Array.isArray(r.mutants)?Object.fromEntries(r.mutants.map(x=>[x,true])):r.mutants).sort(),mutants.sort());
+            console.log(JSON.stringify(r));
+          }
+          JS
+      - name: Run SMT model and verify source immutability
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-loan"
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          actual="$(timeout 60s z3 -smt2 formal/typed-local-loan-invariant-v1.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat)"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo 'MODEL_ONLY; NO_COMPILER_OR_GUEST_QUALIFICATION'
