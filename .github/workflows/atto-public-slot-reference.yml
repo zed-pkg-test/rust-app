@@ -1,0 +1,45 @@
+name: Compare public LLVM and JVM scalar slot references
+on:
+  push:
+    branches: ['ci/atto-public-slot-reference-3716-20261213']
+    paths: ['.github/workflows/atto-public-slot-reference.yml']
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Source-free capacity probe
+        run: javac -version && g++ --version
+      - name: Verify exact public source trees and compare symbols
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          cd "$RUNNER_TEMP"
+          for entry in 'atto-source.java 69ecce3e7ea8120b9ef5942f3c2f42a40cebaba1' 'atto-source.llvm 9583163bfaef074b2882daa6ae73aac57cfb890f'; do
+            read -r repo head <<< "$entry"
+            git init "$repo"
+            cd "$repo"
+            git config gc.auto 0
+            git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$repo.git" "$head:refs/heads/qual"
+            git -c core.hooksPath=/dev/null checkout --detach "$head"
+            test "$(git rev-parse HEAD)" = "$head"
+            git fsck --no-dangling
+            git log -1 --format='SOURCE_HEAD_TREE %H %T'
+            cd ..
+          done
+          cd "$RUNNER_TEMP/atto-source.java"
+          test "$(git hash-object tests/host/ScalarSlotReference.java)" = 4c14a33d244fdc0cf7b09c7f91b46fcb21c5b641
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" tests/host/ScalarSlotReference.java
+          java -cp "$RUNNER_TEMP" ScalarSlotReference | tee "$RUNNER_TEMP/jvm.log"
+          cd "$RUNNER_TEMP/atto-source.llvm"
+          test "$(git hash-object tests/native_scalar_slot_fixture.cpp)" = b087c05d8c227a3c00082777590cfd87703d309b
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I src/main/cpp tests/native_scalar_slot_fixture.cpp -o "$RUNNER_TEMP/slot"
+          for m in cart tax; do
+            symbol=$("$RUNNER_TEMP/slot" "$m" 1 1)
+            grep -Fx "$m=$symbol" "$RUNNER_TEMP/jvm.log"
+            test "$symbol" = "$("$RUNNER_TEMP/slot" "$m" 2 2)"
+            if "$RUNNER_TEMP/slot" "$m" 2 1 > "$RUNNER_TEMP/stale" 2>&1; then exit 1; fi
+            grep -Fq 'invalid or stale scalar logical slot pin' "$RUNNER_TEMP/stale"
+          done
+          echo SCALAR_SLOT_CROSS_REFERENCE_PASS
