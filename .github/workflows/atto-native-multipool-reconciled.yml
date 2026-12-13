@@ -1,0 +1,51 @@
+name: Atto native multi-pool exact source
+on:
+  push:
+    branches: [ci/atto-native-multipool-reconciled-20261213]
+permissions:
+  contents: read
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Exact native registry and existing pool tests
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 3b4f9d873ab7f108fe1eb6d6a54265a04d0b9cae
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 3b4f9d873ab7f108fe1eb6d6a54265a04d0b9cae
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for cxx in g++ clang++; do
+            for test in pool_retirement_registry_v1_test actor_pooled_io_release_v1_test actor_pooled_composition_test; do
+              "$cxx" -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/main/cpp/oreslang/runtime tests/"$test.cpp" -o "$RUNNER_TEMP/test"
+              timeout 90 "$RUNNER_TEMP/test"
+            done
+          done
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Exact native registry and existing pool tests
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git f819962beca0e0cccfffba911f83431a2ce255d0
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f819962beca0e0cccfffba911f83431a2ce255d0
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for cxx in g++ clang++; do
+            for test in pool_retirement_registry_v1_test actor_pooled_io_release_v1_test actor_pooled_composition_test; do
+              "$cxx" -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -Iruntime verification/"$test.cpp" -o "$RUNNER_TEMP/test"
+              timeout 90 "$RUNNER_TEMP/test"
+            done
+          done
