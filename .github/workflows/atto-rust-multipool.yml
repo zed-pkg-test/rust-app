@@ -1,0 +1,32 @@
+name: Exact Rust and Cranelift multi-pool retirement
+on:
+  push:
+    branches: [ci/atto-rust-multipool-20261213]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Strict checked Rust builds and actual execution
+        run: |
+          set -euo pipefail
+          for pair in rs:0a260208651ce12eaabd80c8f50b08660152152f cranelift:b795aa39cf11d407c9f20aedef29ce287acbc03a; do
+            backend="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$backend"
+            git -C "$backend" fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+            git -C "$backend" checkout --detach FETCH_HEAD
+            test "$(git -C "$backend" rev-parse HEAD)" = "$sha"
+            git -C "$backend" log -1 --format='SOURCE_HEAD_TREE %H %T'
+            for opt in 0 3; do
+              rustc --edition=2024 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" "$backend/src/pool_retirement_registry_v1.rs" -o "$RUNNER_TEMP/registry"
+              timeout 90 "$RUNNER_TEMP/registry" --nocapture > "$RUNNER_TEMP/result" 2>&1 || { cat "$RUNNER_TEMP/result"; exit 1; }
+              tail -15 "$RUNNER_TEMP/result"
+              grep -Fx 'RUST_MULTIPOOL_PASS cases=64 completions=128' "$RUNNER_TEMP/result"
+              grep -Fx 'RUST_MULTIPOOL_RACE_PASS cases=128' "$RUNNER_TEMP/result"
+              grep -Fx 'RUST_MULTIPOOL_CONTROL_PASS lifetime=1 abandoned=1 worker_unwind=1' "$RUNNER_TEMP/result"
+            done
+          done
+          cmp rs/src/pool_retirement_registry_v1.rs cranelift/src/pool_retirement_registry_v1.rs
