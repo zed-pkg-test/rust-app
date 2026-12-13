@@ -1,0 +1,41 @@
+name: Atto cumulative task frame geometry recovery
+on:
+  push:
+    branches: [qualify/task-frame-geometry-recovery-20261213]
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact source and run actual compiler check
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 247098924b1fb5d2800ad5bd4ca5e04c60b7610a
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 247098924b1fb5d2800ad5bd4ca5e04c60b7610a
+          test "$(git hash-object src/check/task_plan.rs)" = c7975be9127556abbd4fa59af141502c5aba18df
+          test "$(git hash-object src/check.rs)" = b0988fe21dd127d14d5c99f422c964eb25f8dc2c
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --version
+          set +e
+          cargo check --lib --locked --offline --message-format=json > "$RUNNER_TEMP/diagnostics.jsonl" 2> "$RUNNER_TEMP/compiler.stderr"
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/compiler.stderr"
+          python3 - "$RUNNER_TEMP/diagnostics.jsonl" <<'PY'
+          import json,sys
+          errors=[x['message'] for x in map(json.loads,open(sys.argv[1])) if x.get('reason')=='compiler-message' and x['message']['level']=='error']
+          for x in errors: print(x.get('rendered') or x['message'])
+          print('COMPILER_ERROR_DIAGNOSTICS',len(errors))
+          PY
+          exit "$rc"
+      - name: Run actual production frame geometry unit test
+        working-directory: source
+        run: cargo test --locked --offline --lib frame_geometry_recovery_tests
+      - name: Run complete compiler regression tests
+        working-directory: source
+        run: cargo test --locked --offline
