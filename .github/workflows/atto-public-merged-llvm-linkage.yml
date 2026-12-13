@@ -1,0 +1,55 @@
+name: Requalify merged public LLVM linkage heads
+on:
+  push:
+    branches: ['ci/atto-public-merged-llvm-linkage-20261213']
+    paths: ['.github/workflows/atto-public-merged-llvm-linkage.yml']
+permissions: {}
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - head: a5a07f23bbfa791e6d8bae650ae7bf846cc8c066
+            fixture: direct
+          - head: 508082fd15dc541dc5091be7a363140a267b8985
+            fixture: adapter
+    env:
+      HEAD_PIN: ${{ matrix.head }}
+      FIXTURE: ${{ matrix.fixture }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Source-free capacity
+        run: g++ --version
+      - name: Fetch exact public merged PR head
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git config gc.auto 0
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$HEAD_PIN:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$HEAD_PIN"
+          test "$(git rev-parse HEAD)" = "$HEAD_PIN"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Build real compiler and execute linkage regressions
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 llvm-19 llvm-19-dev cmake ninja-build libzstd-dev
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DATTO_TEST_INTERFACE_CONSUMER=ON -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          if test "$FIXTURE" = direct; then
+            rustc --edition=2021 -D warnings scripts/audit_no_gc_ir.rs -o "$RUNNER_TEMP/build/oreslang-no-gc-ir-audit"
+            export ORESLANG_LLVMC="$RUNNER_TEMP/build/oreslang-llvmc" ORES_NO_GC_IR_AUDIT="$RUNNER_TEMP/build/oreslang-no-gc-ir-audit" CLANG=/usr/bin/clang-19
+            bash tests/atto_interface_mixed_linkage.sh | tee "$RUNNER_TEMP/receipts"
+            for opt in 0 2; do
+              grep -Fx "ATTO_INTERFACE_MIXED_PASS|O$opt|native=42/43/43|stable=4|adapter=NO|provider_sources=ABSENT" "$RUNNER_TEMP/receipts"
+            done
+          else
+            python3 tests/mixed_atto_provider_linkage.py --compiler "$RUNNER_TEMP/build/oreslang-llvmc" --clang /usr/bin/clang-19
+          fi
+          git diff --exit-code HEAD --
