@@ -1,0 +1,68 @@
+name: Scalar slot and publication model parity
+on:
+  push:
+    branches: ['ci/atto-slot-rust-formal-publication-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            head: 9af6a915bfc5f966d5d5f633c7bc8706ad2a9c39
+          - repo: atto-source.cranelift
+            head: e2e7d5a4ccb663c219af332f20da6b56032264e6
+          - repo: atto-compilers-parity-testing
+            head: 9a925e3d75a919b5c153b06afde741b540b78d11
+    steps:
+      - env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if [[ "$REPO" == atto-compilers-parity-testing ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y z3
+            z3 --version
+            test "$(git hash-object fixtures/native-incremental-publication/publication-equivalence.smt2)" = 029ed4ec543c5e5fff8ff5203266bf954b68eeab
+            test "$(git hash-object fixtures/native-incremental-publication/typed-binding-equivalence.smt2)" = a3ee5553fabce2fc9700cb2401ac6c3e193e879d
+            test "$(git hash-object fixtures/native-incremental-publication/formal-lazy-binding-v2.smt2)" = 6036087a2ec3abdb1536754f43efe7c110724b1f
+            printf '%s\n' unsat unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/expected"
+            for model in publication-equivalence typed-binding-equivalence; do
+              timeout 60 z3 "fixtures/native-incremental-publication/$model.smt2" > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/stderr"
+              test ! -s "$RUNNER_TEMP/stderr"
+              diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+              echo "MODEL_PASS $model"
+              cat "$RUNNER_TEMP/actual"
+            done
+            printf '%s\n' unsat sat unsat unsat unsat sat unsat > "$RUNNER_TEMP/expected"
+            timeout 60 z3 fixtures/native-incremental-publication/formal-lazy-binding-v2.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/stderr"
+            test ! -s "$RUNNER_TEMP/stderr"
+            diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+            echo MODEL_PASS formal-lazy-binding-v2
+            cat "$RUNNER_TEMP/actual"
+          else
+            rustc --version
+            test "$(git hash-object tests/scalar_slot_reference.rs)" = a58827cc23d284a02826ccbbf8c9cffa25ff3315
+            for opt in 0 3; do
+              rustc --edition=2021 -D warnings -C opt-level="$opt" -C overflow-checks=yes tests/scalar_slot_reference.rs -o "$RUNNER_TEMP/slot"
+              out=$(mktemp -d)
+              "$RUNNER_TEMP/slot" "$out"
+              test "$(sha256sum "$out/cart.bin" | cut -d ' ' -f1)" = acf120c1f9e3bb1ee4ac565e97c51d34eea32ea905951e2c7299fd6fc3bd00e3
+              test "$(sha256sum "$out/tax.bin" | cut -d ' ' -f1)" = 7c3009d34ac307a6c621145bdb2fe8df4215e18e8b735611c1357ceb18e40b72
+              rm -rf "$out"
+              echo "SCALAR_SLOT_RUST_DIGEST_PASS opt=$opt"
+            done
+          fi
+          git diff --exit-code HEAD --
