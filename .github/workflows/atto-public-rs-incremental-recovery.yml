@@ -1,0 +1,30 @@
+name: Public Rust incremental test recovery
+on:
+  push:
+    branches: ['ci/atto-public-rs-incremental-recovery-20261213']
+    paths: ['.github/workflows/atto-public-rs-incremental-recovery.yml']
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Source-free capacity
+        run: rustc --version && cargo --version
+      - name: Verify exact public source and execute restored tests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          head=cfedd581d981bf4885098b0e47ce2d49c3cfe64d
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$head:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$head"
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object Cargo.toml)" = f715f1c3b120dbbe3d68aa66fb1658a8956b6fea
+          test "$(git hash-object tests/incremental_build.rs)" = 86eb1b5b8077d172cb394e38143ba9d117206890
+          cargo test --locked --test incremental_build -- --nocapture | tee "$RUNNER_TEMP/test.log"
+          grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed;' "$RUNNER_TEMP/test.log"
+          git diff --exit-code HEAD --
