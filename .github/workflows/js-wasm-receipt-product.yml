@@ -1,0 +1,43 @@
+name: Exact JS and Wasm host receipt product
+on:
+  push:
+    branches: [ci/js-wasm-receipt-product-1120-976-retry]
+    paths: ['.github/workflows/js-wasm-receipt-product.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Execute both exact public revisions
+        run: |
+          set -euo pipefail
+          node --version
+          for backend in js wasm; do
+            if [[ "$backend" == js ]]; then
+              head=5df662fa885d79b5932e3c05d204b41b8bb7c18f
+            else
+              head=83835f984c87dd05ef9812a43012823fb3f4243d
+            fi
+            mkdir "$RUNNER_TEMP/$backend"
+            cd "$RUNNER_TEMP/$backend"
+            git init -q
+            GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$head"
+            git -c core.autocrlf=false checkout --detach FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "$head"
+            git fsck --full --no-dangling
+            git log -1 --format='SOURCE_HEAD_TREE %H %T'
+            test "$(git hash-object --no-filters src/pool-retirement-registry-v1.mjs)" = 557a4e77548b262d93f0482645b6f7eb96958e3f
+            test "$(git hash-object --no-filters src/actor-pooled-io-v1.mjs)" = 0c90759242d751c5da19606e4cb0d0aaf63a021b
+            test "$(git hash-object --no-filters src/actor-retirement-ledger-v1.mjs)" = 78c48a1052a437d8a5c1da618d601929b4d1ea6d
+            test "$(git hash-object --no-filters tests/pool-receipt-product-v1.test.mjs)" = 281ff9fe1a7113cded7551a42ed163bed3b0d19e
+            timeout 180 node --test --test-reporter=tap tests/pool-receipt-product-v1.test.mjs tests/physical-worker-tail-v1.test.mjs tests/pool-retirement-registry-v1.test.mjs tests/actor-pooled-io-association-v1.test.mjs tests/actor-pooled-io-v1.test.mjs tests/actor-pooled-io-close-v1.test.mjs tests/actor-pooled-io-release-v1.test.mjs | tee "$RUNNER_TEMP/$backend.log"
+            grep -Fx '# JS_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040' "$RUNNER_TEMP/$backend.log"
+            grep -Fx '# JS_RECEIPT_QUARANTINE_PASS cases=64' "$RUNNER_TEMP/$backend.log"
+            git diff --exit-code HEAD --
+            echo "JS_RECEIPT_PRODUCT_ALL_EXECUTED backend=$backend"
+          done
