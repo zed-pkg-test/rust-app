@@ -1,7 +1,7 @@
 name: Public Atto mixed linkage qualification
 on:
   push:
-    branches: [ci/atto-llvm-mixed-linkage-requal-20261213]
+    branches: [ci/atto-llvm-mixed-linkage-requal-v2-20261213]
 permissions: {}
 jobs:
   linkage:
@@ -10,11 +10,11 @@ jobs:
       matrix:
         include:
           - lane: provider
-            commit: 37c15e541ca6cd1d2faebaa068f3162e803d4f17
-            tree: aae2562a21bd5dae3929904604e3e8d34165c625
+            commit: 508082fd15dc541dc5091be7a363140a267b8985
+            tree: bb6d36bc712e5a5c896fb1d2b4bd05cab86de8fa
           - lane: interface
-            commit: 45bac0d9fac705928cd372d48c345b789863d4e7
-            tree: 22a2b1c3f2411e49a519fdff0d3eabc81c971f85
+            commit: 17f325f66befb3768686e6325843ecaf82d8afe4
+            tree: 691551285c067927e1bfd4fb41841399f9c0d4b6
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
