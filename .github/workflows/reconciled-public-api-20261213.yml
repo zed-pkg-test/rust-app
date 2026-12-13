@@ -1,0 +1,48 @@
+name: Atto reconciled public APIs
+on:
+  push:
+    branches: [qualify/reconciled-public-api-20261213]
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source and compile library
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 8f3c3674d1f471acc723b85360f3128203793a11
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 8f3c3674d1f471acc723b85360f3128203793a11
+          test "$(git hash-object src/lib.rs)" = 81e1bd5a534b2ec74dbf54138795f219486e0be9
+          test "$(git hash-object src/wasm.rs)" = f4fd6ecb8a05605718a0cc0e80c56ae06783c5ed
+          test "$(git hash-object src/target_syntax.rs)" = 976c03ae8565c423d47e3ec3fba974fb7628067c
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo check --lib --locked --offline
+      - name: Execute library tests
+        working-directory: source
+        run: cargo test --lib --locked --offline
+      - name: Build all registered targets
+        if: success() || failure()
+        working-directory: source
+        run: cargo check --all-targets --locked --offline
+      - name: Execute registered regression targets independently
+        if: success() || failure()
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import tomllib,subprocess
+          with open('Cargo.toml','rb') as f: manifest=tomllib.load(f)
+          names=[t['name'] for t in manifest.get('test',[]) if any(s in t['name'] for s in ('return_first','try_keyword','folder_namespace','attoc_cli','coverage','owned_unwind','scalar_cfg','allocation_census','host_backed','sequence_heap','growing_array','nominal_enum'))]
+          print('REGISTERED_FOCUSED_TARGETS',names,flush=True)
+          assert names
+          failed=[]
+          for n in names:
+              if subprocess.call(['cargo','test','--locked','--offline','--test',n]): failed.append(n)
+          print('FOCUSED_FAILURES',failed)
+          assert not failed
+          PY
