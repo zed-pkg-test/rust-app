@@ -1,0 +1,57 @@
+name: Architecture metadata preview three frontends
+on:
+  push:
+    branches: ['ci/architecture-metadata-three-frontends-20261213']
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Actual Java lexer preview tests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git f1e6bef2e8198c50fce9785049c3b8687f131d78
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f1e6bef2e8198c50fce9785049c3b8687f131d78
+          git fsck --full
+          export JAVA_HOME="${JAVA_HOME_25_X64:?JDK25 required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -ntp -Dtest=ArchitectureMetadataInspectionTest -DfailIfNoTests=true test
+          grep -F 'tests="3"' target/surefire-reports/TEST-dev.oreslang.parser.ArchitectureMetadataInspectionTest.xml
+          for marker in 'failures="0"' 'errors="0"' 'skipped="0"'; do grep -F "$marker" target/surefire-reports/TEST-dev.oreslang.parser.ArchitectureMetadataInspectionTest.xml; done
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            sha: be3b113f17fb4df8234829d3046e695cf9e3ead7
+            dir: .
+          - repo: atto-source.llvm
+            sha: aa475c0c4f93c295686e92ea22a48c9dc954c3d6
+            dir: frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Actual Rust compiler lexer preview tests
+        env:
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+          DIR: ${{ matrix.dir }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          git fsck --full
+          test "$(git hash-object "$DIR/tests/architecture_metadata_v1.rs")" = bc215256a830c873edc714421bac6c71c462fe25
+          cd "$DIR"
+          cargo test --locked --test architecture_metadata_v1 -- --nocapture
