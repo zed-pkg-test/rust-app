@@ -1,0 +1,114 @@
+name: Atto public reconciled wire references and actual linkage benchmark
+on:
+  push:
+    branches: ['ci/atto-wire-union-wasm-hdl-bench-20261213']
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: llvm
+            head: 3af3e0c630a294ddb8752a2204f35a0d6f42b913
+            kind: cpp
+          - backend: forge
+            head: 12b1c62501262e866825a90484b174ea78b92fe9
+            kind: cpp
+          - backend: wasm
+            head: 3d8cfa2811fd8e851c6a46a7a68fe7ca808c3101
+            kind: wasm
+          - backend: hdl
+            head: 95ca4116eaa66b91ffb7c392d3b53fd3683a8ff2
+            kind: hdl
+    env:
+      BACKEND: ${{ matrix.backend }}
+      HEAD: ${{ matrix.head }}
+      KIND: ${{ matrix.kind }}
+      GIT_TERMINAL_PROMPT: '0'
+      ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Execute pinned public reference
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          verify() {
+            test "$(sha256sum "$RUNNER_TEMP/records" | cut -d ' ' -f1)" = c2b2bed4a2e63ec3104d692b0d70c2748f1e214b93ee9185f2410ec192d3e620
+            test "$(sha256sum "$RUNNER_TEMP/outcomes" | cut -d ' ' -f1)" = 4355f5af26932c61650c3a4cfb5efa0a1b6d2980f99463c566b4bfa95b46259f
+            sha256sum "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes"
+          }
+          case "$KIND" in
+            cpp)
+              test "$(git hash-object tests/scalar_wire_v1_host.cpp)" = e26d958cbe4c1b7feae2a0b1264d49d72827ec0b
+              for cc in g++ clang++; do
+                "$cc" -std=c++17 -O2 -Wall -Wextra -Werror tests/scalar_wire_v1_host.cpp -o "$RUNNER_TEMP/wire"
+                "$RUNNER_TEMP/wire" "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes" | tee "$RUNNER_TEMP/log"
+                grep -Fx 'SCALAR_WIRE_EXTRA_PASS generated=100000 noncanonical=58 length_and_null_controls=yes' "$RUNNER_TEMP/log"
+                verify
+              done
+              clang++ -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/scalar_wire_v1_host.cpp -o "$RUNNER_TEMP/wire-san"
+              "$RUNNER_TEMP/wire-san" "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes" | tee "$RUNNER_TEMP/log"
+              grep -Fx 'SCALAR_WIRE_EXTRA_PASS generated=100000 noncanonical=58 length_and_null_controls=yes' "$RUNNER_TEMP/log"
+              verify
+              ;;
+            wasm)
+              test "$(git hash-object verification/scalar_wire_v1.c)" = 09e024187e9dd9a38c45356ca30c195e0b25658d
+              test "$(git hash-object verification/scalar_wire_v1.test.mjs)" = 4574ab9f91dc4d5d7abdb1b88c7e7c429fd9d667
+              for opt in 0 3; do
+                clang --target=wasm32 -std=c17 -O"$opt" -Wall -Wextra -Werror -nostdlib -Wl,--no-entry -Wl,--export=normalize -Wl,--export=admitted -Wl,--export=bool_tag -Wl,--export=wire_byte verification/scalar_wire_v1.c -o "$RUNNER_TEMP/wire.wasm"
+                node verification/scalar_wire_v1.test.mjs "$RUNNER_TEMP/wire.wasm"
+              done
+              ;;
+            hdl)
+              test "$(git hash-object verification/scalar_wire_v1.sv)" = 1baffbedb78cbb95f1308580a440aea47f6b389b
+              test "$(git hash-object verification/scalar_wire_v1_tb.sv)" = c6f7277338edf9794c78c5abe4510d0f356762d0
+              test "$(git hash-object verification/scalar_wire_v1_formal.sv)" = 14897226076922233b8ebf8c7c8d00e3bb4cb561
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends iverilog yosys
+              iverilog -g2012 -s scalar_wire_v1_tb -o "$RUNNER_TEMP/wire" verification/scalar_wire_v1.sv verification/scalar_wire_v1_tb.sv
+              vvp "$RUNNER_TEMP/wire" +records="$RUNNER_TEMP/records" +outcomes="$RUNNER_TEMP/outcomes"
+              verify
+              yosys -Q -p 'read_verilog -formal -sv verification/scalar_wire_v1.sv verification/scalar_wire_v1_formal.sv; prep -top scalar_wire_v1_formal -flatten; sat -verify -prove-asserts -show-inputs'
+              ;;
+          esac
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Build actual public LLVM compiler and run provider benchmark
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          base=b9b530978941eba2fbf6a8be3a1c3441912794ff
+          donor=9531d5c4b84fe6c917974af977bb808dd1d7acc7
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$base" "$donor"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          git fsck --full --no-dangling
+          test ! -e tests/atto_linkage_update_benchmark.py
+          git checkout "$donor" -- tests/atto_linkage_update_benchmark.py .github/workflows/linkage-update-benchmark.yml
+          test "$(git hash-object tests/atto_linkage_update_benchmark.py)" = 4ac921f9c810af957319112dc0ab73c2d5a6a22b
+          tree="$(git write-tree)"
+          printf 'TESTED_BASE_DONOR_TREE %s %s %s\n' "$base" "$donor" "$tree"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq llvm-18-dev clang-18 lld-18 libzstd-dev cmake file jq
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc -j2
+          python3 tests/atto_linkage_update_benchmark.py --compiler "$RUNNER_TEMP/build/oreslang-llvmc" --clang /usr/bin/clang-18 | tee "$RUNNER_TEMP/bench.log"
+          grep -F 'RESTRICTED_UPDATE_BENCHMARK_PASS ' "$RUNNER_TEMP/bench.log"
+          git diff --exit-code --
+          test "$(git write-tree)" = "$tree"
+          printf 'EXECUTED_BASE_DONOR_TREE %s %s %s\n' "$base" "$donor" "$tree"
