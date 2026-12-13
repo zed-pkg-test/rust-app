@@ -1,0 +1,32 @@
+name: Java host await arbitration
+on:
+  push:
+    branches: ['ci/java-await-arbiter-20261213']
+    paths: ['.github/workflows/java-await-arbiter.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify and execute exact public candidate
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git bdd6c565d2fa859b0dba9406afaf475eec8eaad4
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = bdd6c565d2fa859b0dba9406afaf475eec8eaad4
+          test "$(git rev-parse HEAD^{tree})" = 0a0adc3f6abcd5cfa7cef8c502eea03182db849b
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ProtocolSessionLedgerV1.java)" = ad4d7fc2a89e7a33bd0d5fc87ec8a66579c9b992
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/ProtocolAwaitArbiterV1Test.java)" = ca09d376c467ae0c9917024a99f2a7865b2833de
+          java -version
+          mkdir -p /tmp/ledger
+          javac -Xlint:all -Werror -d /tmp/ledger src/main/java/dev/oreslang/runtime/ProtocolSessionLedgerV1.java src/test/java/dev/oreslang/runtime/ProtocolSessionLedgerV1Smoke.java src/test/java/dev/oreslang/runtime/ProtocolAwaitArbiterV1Test.java
+          for mode in '' '-Xint'; do
+            java $mode -cp /tmp/ledger dev.oreslang.runtime.ProtocolSessionLedgerV1Smoke
+            java $mode -cp /tmp/ledger dev.oreslang.runtime.ProtocolAwaitArbiterV1Test
+          done
+          git diff --quiet
