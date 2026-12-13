@@ -1,0 +1,45 @@
+name: Public logger target packing diagnostic
+on:
+  push:
+    branches: [ci/public-logger-target-pack-20261213]
+permissions:
+  contents: read
+jobs:
+  pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Build pinned public Zed CLI and pack pinned logger source locally
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/cli"
+          git -C "$RUNNER_TEMP/cli" -c credential.helper= fetch --no-tags --depth=1 https://github.com/zed-pkg/zed-cli.git 388161f681bac8ae704a22a593280ceed6cc4fa9
+          git -C "$RUNNER_TEMP/cli" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/cli"
+          test "$(git rev-parse HEAD)" = "388161f681bac8ae704a22a593280ceed6cc4fa9"
+          git log -1 --format='ZED_HEAD_TREE %H %T'
+          test "$(git hash-object Cargo.lock)" = "a4aa6d2e898f46d2033fb8259b0ce732d78130c3"
+          cargo build --locked --bin zed
+          git diff --exit-code HEAD --
+          git init -q "$RUNNER_TEMP/logger"
+          git -C "$RUNNER_TEMP/logger" -c credential.helper= fetch --no-tags --depth=1 https://github.com/ores-otel/ores.otel.log.git cf477e0ba74483af9488073a04612a1b8a844de9
+          git -C "$RUNNER_TEMP/logger" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/logger"
+          test "$(git rev-parse HEAD)" = "cf477e0ba74483af9488073a04612a1b8a844de9"
+          git log -1 --format='LOGGER_HEAD_TREE %H %T'
+          test "$(git hash-object .zpkg.toml)" = "28eb7b4b895e07b9f0e659b4badc083493b32f88"
+          mkdir "$RUNNER_TEMP/packed"
+          "$RUNNER_TEMP/cli/target/debug/zed" pack --out "$RUNNER_TEMP/packed"
+          rust_archive="$RUNNER_TEMP/packed/oresoftware-next-loggers-rust-0.1.0.tar.gz"
+          root_archive="$RUNNER_TEMP/packed/oresoftware-next-loggers-0.1.0.tar.gz"
+          test -s "$rust_archive"
+          test -s "$root_archive"
+          tar -xOf "$rust_archive" pkg/.zpkg.toml > "$RUNNER_TEMP/rust.toml"
+          tar -xOf "$root_archive" pkg/.zpkg.toml > "$RUNNER_TEMP/root.toml"
+          grep -Fx 'name = "next-loggers-rust"' "$RUNNER_TEMP/rust.toml"
+          grep -Fx 'name = "next-loggers"' "$RUNNER_TEMP/root.toml"
+          tar -xOf "$rust_archive" pkg/Cargo.toml | grep -Fx 'name = "oresoftware-next-loggers"'
+          sha256sum "$rust_archive" "$root_archive"
+          echo LOGGER_TARGET_PACK_IDENTITY_VERIFIED
+          git diff --exit-code HEAD --
