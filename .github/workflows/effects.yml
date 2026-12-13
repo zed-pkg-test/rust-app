@@ -1,0 +1,19 @@
+name: Public Rust callable effect vocabulary
+on:
+  push:
+    branches: [ci/public-rust-callable-effect-rows-20261213]
+permissions:
+  contents: read
+jobs:
+  rows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git hash-object effects.rs)" = "7dc3a44a3ebc28a1d851d2df1ece788ef2040263"
+          rustc --edition=2021 --test -D warnings effects.rs -o "$RUNNER_TEMP/effects"
+          "$RUNNER_TEMP/effects"
