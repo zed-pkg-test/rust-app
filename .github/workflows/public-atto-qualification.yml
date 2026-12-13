@@ -1,30 +1,29 @@
-name: Public Atto Java native test suite repair
+name: Public Atto NET callable effects host qualification
 on:
   push:
-    branches: [ci/atto-java-native-test-ec6d0d4-20261213]
+    branches: [ci/atto-net-callable-effects-3dbb6a4-20261213]
 permissions: {}
 jobs:
-  witness:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
+  host:
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - name: Verify exact public source
         run: |
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git ec6d0d445eeb62cd8181e4c855467e1058a77e05
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 3dbb6a489fb93d9d23e3c442859f6e8eb2c14eac
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = ec6d0d445eeb62cd8181e4c855467e1058a77e05
-          test "$(git rev-parse HEAD^{tree})" = b326fac6e29120119c368c7313dd77be866bf3c8
-      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+          test "$(git rev-parse HEAD)" = 3dbb6a489fb93d9d23e3c442859f6e8eb2c14eac
+          test "$(git rev-parse HEAD^{tree})" = 5728578c9c043fc19baa863b71835713431d6deb
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
-          version: '25.3'
-          distribution: graalvm
-          java-version: '25'
-      - name: Run actual native test launcher and seeded property regressions
+          dotnet-version: '10.0.x'
+      - name: Execute exact host component
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          mvn -B -ntp -Dtest=ConcurrencyTestCommandTest test
+          dotnet --version
+          dotnet run --project tests/CallableEffectSpellingV1/CallableEffectSpellingV1.csproj -c Release
           git diff --exit-code HEAD --
