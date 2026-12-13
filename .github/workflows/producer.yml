@@ -1,7 +1,7 @@
 name: Public Atto Rust compiler producer guest qualification
 on:
   push:
-    branches: [ci/public-rust-typed-task-profile-20261213]
+    branches: [ci/public-rust-restored-ref32-20261213]
 permissions:
   contents: read
 jobs:
@@ -17,10 +17,10 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q "$RUNNER_TEMP/source"
-          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git cb5107742e9786fd71ff5f08ed19e0924d7ce38a
+          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git a833b19ac5b649f0680bda4307b519ff68106be1
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
           cd "$RUNNER_TEMP/source"
-          test "$(git rev-parse HEAD)" = "cb5107742e9786fd71ff5f08ed19e0924d7ce38a"
+          test "$(git rev-parse HEAD)" = "a833b19ac5b649f0680bda4307b519ff68106be1"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object --no-filters 'Cargo.toml')" = "a91810b8431c8127f4119058b16d783789f56bb8"
           test "$(git hash-object --no-filters 'Cargo.lock')" = "387853d3838d48e0c89d77fbecfcd41d53fbd4ca"
@@ -30,6 +30,8 @@ jobs:
           test "$(git hash-object src/js_scalar.rs)" = "3400f04abf78bbc5812b5693022ed9bbe937287f"
           rustup target add wasm32-unknown-unknown
           rustc --version
+          test "$(git hash-object src/actor_slab_heap.rs)" = "47126c4ab3d708fc045a2a483eaac3932a4ce4be"
+          cargo test --locked --test shared_reference_encoding -- --nocapture
           cargo test --locked --lib
           cargo build --locked --release --lib --target wasm32-unknown-unknown
           export ATTO_COMPILER_WASM="$PWD/target/wasm32-unknown-unknown/release/atto_compiler.wasm"
@@ -47,10 +49,10 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q "$RUNNER_TEMP/source"
-          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git cb5107742e9786fd71ff5f08ed19e0924d7ce38a
+          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git a833b19ac5b649f0680bda4307b519ff68106be1
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
           cd "$RUNNER_TEMP/source"
-          test "$(git rev-parse HEAD)" = "cb5107742e9786fd71ff5f08ed19e0924d7ce38a"
+          test "$(git rev-parse HEAD)" = "a833b19ac5b649f0680bda4307b519ff68106be1"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           cargo check --locked --all-targets
           cargo test --locked
