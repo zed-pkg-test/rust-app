@@ -1,0 +1,87 @@
+name: Public native scalar wire and endian proof
+on:
+  push:
+    branches: ['ci/atto-public-native-wire-20261213']
+    paths: ['.github/workflows/atto-public-native-wire.yml']
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Runner admission probe
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'int main(){return 0;}' > "$RUNNER_TEMP/probe.cpp"
+          g++ -Wall -Wextra -Werror "$RUNNER_TEMP/probe.cpp" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+  wire:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.llvm
+            head: 9410d0db71527e9c7771f288b740d97c193ab8fb
+          - repo: atto-source.forge
+            head: bb4135311da261fc2710ba70160f9ccf1ccbe3c1
+    env:
+      SOURCE_REPO: ${{ matrix.repo }}
+      SOURCE_HEAD: ${{ matrix.head }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Verify exact public source and execute native reference
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git config gc.auto 0
+          git config maintenance.auto false
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$SOURCE_REPO.git" "$SOURCE_HEAD:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object tests/scalar_wire_v1_host.cpp)" = 9d1606d34c52b3674e9b7ede57b3a2b31bc10489
+          for cc in g++ clang++; do
+            "$cc" --version | sed -n '1p'
+            "$cc" -std=c++17 -O2 -Wall -Wextra -Werror tests/scalar_wire_v1_host.cpp -o "$RUNNER_TEMP/wire"
+            "$RUNNER_TEMP/wire"
+          done
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/scalar_wire_v1_host.cpp -o "$RUNNER_TEMP/wire-san"
+          "$RUNNER_TEMP/wire-san"
+          git diff --exit-code HEAD --
+  proof:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SOURCE_HEAD: ce68d563163a1f36bd3ddf28026cfe8125b8f7af
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Verify public model and run solver
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git config gc.auto 0
+          git config maintenance.auto false
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-spec.git "$SOURCE_HEAD:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/scalar_wire_endian_v1.smt2)" = 8412fa04e80d5ef84dc33a657e7a0ca66fd6aff3
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq z3
+          z3 --version
+          z3 -smt2 tests/scalar_wire_endian_v1.smt2 | tee "$RUNNER_TEMP/solver.log"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/expected"
+          grep -Ex 'unsat|sat|unknown' "$RUNNER_TEMP/solver.log" > "$RUNNER_TEMP/observed"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/observed"
+          git diff --exit-code HEAD --
