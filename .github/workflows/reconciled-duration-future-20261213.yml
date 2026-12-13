@@ -1,0 +1,62 @@
+name: Atto duration and Future recovery
+on:
+  push:
+    branches: [qualify/reconciled-duration-future-20261213]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact source and build library
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 7c828a316c9359e00f42f68c7af3ca35f1813ea2
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 7c828a316c9359e00f42f68c7af3ca35f1813ea2
+          test "$(git hash-object src/lexer.rs)" = 1381a0ca44294094cff159cead09f7740e970d6d
+          test "$(git hash-object src/parser.rs)" = daa1943d8318f62f87fb3fef1f41c0f0fbf51f61
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo build --lib --locked --offline
+      - name: Run exact production guest regressions
+        working-directory: source
+        run: |
+          set -euo pipefail
+          fail=0
+          for t in host_backed_task_v1 task_abi_v1; do
+            if rustc --edition=2021 --test "tests/$t.rs" --extern atto_compiler=target/debug/libatto_compiler.rlib -L dependency=target/debug/deps -o "$RUNNER_TEMP/$t" && "$RUNNER_TEMP/$t" --nocapture; then
+              echo "PROFILE_PASS $t"
+            else
+              echo "PROFILE_FAIL $t"
+              fail=1
+            fi
+          done
+          exit "$fail"
+      - name: Validate actual lexer boundaries and explicit suspension profile
+        if: success() || failure()
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/duration.rs" <<'RS'
+          use atto_compiler::lexer::{lex,Tok};
+          fn main(){
+            for (s,n) in [("0ms",0),("1ms",1),("2s",2000),("9223372036854775807ms",i64::MAX as u64),("9223372036854775s",9223372036854775000)]{
+              assert_eq!(lex(s).unwrap()[0].tok,Tok::Duration(n),"{s}");
+            }
+            for s in ["9223372036854775808ms","9223372036854776s","1msx","1.5s","1s_"] { assert!(lex(s).is_err(),"{s}"); }
+            let src="pub susp fnc main(): int { val n = 40; await sleeper(1ms); return n + 2; }";
+            let _=atto_compiler::compile(src).expect("positive Wasm admission premise");
+            assert!(atto_compiler::compile_js(src).is_err(),"JS cannot erase suspension");
+            assert!(atto_compiler::compile("pub susp fnc main(): int { val n=42; return await n; }").is_err());
+            println!("DURATION_AND_SUSPENSION_PASS boundary_cases=10");
+          }
+          RS
+          rustc --edition=2021 "$RUNNER_TEMP/duration.rs" --extern atto_compiler=target/debug/libatto_compiler.rlib -L dependency=target/debug/deps -o "$RUNNER_TEMP/duration"
+          "$RUNNER_TEMP/duration"
+      - name: Run library tests
+        if: success() || failure()
+        working-directory: source
+        run: cargo test --lib --locked --offline
