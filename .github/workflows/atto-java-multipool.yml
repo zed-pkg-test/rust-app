@@ -1,0 +1,28 @@
+name: Exact Java multi-pool retirement
+on:
+  push:
+    branches: [ci/atto-java-multipool-20261213]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Strict compile and actual worker retirement
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.java.git b7feb23d287cd0a662b5ebd164526e9a58d2c3f2
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = b7feb23d287cd0a662b5ebd164526e9a58d2c3f2
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/pooled"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/pooled" src/main/java/dev/oreslang/runtime/{ActorRetirementLedgerV1,ActorPooledIoV1,PoolRetirementRegistryV1}.java tests/{PoolRetirementRegistryV1Smoke,ActorPooledAssociationSmoke,ActorPooledCompositionSmoke,ActorPooledIoV1Smoke}.java
+          for test in PoolRetirementRegistryV1Smoke ActorPooledAssociationSmoke ActorPooledCompositionSmoke ActorPooledIoV1Smoke; do
+            timeout 90 java -cp "$RUNNER_TEMP/pooled" "dev.oreslang.runtime.$test"
+          done
+          timeout 90 java -Xint -cp "$RUNNER_TEMP/pooled" dev.oreslang.runtime.PoolRetirementRegistryV1Smoke
