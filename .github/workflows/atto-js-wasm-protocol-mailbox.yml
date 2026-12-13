@@ -1,0 +1,39 @@
+name: JS and Wasm protocol mailbox exact parity
+on:
+  push:
+    branches: ['ci/atto-js-wasm-protocol-mailbox-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: js
+            head: c23797b6b812b2bf74774bb9d4c9260225ffddfb
+          - backend: wasm
+            head: 7f0886af0aed44bda43629c3fe13f827f8514407
+    steps:
+      - name: Execute exact public source
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/protocol-session-ledger-v1.mjs)" = d47b552c5435c3a2fdd96f5108d941658d876850
+          test "$(git hash-object src/protocol-mailbox-v1.mjs)" = 9d56b8ec629c47d43ade44aa50892bc77987beca
+          test "$(git hash-object tests/protocol-mailbox-v1.test.mjs)" = e217f16e33bff6bbd016cbc80812955cc38fc42f
+          node --version
+          node --test tests/protocol-mailbox-v1.test.mjs tests/protocol-session-ledger-v1.test.mjs | tee "$RUNNER_TEMP/results"
+          grep -F 'PROTOCOL_MAILBOX_PARITY_PASS histories=2048 transitions=98304' "$RUNNER_TEMP/results"
+          git diff --exit-code HEAD --
