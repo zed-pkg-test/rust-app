@@ -1,0 +1,76 @@
+name: Atto scalar framing backend replay (public source)
+on:
+  push:
+    branches: ['ci/atto-frame-backends-20261213']
+permissions: {}
+jobs:
+  codec:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: llvm
+            head: 61f0be6677b7f0e2ad233a332f24b45748080535
+            kind: cpp
+          - backend: forge
+            head: 7dfaa7a5c06dc406f09834a6ca2194bd7fcfaeac
+            kind: cpp
+          - backend: rs
+            head: eacb7c42d5acfb8aee765ce12a8fba3b0fd3cd7c
+            kind: rust
+          - backend: cranelift
+            head: 702ba2107df5b38aad225461bdd9be80940108ac
+            kind: rust
+    env:
+      BACKEND: ${{ matrix.backend }}
+      HEAD: ${{ matrix.head }}
+      KIND: ${{ matrix.kind }}
+      GIT_TERMINAL_PROMPT: '0'
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Execute exact public candidate and require all corpus markers
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          markers() {
+            grep -Fx 'SCALAR_FRAME_BOUNDARIES_PASS roundtrips=3328 prefixes=156800 suffixes=3328 headers=97920' "$1"
+            grep -Fx 'SCALAR_NAME_ALPHABET_PASS cases=16384 accepted=4022 rejected=12362' "$1"
+            grep -Fx 'HOST_ONLY signatures=52 mutations=420864 accepted=56256 prefixes=1644 suffixes=13312' "$1"
+          }
+          if [ "$KIND" = cpp ]; then
+            test "$(git hash-object tests/scalar_interface_codec_v1_test.cpp)" = 4fc4ce40f680870548f3d7960e9a3d604b51cae2
+            for cc in g++ clang++; do
+              "$cc" -std=c++17 -O2 -Wall -Wextra -Werror tests/scalar_interface_codec_v1_test.cpp -lcrypto -o "$RUNNER_TEMP/codec"
+              "$RUNNER_TEMP/codec" | tee "$RUNNER_TEMP/results"
+              markers "$RUNNER_TEMP/results"
+            done
+            clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/scalar_interface_codec_v1_test.cpp -lcrypto -o "$RUNNER_TEMP/codec-san"
+            "$RUNNER_TEMP/codec-san" | tee "$RUNNER_TEMP/results"
+            markers "$RUNNER_TEMP/results"
+          else
+            test "$(git hash-object tests/scalar_interface_codec_v1_host.rs)" = 585863508ebabcc903bc57b41430b4b80115d459
+            for opt in 0 3; do
+              rustc --edition=2021 -D warnings -C opt-level="$opt" -C overflow-checks=yes tests/scalar_interface_codec_v1_host.rs -o "$RUNNER_TEMP/codec"
+              out="$(mktemp -d)"
+              "$RUNNER_TEMP/codec" "$out" | tee "$RUNNER_TEMP/results"
+              markers "$RUNNER_TEMP/results"
+              for r in "$out"/record-*.bin; do
+                cat "$r"
+                openssl dgst -sha256 -binary "$out/domain-${r##*record-}"
+              done > "$out/vectors.bin"
+              test "$(sha256sum "$out/vectors.bin" | cut -d ' ' -f1)" = 629d1fb38f24e71a760a6960b7b91362772616e68c6fee257b168e8b6e980329
+              test "$(sha256sum "$out/outcomes.bin" | cut -d ' ' -f1)" = 01428de1dd0491bd8dee5c1a63187c8d0a58ac1ef9917077139bebf2e603796a
+              echo "RUST_SCALAR_CODEC_PARITY_PASS opt=$opt"
+            done
+          fi
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
