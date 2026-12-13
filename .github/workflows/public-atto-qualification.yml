@@ -1,7 +1,7 @@
 name: Public Atto Forge constructor reference qualification
 on:
   push:
-    branches: [ci/atto-forge-constructor-init-ce2f8de-20261213]
+    branches: [ci/atto-forge-constructor-init-cf0b15b-20261213]
 permissions: {}
 jobs:
   reference:
@@ -13,10 +13,10 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git ce2f8dec24e7598f5dfe78388c2876c332b46b7c
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git cf0b15bb358ce5bf5092cd8c03fc304e57cc62b2
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = ce2f8dec24e7598f5dfe78388c2876c332b46b7c
-          test "$(git rev-parse HEAD^{tree})" = 342a70f00bc501b3d582116d17e1d98b16b5a9d9
+          test "$(git rev-parse HEAD)" = cf0b15bb358ce5bf5092cd8c03fc304e57cc62b2
+          test "$(git rev-parse HEAD^{tree})" = 18d4b036abc68ed0f1c02b71e91031353bac7df5
       - name: Build CMake reference and test CTest integration
         run: |
           set -euo pipefail
