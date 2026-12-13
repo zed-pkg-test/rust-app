@@ -1,0 +1,30 @@
+name: Protocol unary plan and outcomes
+on:
+  push:
+    branches: ['ci/protocol-unary-plan-20261212']
+    paths: ['.github/workflows/protocol-unary-plan.yml']
+permissions:
+  contents: read
+jobs:
+  source-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 9a397da4c1165836dba924a0cf10809eb3cd47fe
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 9a397da4c1165836dba924a0cf10809eb3cd47fe
+          test "$(git hash-object --no-filters src/protocol_unary_plan_v1.rs)" = 10c8ef7a12625b1213b659a94000faaf89ef0719
+          test "$(git hash-object --no-filters tests/protocol_unary_plan_v1.rs)" = 39e7205c34b93bc878babebbb367d6df97ecdcfc
+          git log -1 --format='ATTO_SOURCE_COMMIT=%H ATTO_SOURCE_TREE=%T'
+      - name: Execute metadata, preflight and ledger regression suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test protocol_unary_plan_v1 --test actor_protocol_typestate_source --test protocol_source_plan_ledger -- --nocapture
+          git diff --quiet
