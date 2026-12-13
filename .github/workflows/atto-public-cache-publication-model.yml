@@ -1,0 +1,37 @@
+name: Public publication model and existing JS cache qualification
+on:
+  push:
+    branches: ['ci/atto-public-cache-publication-model-739-20261213']
+    paths: ['.github/workflows/atto-public-cache-publication-model.yml']
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Source-free capacity
+        run: python3 --version && node --version
+      - name: Verify and execute exact public sources
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          cd "$RUNNER_TEMP"
+          for entry in 'atto-spec 1486048014e0151368f5ee8336fcd4c2d794553d' 'atto-source.js 9e57110c89af2fc95e742abf689f2facdb425b1e'; do
+            read -r repo head <<< "$entry"
+            git init "$repo"
+            cd "$repo"
+            git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$repo.git" "$head:refs/heads/qual"
+            git -c core.hooksPath=/dev/null checkout --detach "$head"
+            test "$(git rev-parse HEAD)" = "$head"
+            git fsck --no-dangling
+            git log -1 --format='SOURCE_HEAD_TREE %H %T'
+            cd ..
+          done
+          cd "$RUNNER_TEMP/atto-spec"
+          test "$(git hash-object tests/cache_publication_v1.py)" = 9e91d28b5e7ec6b710e4145c6affc1651cb330a7
+          python3 tests/cache_publication_v1.py
+          git diff --exit-code HEAD --
+          cd "$RUNNER_TEMP/atto-source.js"
+          test "$(git hash-object tests/compiler-artifact-store.test.mjs)" = e72b5e3a850eef39c2acf9580c4594e131b777bb
+          node --test tests/compiler-artifact-store.test.mjs
+          git diff --exit-code HEAD --
