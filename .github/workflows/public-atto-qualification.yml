@@ -1,29 +1,58 @@
-name: Public Atto NET callable effects host qualification
+name: Public Atto Java admission qualification
 on:
   push:
-    branches: [ci/atto-net-callable-effects-3dbb6a4-20261213]
+    branches: [ci/atto-java-admission-requal-20261213]
 permissions: {}
 jobs:
-  host:
-    runs-on: macos-15
-    timeout-minutes: 15
+  junit:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: effects
+            commit: dfd00459ad665d62d3f6f0e0b4571f88b776dc15
+            tree: 79c2cd1d7741d757e94c6caf2b85e9c6fb2149ed
+            tests: AnnotationRegistryTest,ParserAnnotationRetentionGateTest
+          - lane: result
+            commit: db57296a60fccd35fb78884f0b908f652775119c
+            tree: 8365eab6fd182e21c470e85567939d5b6c2b3ca1
+            tests: DirectResultDispositionTest,ResultVoidSemanticsTest,TrapResultSemanticsTest,OptionResultSemanticsTest,AnnotationRegistryTest,ParserAnnotationRetentionGateTest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      EXPECTED_HEAD: ${{ matrix.commit }}
+      EXPECTED_TREE: ${{ matrix.tree }}
+      TESTS: ${{ matrix.tests }}
     steps:
       - name: Verify exact public source
         run: |
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 3dbb6a489fb93d9d23e3c442859f6e8eb2c14eac
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git "$EXPECTED_HEAD"
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 3dbb6a489fb93d9d23e3c442859f6e8eb2c14eac
-          test "$(git rev-parse HEAD^{tree})" = 5728578c9c043fc19baa863b71835713431d6deb
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
         with:
-          dotnet-version: '10.0.x'
-      - name: Execute exact host component
+          version: '25.3'
+          distribution: graalvm
+          java-version: '25'
+      - name: Execute compiler admission and compatibility tests
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          dotnet --version
-          dotnet run --project tests/CallableEffectSpellingV1/CallableEffectSpellingV1.csproj -c Release
+          mvn -B -ntp '-P!native-thread-unix' -Dtest="$TESTS" -Dsurefire.failIfNoSpecifiedTests=true clean test
+          python3 - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          for name in os.environ['TESTS'].split(','):
+              reports=list(pathlib.Path('target/surefire-reports').glob('TEST-*.'+name+'.xml'))
+              assert len(reports)==1, name
+              root=ET.parse(reports[0]).getroot()
+              cases=root.findall('testcase')
+              assert cases and all(int(root.get(k,'-1'))==0 for k in ('failures','errors','skipped')), name
+              assert all(c.find(tag) is None for c in cases for tag in ('failure','error','skipped')), name
+              if name=='DirectResultDispositionTest': assert len(cases)==10
+              print(name,len(cases),'PASS')
+          PY
           git diff --exit-code HEAD --
