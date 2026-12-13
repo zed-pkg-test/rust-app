@@ -1,0 +1,49 @@
+name: Public reconciled native wire corpus
+on:
+  push:
+    branches: ['ci/atto-public-scalar-wire-reconcile-20261213']
+    paths: ['.github/workflows/atto-public-scalar-wire-reconcile.yml']
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Source-free capacity probe
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'int main(){return 0;}' > "$RUNNER_TEMP/probe.cpp"
+          g++ -Wall -Wextra -Werror "$RUNNER_TEMP/probe.cpp" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+      - name: Verify and execute both public integration trees
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          for entry in 'atto-source.llvm 8ec99511b7ce0937aedb92b02ffb3d35c645793d' 'atto-source.forge de2b179dee90c38db66dca78b1f2783c8b2050ab'; do
+            read -r repo head <<< "$entry"
+            git init "$repo"
+            cd "$repo"
+            git config gc.auto 0
+            git config maintenance.auto false
+            git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$repo.git" "$head:refs/heads/qual"
+            git -c core.hooksPath=/dev/null checkout --detach "$head"
+            test "$(git rev-parse HEAD)" = "$head"
+            git fsck --no-dangling
+            git log -1 --format='SOURCE_HEAD_TREE %H %T'
+            test "$(git hash-object tests/scalar_wire_v1_host.cpp)" = bd5601e61e143e60c01cf35635953453bbff293b
+            test "$(git hash-object .github/workflows/scalar-wire-v1-native-host.yml)" = 5cf9e2c561f5a2b07c9fc943dfde3bbcbd4de520
+            for profile in gcc clang san; do
+              if test "$profile" = gcc; then cc=g++; flags=(-O2); elif test "$profile" = clang; then cc=clang++; flags=(-O2); else cc=clang++; flags=(-O1 -fsanitize=address,undefined -fno-omit-frame-pointer); fi
+              "$cc" -std=c++17 -Wall -Wextra -Werror "${flags[@]}" tests/scalar_wire_v1_host.cpp -o "$RUNNER_TEMP/wire"
+              "$RUNNER_TEMP/wire" "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes"
+              test "$(sha256sum "$RUNNER_TEMP/records" | cut -d ' ' -f1)" = c2b2bed4a2e63ec3104d692b0d70c2748f1e214b93ee9185f2410ec192d3e620
+              test "$(sha256sum "$RUNNER_TEMP/outcomes" | cut -d ' ' -f1)" = 4355f5af26932c61650c3a4cfb5efa0a1b6d2980f99463c566b4bfa95b46259f
+              echo "RECONCILED_WIRE_PASS $repo $profile"
+            done
+            git diff --exit-code HEAD --
+            cd ..
+          done
