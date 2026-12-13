@@ -1,0 +1,41 @@
+name: Native scalar interface reference parity
+on:
+  push:
+    branches: ['ci/native-scalar-codec-2255-1168']
+permissions:
+  contents: read
+jobs:
+  codec:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.llvm
+            sha: 26c8016a2d1a2df86190247d1aae9fd6f1e38cef
+          - repo: atto-source.forge
+            sha: 316c05bf4a6a05f8272cb89ab81dadd9738d0ed8
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify public checkout and run strict and sanitized codec
+        env:
+          SOURCE_REPO: ${{ matrix.repo }}
+          SOURCE_SHA: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 "https://github.com/atto-lang/$SOURCE_REPO.git" "$SOURCE_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git fsck --full
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/scalar_interface_codec_v1_test.cpp)" = 0ea94934fce412d7683269e668aa8ab5294f65d9
+          for cc in g++ clang++; do
+            "$cc" -std=c++17 -O2 -Wall -Wextra -Werror tests/scalar_interface_codec_v1_test.cpp -lcrypto -o "$RUNNER_TEMP/codec"
+            timeout 120 "$RUNNER_TEMP/codec"
+          done
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/scalar_interface_codec_v1_test.cpp -lcrypto -o "$RUNNER_TEMP/codec-san"
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 timeout 120 "$RUNNER_TEMP/codec-san"
+          git diff --exit-code HEAD --
