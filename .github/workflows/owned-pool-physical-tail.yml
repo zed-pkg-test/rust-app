@@ -1,7 +1,7 @@
 name: Rust owned pool physical tail exact source
 on:
   push:
-    branches: ['ci/rust-owned-pool-physical-tail-20261213']
+    branches: ['ci/owned-pool-physical-tail-reconciled-20261213']
 permissions:
   contents: read
 jobs:
@@ -16,9 +16,9 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 0a481421923563c6715bb8256214d484fc8cea93
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 0f0805bbd06a867d965b3367e914982edd454ca5
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 0a481421923563c6715bb8256214d484fc8cea93
+          test "$(git rev-parse HEAD)" = 0f0805bbd06a867d965b3367e914982edd454ca5
           git fsck --full
           test -z "$(git status --porcelain)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
@@ -46,9 +46,9 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 892b484bbe299d9c7a0874764eea4c0f017a9d2c
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 2c3e921ef15b5cb8186436c7903f6edbfa06d87b
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 892b484bbe299d9c7a0874764eea4c0f017a9d2c
+          test "$(git rev-parse HEAD)" = 2c3e921ef15b5cb8186436c7903f6edbfa06d87b
           git fsck --full
           test -z "$(git status --porcelain)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
