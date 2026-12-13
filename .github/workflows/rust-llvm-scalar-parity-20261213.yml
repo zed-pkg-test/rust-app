@@ -1,0 +1,62 @@
+name: Rust and LLVM scalar differential execution
+on:
+  push:
+    branches: [qualify/rust-llvm-scalar-parity-20261213]
+permissions:
+  contents: read
+jobs:
+  differential:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public compiler revisions
+        run: |
+          set -euo pipefail
+          for pair in "rs 807a26c3de2c31642970b1d64bea91c7061b5fb3" "llvm debbb9ec9f4d3786f1fe93bb4875d26742015e2d"; do
+            read -r kind sha <<< "$pair"
+            git init -q "$kind"
+            git -C "$kind" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$kind.git" "$sha"
+            git -C "$kind" checkout --detach FETCH_HEAD
+            test "$(git -C "$kind" rev-parse HEAD)" = "$sha"
+            git -C "$kind" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          done
+          test "$(git -C rs rev-parse HEAD^{tree})" = 2934ec49d7656a76aee229d069cc7ec17b48d43c
+          rustc --version
+          node --version
+          clang --version | head -1
+      - name: Build actual compiler CLIs
+        run: |
+          set -euo pipefail
+          (cd rs && cargo build --locked --offline --bin attoc)
+          (cd llvm && cargo build --locked --offline --bin atto-llvm)
+      - name: Execute deterministic differential cases and reject invalid bindings
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,subprocess
+          p=pathlib.Path('cases');p.mkdir()
+          rust=str(pathlib.Path('rs/target/debug/attoc').resolve())
+          llvm=str(pathlib.Path('llvm/target/debug/atto-llvm').resolve())
+          js=p/'run.cjs'
+          js.write_text("const fs=require('node:fs'); (async()=>{const x=await WebAssembly.instantiate(fs.readFileSync(process.argv[2]),{});const v=x.instance.exports.main(); if(String(v)!==process.argv[3]) throw Error('result '+String(v));})().catch(e=>{console.error(e);process.exit(1)});")
+          cases=0
+          for a in [-5,-1,0,1,5]:
+              for b in [-3,0,3]:
+                  expected=a*b+42
+                  source=p/f'case{cases}.atto'
+                  source.write_text(f'pub fnc main(): int {{ val x = {a}; val y = {b}; return x*y+42; }}\n')
+                  wasm=source.with_suffix('.wasm');native=source.with_suffix('.exe')
+                  subprocess.run([rust,str(source),'-o',str(wasm)],check=True,timeout=30)
+                  subprocess.run([llvm,str(source),'-o',str(native)],check=True,timeout=30)
+                  subprocess.run(['node',str(js),str(wasm),str(expected)],check=True,timeout=15)
+                  result=subprocess.run([str(native.resolve())],timeout=15)
+                  assert result.returncode==expected,(source,result.returncode,expected)
+                  cases+=1
+          for i,body in enumerate(['val x = 7; x = 8; return x;', 'return missing_symbol;']):
+              source=p/f'negative{i}.atto'; source.write_text('pub fnc main(): int { '+body+' }\n')
+              for compiler,ext in [(rust,'.wasm'),(llvm,'.exe')]:
+                  artifact=source.with_suffix(ext)
+                  result=subprocess.run([compiler,str(source),'-o',str(artifact)],capture_output=True,text=True,timeout=30)
+                  assert result.returncode!=0 and not artifact.exists(),(compiler,body,result)
+          print(f'SCALAR_DIFFERENTIAL_PASS positive={cases} compiled_guest_executions={cases*2} negative_compiler_rejections=4')
+          PY
