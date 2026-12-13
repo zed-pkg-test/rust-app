@@ -1,0 +1,35 @@
+name: Actual native and Java registry settlement
+on:
+  push:
+    branches: [ci/atto-java-settlement-only-20261213]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Actual Java registry histories
+        run: |
+          set -euo pipefail
+          for pair in common-source:709793a6043675b8e1ab9892e5b829d8dc081af8 source.java:be8c1485244881073fbac81181690cb636e5a114; do
+            repo="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$repo"
+            git -C "$repo" fetch --depth=1 "https://github.com/atto-lang/atto-$repo.git" "$sha"
+            git -C "$repo" checkout --detach FETCH_HEAD
+            test "$(git -C "$repo" rev-parse HEAD)" = "$sha"
+            git -C "$repo" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          done
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/classes"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" source.java/src/main/java/dev/oreslang/runtime/{ActorRetirementLedgerV1,ActorPooledIoV1,PoolRetirementRegistryV1}.java common-source/verification/JavaRegistrySettlementHistoryV1.java
+          node common-source/formal/registry-settlement-history-v1.mjs --self-test
+          for profile in normal interpreted; do
+            echo "PROFILE $profile"
+            opts=()
+            if [ "$profile" = interpreted ]; then opts=(-Xint); fi
+            timeout 90 java "${opts[@]}" -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.JavaRegistrySettlementHistoryV1 > "$RUNNER_TEMP/history.jsonl"
+            node common-source/formal/registry-settlement-history-v1.mjs "$RUNNER_TEMP/history.jsonl"
+          done
