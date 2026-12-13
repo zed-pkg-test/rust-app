@@ -1,68 +1,44 @@
-name: Public Atto recovered compiler and struct parity
+name: Public Atto Forge constructor reference qualification
 on:
   push:
-    branches: [ci/atto-rs-recovery-parity-c6caf08-20261213]
+    branches: [ci/atto-forge-constructor-init-ce2f8de-20261213]
 permissions: {}
 jobs:
-  qualify:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - lane: recovery
-            commit: c6caf081a44ae6e97fc5feb4e8fde4e9bf7c5b13
-            tree: 37969d4244251c4d54fbe1ccd62985170061bc79
-          - lane: parity
-            commit: 770c5041afc2d42149047cf795509ad9cd37cbcc
-            tree: f606895ba7060eef651a7e69fe0f7d55ac39450b
+  reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      EXPECTED_HEAD: ${{ matrix.commit }}
-      EXPECTED_TREE: ${{ matrix.tree }}
+    timeout-minutes: 15
     steps:
       - name: Verify exact public source
         run: |
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git ce2f8dec24e7598f5dfe78388c2876c332b46b7c
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
-      - name: Build and replay real Wasm and ESM struct guests
+          test "$(git rev-parse HEAD)" = ce2f8dec24e7598f5dfe78388c2876c332b46b7c
+          test "$(git rev-parse HEAD^{tree})" = 342a70f00bc501b3d582116d17e1d98b16b5a9d9
+      - name: Build CMake reference and test CTest integration
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          cargo check --locked --lib
-          cargo test --locked --lib
-          cargo test --locked --test struct_with_members_target --test struct_with_js_target
-          cargo build --locked --bin attoc
-          ATTOC=./target/debug/attoc node tests/struct_with_value_guest.mjs
-          ATTOC=./target/debug/attoc ATTO_STRUCT_TARGET=js node tests/struct_with_value_guest.mjs
-      - name: Exercise restored emitter paths and new scalar slot reference
-        if: matrix.lane == 'recovery'
+          cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/build" --target oresforge_constructor_init_reference -j2
+          ctest --test-dir "$RUNNER_TEMP/build" -R '^forge_constructor_init_host_only$' --output-on-failure --verbose --no-tests=error
+      - name: Independent Clang and GCC sanitizer executions
         run: |
-          set -uo pipefail
+          set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          status=0
-          for t in growing_array_heap32_guest growing_array_host_backed_guest host_backed_task_v1 named_integer_remainder named_integer_remainder_guest task_abi_v1 scalar_slot_reference; do
-            echo "RECOVERY_TARGET=$t"
-            cargo test --locked --test "$t" || status=1
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++17 -O1 -g -Wall -Wextra -Wconversion -Wpedantic -Werror -fsanitize=undefined,address -fno-sanitize-recover=all tests/constructor_initialization_reference_test.cpp -o "$RUNNER_TEMP/reference"
+            "$RUNNER_TEMP/reference"
           done
-          exit "$status"
-      - name: Replay exact struct SMT obligations
-        if: matrix.lane == 'parity'
+      - name: Replay exact 64-bit abstract obligations
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y z3
           z3 --version
-          z3 -smt2 verification/formal/struct-branch-init.smt2 | tee "$RUNNER_TEMP/branch.txt"
-          diff -u <(printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nunsat\n') "$RUNNER_TEMP/branch.txt"
-          z3 -smt2 verification/formal/struct-equal-branch.smt2 | tee "$RUNNER_TEMP/equal.txt"
-          diff -u <(printf 'unsat\nunsat\nunsat\nsat\nsat\n') "$RUNNER_TEMP/equal.txt"
-      - name: Verify tracked source
-        if: always()
-        run: git -C "$RUNNER_TEMP/atto" diff --exit-code HEAD --
+          z3 -smt2 verification/formal/constructor-init-three-predecessors.smt2 | tee "$RUNNER_TEMP/results"
+          diff -u <(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n') "$RUNNER_TEMP/results"
+          git diff --exit-code HEAD --
