@@ -1,19 +1,22 @@
-name: Public Atto Rust compiler recovery
+name: Public Atto recovered compiler and struct parity
 on:
   push:
-    branches: [ci/atto-rs-recovery-8a33182-20261213]
+    branches: [ci/atto-rs-recovery-parity-c6caf08-20261213]
 permissions: {}
 jobs:
-  build:
+  qualify:
     strategy:
       fail-fast: false
       matrix:
         include:
           - lane: recovery
-            commit: 8a33182ab82b94b4aeac19e1117fc08a5419c3a4
-            tree: d750a135828243f6173d61873aff90e4652b2fba
+            commit: c6caf081a44ae6e97fc5feb4e8fde4e9bf7c5b13
+            tree: 37969d4244251c4d54fbe1ccd62985170061bc79
+          - lane: parity
+            commit: 770c5041afc2d42149047cf795509ad9cd37cbcc
+            tree: f606895ba7060eef651a7e69fe0f7d55ac39450b
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       EXPECTED_HEAD: ${{ matrix.commit }}
       EXPECTED_TREE: ${{ matrix.tree }}
@@ -27,21 +30,39 @@ jobs:
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
-      - name: Compile library
+      - name: Build and replay real Wasm and ESM struct guests
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          rustc --version
           cargo check --locked --lib
-      - name: Run focused compiler regressions and real guests
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/atto"
           cargo test --locked --lib
           cargo test --locked --test struct_with_members_target --test struct_with_js_target
           cargo build --locked --bin attoc
           ATTOC=./target/debug/attoc node tests/struct_with_value_guest.mjs
           ATTOC=./target/debug/attoc ATTO_STRUCT_TARGET=js node tests/struct_with_value_guest.mjs
+      - name: Exercise restored emitter paths and new scalar slot reference
+        if: matrix.lane == 'recovery'
+        run: |
+          set -uo pipefail
+          cd "$RUNNER_TEMP/atto"
+          status=0
+          for t in growing_array_heap32_guest growing_array_host_backed_guest host_backed_task_v1 named_integer_remainder named_integer_remainder_guest task_abi_v1 scalar_slot_reference; do
+            echo "RECOVERY_TARGET=$t"
+            cargo test --locked --test "$t" || status=1
+          done
+          exit "$status"
+      - name: Replay exact struct SMT obligations
+        if: matrix.lane == 'parity'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto"
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y z3
+          z3 --version
+          z3 -smt2 verification/formal/struct-branch-init.smt2 | tee "$RUNNER_TEMP/branch.txt"
+          diff -u <(printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nunsat\n') "$RUNNER_TEMP/branch.txt"
+          z3 -smt2 verification/formal/struct-equal-branch.smt2 | tee "$RUNNER_TEMP/equal.txt"
+          diff -u <(printf 'unsat\nunsat\nunsat\nsat\nsat\n') "$RUNNER_TEMP/equal.txt"
       - name: Verify tracked source
         if: always()
         run: git -C "$RUNNER_TEMP/atto" diff --exit-code HEAD --
