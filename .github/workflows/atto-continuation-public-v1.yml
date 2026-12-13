@@ -1,0 +1,121 @@
+name: Atto public continuation exact-tree qualification
+on:
+  push:
+    branches: [ci/atto-continuation-public-qualification-20261213]
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Compile and execute physical socket cases
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git bc6e74cf086f70f9ea64c4e8520059414b8025d9
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = bc6e74cf086f70f9ea64c4e8520059414b8025d9
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2024 --test -D warnings -C opt-level="$opt" verification/owner-two-socket-v1.rs -o "$RUNNER_TEMP/owner"
+            timeout 180 "$RUNNER_TEMP/owner" --nocapture > "$RUNNER_TEMP/result" 2>&1
+            tail -20 "$RUNNER_TEMP/result"
+            grep -Fx 'OWNER_TWO_SOCKET_PASS cases=128 reads=256 guest=no' "$RUNNER_TEMP/result"
+          done
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Compile and execute physical socket cases
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 6f1070b0b3103e2385802c84c24390afe54e0cfb
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6f1070b0b3103e2385802c84c24390afe54e0cfb
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2024 --test -D warnings -C opt-level="$opt" verification/owner-two-socket-v1.rs -o "$RUNNER_TEMP/owner"
+            timeout 180 "$RUNNER_TEMP/owner" --nocapture > "$RUNNER_TEMP/result" 2>&1
+            tail -20 "$RUNNER_TEMP/result"
+            grep -Fx 'OWNER_TWO_SOCKET_PASS cases=128 reads=256 guest=no' "$RUNNER_TEMP/result"
+          done
+  common:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Replay cleanup failure and existing models
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-common-source.git b6ade9c5ba58526f9be46e92a9af13060020058b
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = b6ade9c5ba58526f9be46e92a9af13060020058b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node formal/deployment-continuation-history-v1.mjs --self-test
+          node formal/deployment-continuation-linearizability-v1.mjs --self-test
+          node formal/deployment-worker-claim-cleanup-v1.mjs
+          node --test tests/hot-deploy-route.test.mjs tests/hot-deploy-lease.test.mjs tests/library-layers.test.mjs tests/code-lease-guest-source.test.mjs
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Actual managed and NativeAOT execution
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.net.git 4c37c213d709f86501ce570de7488a3b880c02ce
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4c37c213d709f86501ce570de7488a3b880c02ce
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -c Release -- --supervisor-terminal-host-only | tee "$RUNNER_TEMP/managed"
+          grep -Fx 'NET_VM_SAME_ACTOR_TWO_TCP_PASS cases=8 reads=16' "$RUNNER_TEMP/managed"
+          dotnet publish verification/Ores.Net.ActorAwaitProbe/Ores.Net.ActorAwaitProbe.csproj -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/Ores.Net.ActorAwaitProbe" | grep -F 'ELF 64-bit'
+          timeout 180 "$RUNNER_TEMP/native/Ores.Net.ActorAwaitProbe" | tee "$RUNNER_TEMP/result"
+          for marker in NET_EXTERNAL_TCP_COMPILED_ACTOR_TERMINAL_PASS NET_COMPILED_TCP_PIN_ACCOUNTING_PASS NET_COMPILED_TCP_HELD_READY_STOP_PASS NET_VM_QUIESCING_EXTERNAL_DEBT_PASS NET_VM_SHUTDOWN_DEBT_SNAPSHOT_PASS NET_VM_DURABLE_SHUTDOWN_DEBT_PASS; do
+            grep -Fx "$marker" "$RUNNER_TEMP/result"
+          done
+          grep -Fx 'NET_VM_COHERENT_DURABLE_ACCOUNTING_PASS samples=4096' "$RUNNER_TEMP/result"
+          grep -Fx 'NET_VM_MAIL_GENERATION_DEBT_PASS cycles=128' "$RUNNER_TEMP/result"
+          grep -Fx 'NET_VM_SAME_ACTOR_TWO_TCP_PASS cases=8 reads=16' "$RUNNER_TEMP/result"
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Build exact public LLVM compiler and native guest
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git ba8bae4ceb2d949823b3ec65003b1a1f3f6b74fa
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = ba8bae4ceb2d949823b3ec65003b1a1f3f6b74fa
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/fixtures/native-class-string/code-lease-v1.atto)" = 1fc38c11fd6b686b83ef1459832d33a348e0387e
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends llvm-19-dev clang-19 libclang-19-dev
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm -DORE_CLANG=/usr/bin/clang-19
+          cmake --build build --target oreslang-llvmc oreslang-no-gc-ir-audit-build --parallel 2
+          export ORESLANG_LLVMC="$PWD/build/oreslang-llvmc"
+          export ORES_NO_GC_IR_AUDIT="$PWD/build/oreslang-no-gc-ir-audit"
+          export CLANG=/usr/bin/clang-19
+          for opt in 0 2; do
+            ORESLANG_LLVM_AOT_OPT_LEVEL="$opt" bash scripts/compile-aot.sh tests/fixtures/native-class-string/code-lease-v1.atto "$RUNNER_TEMP/guest-$opt"
+            file "$RUNNER_TEMP/guest-$opt" | grep -F 'ELF 64-bit'
+            for n in 1 2 3 4 5; do
+              timeout 30 "$RUNNER_TEMP/guest-$opt" > "$RUNNER_TEMP/actual"
+              printf 'ATTO_CODE_LEASE_V1=42\n' | diff -u - "$RUNNER_TEMP/actual"
+              cat "$RUNNER_TEMP/actual"
+            done
+          done
