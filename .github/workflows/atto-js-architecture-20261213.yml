@@ -1,0 +1,36 @@
+name: Atto JS architecture metadata public replay
+on:
+  push:
+    branches: ['ci/atto-js-architecture-20261213']
+permissions: {}
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Run current-base lexer and metadata controls
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          base=7cb299e2f4c0e6d2b511cc8cdd67e33b7f263702
+          head=99ebc801c9469f926c6492a01ca5c875eb16ebca
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=64 https://github.com/atto-lang/atto-source.js.git "$base" "$head"
+          git checkout --detach "$base"
+          git fsck --full --no-dangling
+          git -c user.name=qualification -c user.email=qualification@example.invalid merge --no-commit --no-ff "$head"
+          test "$(git rev-parse MERGE_HEAD)" = "$head"
+          tree="$(git write-tree)"
+          printf 'TESTED_BASE_HEAD_TREE %s %s %s\n' "$base" "$head" "$tree"
+          test "$(git hash-object tests/architecture-declarations-metadata.test.mjs)" = b2fea8f410366395312047e44b22356c18ee002b
+          test "$(git hash-object tests/architecture-declarations-token.test.mjs)" = 6d901901990e68e05ec2133c14f35762a3261486
+          node --test tests/architecture-declarations-metadata.test.mjs tests/architecture-declarations-token.test.mjs
+          node scripts/check-js-syntax.mjs
+          node bin/oreslang-jsc.mjs --check tests/fixtures/arithmetic.ores
+          git diff --exit-code --
+          test "$(git write-tree)" = "$tree"
+          printf 'EXECUTED_BASE_HEAD_TREE %s %s %s\n' "$base" "$head" "$tree"
