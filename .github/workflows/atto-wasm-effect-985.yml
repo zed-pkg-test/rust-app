@@ -1,0 +1,24 @@
+name: Wasm effect spelling exact reference
+on:
+  push:
+    branches: ['ci/atto-wasm-effect-985-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.wasm.git e3066fc8e5064d10988821acff8e325c26c4ee28
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = e3066fc8e5064d10988821acff8e325c26c4ee28
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/callable-effect-spelling-v1.mjs)" = 3451de9afefa03b983b97f9b46ae7303dfbb806c
+          test "$(git hash-object tests/callable-effect-spelling-v1.test.mjs)" = e81e309c3f6334e8ecc95fb2dba1d0cfa766454e
+          node --test tests/callable-effect-spelling-v1.test.mjs
+          git diff --exit-code HEAD --
