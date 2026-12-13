@@ -1,0 +1,33 @@
+name: Observed Rust registry histories
+on:
+  push:
+    branches: [ci/atto-rust-admission-history-20261213]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check actual pinned registry histories
+        run: |
+          set -euo pipefail
+          for pair in common-source:be2f3dca272691d2ca7d4536f9807aa124b57407 source.rs:38885c03682de926e668635c8f2df3df236b906f source.cranelift:6f01564a5ff971154cbbf6a58d063bc8a88398fd; do
+            repo="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$repo"
+            git -C "$repo" fetch --depth=1 "https://github.com/atto-lang/atto-$repo.git" "$sha"
+            git -C "$repo" checkout --detach FETCH_HEAD
+            test "$(git -C "$repo" rev-parse HEAD)" = "$sha"
+            git -C "$repo" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          done
+          node common-source/formal/registry-admission-history-v1.mjs --self-test
+          for backend in rs cranelift; do
+            cp common-source/verification/rust-registry-admission-history-v1.rs "source.$backend/src/registry-observe.rs"
+            for opt in 0 3; do
+              echo "PROFILE $backend $opt"
+              rustc --edition=2024 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" "source.$backend/src/registry-observe.rs" -o "$RUNNER_TEMP/observe"
+              ATTO_HISTORY_PATH="$RUNNER_TEMP/history.jsonl" timeout 90 "$RUNNER_TEMP/observe" --exact observed_registry_admission
+              node common-source/formal/registry-admission-history-v1.mjs "$RUNNER_TEMP/history.jsonl"
+            done
+          done
