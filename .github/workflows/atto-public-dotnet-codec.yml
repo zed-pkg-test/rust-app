@@ -1,0 +1,53 @@
+name: Public NET scalar codec exact head
+on:
+  push:
+    branches: ['ci/atto-public-dotnet-codec-1083-20261213']
+    paths: ['.github/workflows/atto-public-dotnet-codec.yml']
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          set -euo pipefail
+          printf '%s\n' 'int main(void){return 0;}' > "$RUNNER_TEMP/probe.c"
+          cc -Wall -Wextra -Werror "$RUNNER_TEMP/probe.c" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+  codec:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SOURCE_HEAD: f9488a18029fa1b8247c393436c663aeffd0b954
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Verify immutable public commit and run NET codec
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init
+          git config gc.auto 0
+          git config maintenance.auto false
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git "$SOURCE_HEAD:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object tests/host/ScalarInterfaceCodecV1/Program.cs)" = 27db9bc87981ef4af2f512107b603ab99be04fd2
+          project=tests/host/ScalarInterfaceCodecV1/ScalarInterfaceCodecV1.csproj
+          dotnet --version
+          for config in Debug Release; do
+            dotnet run --project "$project" -c "$config" | tee "$RUNNER_TEMP/codec-$config.log"
+            grep -Fx DOTNET_SCALAR_CODEC_PARITY_PASS "$RUNNER_TEMP/codec-$config.log"
+          done
+          dotnet publish "$project" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/codec-aot"
+          file "$RUNNER_TEMP/codec-aot/ScalarInterfaceCodecV1"
+          "$RUNNER_TEMP/codec-aot/ScalarInterfaceCodecV1" | tee "$RUNNER_TEMP/codec-aot.log"
+          grep -Fx DOTNET_SCALAR_CODEC_PARITY_PASS "$RUNNER_TEMP/codec-aot.log"
+          git diff --exit-code HEAD --
