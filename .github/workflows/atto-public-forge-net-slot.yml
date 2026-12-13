@@ -1,0 +1,77 @@
+name: Public Forge and NET slot references
+on:
+  push:
+    branches: ['ci/atto-public-forge-net-slot-20261213']
+    paths: ['.github/workflows/atto-public-forge-net-slot.yml']
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: g++ --version
+  forge:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Fetch and verify public Forge source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          head=fe05628048f6ad0a4d21aa0fcd72de674dfa32e5
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git "$head:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$head"
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/scalar_slot_reference.cpp)" = 614c1784a451322a750596bab7f1d50f05c9628e
+          export ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1
+          for profile in gcc clang san; do
+            case "$profile" in
+              gcc) cc=g++; flags=(-O2);;
+              clang) cc=clang++; flags=(-O2);;
+              san) cc=clang++; flags=(-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer);;
+            esac
+            "$cc" -std=c++17 -Wall -Wextra -Werror "${flags[@]}" tests/scalar_slot_reference.cpp -o "$RUNNER_TEMP/slot"
+            out=$(mktemp -d)
+            "$RUNNER_TEMP/slot" "$out"
+            test "$(sha256sum "$out/cart.bin" | cut -d ' ' -f1)" = acf120c1f9e3bb1ee4ac565e97c51d34eea32ea905951e2c7299fd6fc3bd00e3
+            test "$(sha256sum "$out/tax.bin" | cut -d ' ' -f1)" = 7c3009d34ac307a6c621145bdb2fe8df4215e18e8b735611c1357ceb18e40b72
+            rm -rf "$out"
+            echo "FORGE_SLOT_DIGEST_PASS $profile"
+          done
+          git diff --exit-code HEAD --
+  net:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Fetch exact public NET head and execute profiles
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          head=efeb8fef8a5a56883cb0ce1c054779458061e6eb
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git "$head:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$head"
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/host/ScalarSlotReference/Program.cs)" = 4bede1c26abb7a09fbfe04f438e4a8c1b5272412
+          project=tests/host/ScalarSlotReference/ScalarSlotReference.csproj
+          for config in Debug Release; do
+            dotnet run --project "$project" -c "$config"
+            echo "DOTNET_SLOT_PROFILE_PASS $config"
+          done
+          dotnet publish "$project" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/slot-aot"
+          file "$RUNNER_TEMP/slot-aot/ScalarSlotReference"
+          "$RUNNER_TEMP/slot-aot/ScalarSlotReference"
+          echo 'DOTNET_SLOT_PROFILE_PASS NativeAOT'
+          git diff --exit-code HEAD --
