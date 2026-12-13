@@ -1,7 +1,7 @@
 name: Public logger target packing diagnostic
 on:
   push:
-    branches: [ci/public-logger-target-pack-20261213]
+    branches: [ci/public-logger-repaired-lock-pack-20261213]
 permissions:
   contents: read
 jobs:
@@ -14,12 +14,12 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q "$RUNNER_TEMP/cli"
-          git -C "$RUNNER_TEMP/cli" -c credential.helper= fetch --no-tags --depth=1 https://github.com/zed-pkg/zed-cli.git 388161f681bac8ae704a22a593280ceed6cc4fa9
+          git -C "$RUNNER_TEMP/cli" -c credential.helper= fetch --no-tags --depth=1 https://github.com/zed-pkg/zed-cli.git e13392721cefc09b837c359164458bc0e0b3c726
           git -C "$RUNNER_TEMP/cli" checkout --detach FETCH_HEAD
           cd "$RUNNER_TEMP/cli"
-          test "$(git rev-parse HEAD)" = "388161f681bac8ae704a22a593280ceed6cc4fa9"
+          test "$(git rev-parse HEAD)" = "e13392721cefc09b837c359164458bc0e0b3c726"
           git log -1 --format='ZED_HEAD_TREE %H %T'
-          test "$(git hash-object Cargo.lock)" = "a4aa6d2e898f46d2033fb8259b0ce732d78130c3"
+          test "$(git hash-object Cargo.lock)" = "b61ded66574245826377e38ae56d157b38f0acc8"
           cargo build --locked --bin zed
           git diff --exit-code HEAD --
           git init -q "$RUNNER_TEMP/logger"
