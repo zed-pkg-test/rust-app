@@ -1,7 +1,7 @@
 name: Public Atto Rust compiler producer guest qualification
 on:
   push:
-    branches: [ci/public-rust-constructor-inventory-20261213]
+    branches: [ci/public-rust-checked-retention-recovery-20261213]
 permissions:
   contents: read
 jobs:
@@ -17,10 +17,10 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q "$RUNNER_TEMP/source"
-          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 01524985fc46a14101b4ab6fe21b863c87ba0627
+          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 0f823f90d6435730dcad9d5a65603ba3d0b83fec
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
           cd "$RUNNER_TEMP/source"
-          test "$(git rev-parse HEAD)" = "01524985fc46a14101b4ab6fe21b863c87ba0627"
+          test "$(git rev-parse HEAD)" = "0f823f90d6435730dcad9d5a65603ba3d0b83fec"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object --no-filters 'Cargo.toml')" = "a91810b8431c8127f4119058b16d783789f56bb8"
           test "$(git hash-object --no-filters 'Cargo.lock')" = "387853d3838d48e0c89d77fbecfcd41d53fbd4ca"
@@ -32,7 +32,7 @@ jobs:
           rustc --version
           test "$(git hash-object src/actor_slab_heap.rs)" = "47126c4ab3d708fc045a2a483eaac3932a4ce4be"
           cargo test --locked --test shared_reference_encoding -- --nocapture
-          test "$(git hash-object src/check.rs)" = "b8dced859e06956485be1898bbc894eb64bb017c"
+          test "$(git hash-object src/check.rs)" = "f853d4f3c80ffd6aee5852680020e8a7781c1c7e"
           test "$(git hash-object tests/escape_new_site_seed.rs)" = "f7643f2085a8086a5b497f37f246fb68e65a500e"
           cargo test --locked --test inline_factory_certificate
           cargo test --locked --test escape_new_site_seed
@@ -53,10 +53,10 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q "$RUNNER_TEMP/source"
-          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 01524985fc46a14101b4ab6fe21b863c87ba0627
+          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 0f823f90d6435730dcad9d5a65603ba3d0b83fec
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
           cd "$RUNNER_TEMP/source"
-          test "$(git rev-parse HEAD)" = "01524985fc46a14101b4ab6fe21b863c87ba0627"
+          test "$(git rev-parse HEAD)" = "0f823f90d6435730dcad9d5a65603ba3d0b83fec"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           cargo check --locked --all-targets
           cargo test --locked
