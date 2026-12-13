@@ -1,0 +1,37 @@
+name: Atto cumulative parser and sequence recovery
+on:
+  push:
+    branches: [qualify/parser-sequence-recovery-20261213]
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify pinned public source and run compiler
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git ec319490a27daddd84f60a4431186499435b3b28
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = ec319490a27daddd84f60a4431186499435b3b28
+          test "$(git hash-object src/parser.rs)" = 48eba1e8a5ea45992e05b13003f4ce598959076f
+          test "$(git hash-object src/sequence_index_guest.rs)" = 150a56cabb9bcebb6a0dc26d981198ff270d8b5b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          set +e
+          cargo check --lib --locked --offline --message-format=json > "$RUNNER_TEMP/diagnostics.jsonl" 2> "$RUNNER_TEMP/compiler.stderr"
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/compiler.stderr"
+          python3 - "$RUNNER_TEMP/diagnostics.jsonl" <<'PY'
+          import json,sys
+          errors=[x['message'] for x in map(json.loads,open(sys.argv[1])) if x.get('reason')=='compiler-message' and x['message']['level']=='error']
+          for x in errors: print(x.get('rendered') or x['message'])
+          print('COMPILER_ERROR_DIAGNOSTICS',len(errors))
+          PY
+          exit "$rc"
+      - name: Run all compiler regression tests
+        working-directory: source
+        run: cargo test --locked --offline
