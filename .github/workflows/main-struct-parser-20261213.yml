@@ -1,0 +1,64 @@
+name: Atto main struct parser and initialization proofs
+on:
+  push:
+    branches: [qualify/main-struct-parser-20261213]
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public source and execute compiler
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 720634e451b35fb6634c49c0e17d8c9f245ba530
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 720634e451b35fb6634c49c0e17d8c9f245ba530
+          test "$(git hash-object src/parser.rs)" = 105a61b76bd39b9b43b4c44ebdf6d043c4a33ec0
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          set +e
+          cargo check --lib --locked --offline --message-format=json > "$RUNNER_TEMP/diagnostics.jsonl" 2> "$RUNNER_TEMP/compiler.stderr"
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/compiler.stderr"
+          python3 - "$RUNNER_TEMP/diagnostics.jsonl" <<'PY'
+          import json,sys
+          errors=[x['message'] for x in map(json.loads,open(sys.argv[1])) if x.get('reason')=='compiler-message' and x['message']['level']=='error']
+          for x in errors: print(x.get('rendered') or x['message'])
+          print('COMPILER_ERROR_DIAGNOSTICS',len(errors))
+          PY
+          exit "$rc"
+      - name: Execute library regressions
+        working-directory: source
+        run: cargo test --lib --locked --offline
+  proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Replay exact initialization SMT models and mutation controls
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 720634e451b35fb6634c49c0e17d8c9f245ba530
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 720634e451b35fb6634c49c0e17d8c9f245ba530
+          test "$(git hash-object verification/formal/struct-branch-init.smt2)" = cfb6dbc35520bcbc72158610a4f66eb1c94f003e
+          test "$(git hash-object verification/formal/struct-equal-branch.smt2)" = 20961fbd3763e9db4031e2d262823b8ab55f5ba5
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if ! command -v z3 >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends z3
+          fi
+          z3 --version
+          python3 - <<'PY'
+          import subprocess
+          for path,expected in [('verification/formal/struct-branch-init.smt2',['unsat']*4+['sat']*2+['unsat']),('verification/formal/struct-equal-branch.smt2',['unsat']*3+['sat']*2)]:
+              actual=subprocess.check_output(['z3','-smt2',path],text=True,timeout=60).splitlines()
+              print(path,actual,flush=True)
+              assert actual==expected,(path,actual,expected)
+          print('STRUCT_INITIALIZATION_MODELS_PASS unsat=8 sat_controls=4')
+          PY
