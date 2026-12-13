@@ -1,0 +1,26 @@
+name: Exact multi-pool quarantine model
+on:
+  push:
+    branches: [ci/atto-multipool-formal-20261213]
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Replay exact shared abstract model and continuation regressions
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-common-source.git 5c85985e584e7c39d0159c390d7aed4561002924
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 5c85985e584e7c39d0159c390d7aed4561002924
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/deployment-multi-pool-quarantine-v1.mjs)" = 698beb5e95ac6bc75dea8f4bab8f4d4bd0ecb815
+          node formal/deployment-multi-pool-quarantine-v1.mjs
+          node formal/deployment-worker-claim-cleanup-v1.mjs
+          node formal/deployment-continuation-history-v1.mjs --self-test
+          node formal/deployment-continuation-linearizability-v1.mjs --self-test
+          node formal/deployment-pending-continuation-v1.mjs --self-test
