@@ -1,0 +1,39 @@
+name: Forge protocol empty DATA charge parity
+on:
+  push:
+    branches: ['ci/forge-protocol-empty-charge-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+    steps:
+      - name: Run exact native protocol and legacy mailbox regressions
+        env:
+          CXX: ${{ matrix.cxx }}
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git fa0ea1d9627436bf28f90ef55ab1c65f34c7299b
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = fa0ea1d9627436bf28f90ef55ab1c65f34c7299b
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object runtime/actor.hpp)" = a0a2f84eae5d0dd89703449f82f5ec53360a0629
+          test "$(git hash-object runtime/actor.cpp)" = 8c94ea71713f9d90cdf16dcec17de237f5384d8e
+          test "$(git hash-object runtime/ProtocolMailboxV1.hpp)" = 02362d52d748525ff77bd86d2b8e50ade0b17d1f
+          test "$(git hash-object verification/protocol_mailbox_v1_test.cpp)" = 94fd527e5fd5db0e9a7468781ead2930a9c7ce24
+          for test in protocol_mailbox_v1_test actor_mailbox_physical_receipt actor_mailbox_limits; do
+            "$CXX" -std=c++20 -O1 -g -Wall -Wextra -Wconversion -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -I . runtime/actor.cpp "verification/$test.cpp" -o "$RUNNER_TEMP/check"
+            timeout 120 "$RUNNER_TEMP/check"
+            echo "NATIVE_CHARGE_PASS $test"
+          done
+          git diff --exit-code HEAD --
