@@ -1,0 +1,51 @@
+name: Protocol lifecycle Rust and Cranelift exact public heads
+on:
+  push:
+    branches: ['ci/protocol-lifecycle-rust-cranelift-20261212']
+    paths: ['.github/workflows/protocol-lifecycle-rust-cranelift.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            sha: 851a64741376be141e8a9d6d9e2be471cf6c0e99
+          - repo: atto-source.cranelift
+            sha: 00ee8104ca62f70a5e189c91c81f1ab91d9ee8e4
+    steps:
+      - name: Fetch immutable public source
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git log -1 --format='ATTO_SOURCE_COMMIT=%H ATTO_SOURCE_TREE=%T'
+          test "$(git hash-object --no-filters src/protocol_session_ledger_v1.rs)" = dfdced48cc558a18f3c97df69057dcf1c34cab04
+          test "$(git hash-object --no-filters tests/protocol_session_ledger_v1.rs)" = d8ed09fd49cd47df3519c70fba1a1823fbfb5119
+      - name: Execute real ledger and require history census
+        working-directory: source
+        env:
+          REPO: ${{ matrix.repo }}
+        run: |
+          set -euo pipefail
+          rustc --version
+          if [ "$REPO" = atto-source.rs ]; then
+            rustc --edition 2021 --test -D warnings tests/protocol_session_ledger_v1.rs -o /tmp/par-ledger-rs
+            /tmp/par-ledger-rs --nocapture | tee /tmp/lifecycle.log
+          else
+            cargo test --locked --test protocol_session_ledger_v1 --test par_filesession_denial -- --nocapture | tee /tmp/lifecycle.log
+          fi
+          grep -Fx 'PASS two-session histories=11979 negative=6 positive=2 HOST_ONLY' /tmp/lifecycle.log
+          git diff --quiet
+          git diff --cached --quiet
