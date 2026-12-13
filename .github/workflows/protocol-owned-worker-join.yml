@@ -1,0 +1,53 @@
+name: Protocol owned worker join parity
+on:
+  push:
+    branches: ['ci/protocol-owned-worker-join-20261213']
+    paths: ['.github/workflows/protocol-owned-worker-join.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            head: 3a26b5f3601988a95e6a7a41e59c0d47dacad8a2
+            tree: 4414f53d8c9be40e0a4612c5665148c07e21eca8
+          - repo: atto-source.cranelift
+            head: 5ddd60323c4d317a41ab06b314b7afd2fa7e13be
+            tree: 8ca3e3e0258986675949247766d5de226b0f7654
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact public candidate
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          test "$(git hash-object --no-filters src/protocol_physical_bridge_v1.rs)" = 991e72148d1435ce98344d346771ed45689499a4
+          test "$(git hash-object --no-filters tests/protocol_physical_bridge_v1.rs)" = 63c6445e5e526ac79e37437b94adddd80d62925f
+      - name: Run real worker join tests and existing bridge regressions
+        working-directory: source
+        run: |
+          set -euo pipefail
+          for opt in 0 3; do
+            rustc --edition 2021 --test -C opt-level="$opt" -C overflow-checks=yes tests/protocol_physical_bridge_v1.rs -o /tmp/bridge
+            timeout 120 /tmp/bridge --nocapture
+          done
+      - name: Model check retained combined drain and session ledger
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test protocol_physical_bridge --test protocol_session -- --test-threads=1 --nocapture
+          cargo check --locked --lib
+          git diff --quiet
