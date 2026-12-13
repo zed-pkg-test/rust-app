@@ -1,44 +1,35 @@
-name: Public Atto Forge constructor reference qualification
+name: Public Atto Forge raw fence frontend qualification
 on:
   push:
-    branches: [ci/atto-forge-constructor-init-ce2f8de-20261213]
+    branches: [ci/atto-forge-raw-fence-f4c7043-20261213]
 permissions: {}
 jobs:
-  reference:
+  frontend:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - name: Verify exact public source
         run: |
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git ce2f8dec24e7598f5dfe78388c2876c332b46b7c
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git f4c7043c86e918a3ebaa216ff5b2a2a7e39913dc
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = ce2f8dec24e7598f5dfe78388c2876c332b46b7c
-          test "$(git rev-parse HEAD^{tree})" = 342a70f00bc501b3d582116d17e1d98b16b5a9d9
-      - name: Build CMake reference and test CTest integration
+          test "$(git rev-parse HEAD)" = f4c7043c86e918a3ebaa216ff5b2a2a7e39913dc
+          test "$(git rev-parse HEAD^{tree})" = 29eba5ae4539224e5b92286cde0f8f5a82cae22d
+      - name: Build production frontend and execute registered regressions
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
           cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
-          cmake --build "$RUNNER_TEMP/build" --target oresforge_constructor_init_reference -j2
-          ctest --test-dir "$RUNNER_TEMP/build" -R '^forge_constructor_init_host_only$' --output-on-failure --verbose --no-tests=error
-      - name: Independent Clang and GCC sanitizer executions
+          cmake --build "$RUNNER_TEMP/build" --target oresforge_quoted_template_grammar oresforge_raw_fence_v1 -j2
+          ctest --test-dir "$RUNNER_TEMP/build" -R '^oresforge_(quoted_template_grammar|raw_fence_v1)$' --output-on-failure --verbose --no-tests=error
+      - name: Run independent sanitizer scanner checks
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
           for cxx in g++ clang++; do
-            "$cxx" -std=c++17 -O1 -g -Wall -Wextra -Wconversion -Wpedantic -Werror -fsanitize=undefined,address -fno-sanitize-recover=all tests/constructor_initialization_reference_test.cpp -o "$RUNNER_TEMP/reference"
-            "$RUNNER_TEMP/reference"
+            "$cxx" -std=c++17 -O0 -g -I. -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-sanitize-recover=all verification/raw_fence_v1.cpp -o "$RUNNER_TEMP/raw"
+            "$RUNNER_TEMP/raw"
           done
-      - name: Replay exact 64-bit abstract obligations
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/atto"
-          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
-          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y z3
-          z3 --version
-          z3 -smt2 verification/formal/constructor-init-three-predecessors.smt2 | tee "$RUNNER_TEMP/results"
-          diff -u <(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n') "$RUNNER_TEMP/results"
           git diff --exit-code HEAD --
