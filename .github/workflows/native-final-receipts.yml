@@ -1,0 +1,58 @@
+name: Final merged native receipt fixtures
+on:
+  push:
+    branches: [ci/public-native-final-receipts-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [llvm, forge]
+        cxx: [g++, clang++]
+    env:
+      BACKEND: ${{ matrix.backend }}
+      CXX: ${{ matrix.cxx }}
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public source blobs
+        run: |
+          set -euo pipefail
+          test "$(git hash-object 'llvm/PoolRetirementRegistryV1.hpp')" = "807a2c8b176dc68595cc3f551e70f387054b335d"
+          test "$(git hash-object 'llvm/ActorPooledIoV1.hpp')" = "f375756dfd8fe64a3003e8c2d24090f698abd507"
+          test "$(git hash-object 'llvm/ActorRetirementLedgerV1.hpp')" = "bfed9aeef3de795750674cbe5762e7d07b080a01"
+          test "$(git hash-object 'llvm/pool_receipt_product_test.cpp')" = "2761d154aaabf5ad125f5c344743cfbafc64fe46"
+          test "$(git hash-object 'llvm/pool_multi_lease_test.cpp')" = "0ca00fadf4c0c262219f4d2d6a8554d3c1de1576"
+          test "$(git hash-object 'llvm/physical_receipt_tail_test.cpp')" = "ca047e559748de979ae92dc3ed8a988b40875d1e"
+          test "$(git hash-object 'llvm/pool_retirement_registry_v1_test.cpp')" = "554529b7d29fdd1d5cda81ac9381f4ece450aca2"
+          test "$(git hash-object 'forge/PoolRetirementRegistryV1.hpp')" = "807a2c8b176dc68595cc3f551e70f387054b335d"
+          test "$(git hash-object 'forge/ActorPooledIoV1.hpp')" = "f375756dfd8fe64a3003e8c2d24090f698abd507"
+          test "$(git hash-object 'forge/ActorRetirementLedgerV1.hpp')" = "bfed9aeef3de795750674cbe5762e7d07b080a01"
+          test "$(git hash-object 'forge/pool_receipt_product_test.cpp')" = "2761d154aaabf5ad125f5c344743cfbafc64fe46"
+          test "$(git hash-object 'forge/pool_multi_lease_test.cpp')" = "0ca00fadf4c0c262219f4d2d6a8554d3c1de1576"
+          test "$(git hash-object 'forge/physical_receipt_tail_test.cpp')" = "ca047e559748de979ae92dc3ed8a988b40875d1e"
+          test "$(git hash-object 'forge/pool_retirement_registry_v1_test.cpp')" = "554529b7d29fdd1d5cda81ac9381f4ece450aca2"
+          "$CXX" --version
+      - name: Execute focused native regression matrix
+        run: |
+          set -euo pipefail
+          cd "$BACKEND"
+          for t in pool_receipt_product_test pool_multi_lease_test physical_receipt_tail_test pool_retirement_registry_v1_test; do
+            "$CXX" -std=c++17 -O2 -pthread -Wall -Wextra -Wpedantic -Werror -I. "$t.cpp" -o "$RUNNER_TEMP/test"
+            timeout 90 "$RUNNER_TEMP/test" | tee "$RUNNER_TEMP/$t.log"
+          done
+          grep -Fx 'NATIVE_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' "$RUNNER_TEMP/pool_receipt_product_test.log"
+          grep -Fx 'MULTI_LEASE_PASS cases=384 settlements=1536 abandoned=64' "$RUNNER_TEMP/pool_multi_lease_test.log"
+          grep -Fx 'NATIVE_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128 seal_races=128' "$RUNNER_TEMP/physical_receipt_tail_test.log"
+          grep -Fx 'NATIVE_SETTLEMENT_TAIL_PASS deterministic_exception_destruction=1' "$RUNNER_TEMP/pool_retirement_registry_v1_test.log"
+          for t in pool_receipt_product_test pool_retirement_registry_v1_test; do
+            "$CXX" -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -I. "$t.cpp" -o "$RUNNER_TEMP/test-san"
+            timeout 90 "$RUNNER_TEMP/test-san"
+          done
