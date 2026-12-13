@@ -1,0 +1,40 @@
+name: Java physical receipt barrier exact public source
+on:
+  push:
+    branches: ['ci/java-physical-receipt-barrier-20261213']
+permissions:
+  contents: read
+jobs:
+  production:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Execute current ActorCell and receipt tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 147e314ea723a9fe9e27d822f509849a97d85375
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 147e314ea723a9fe9e27d822f509849a97d85375
+          git fsck --full
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorRuntime.java)" = c0634787b3c22567b0ce695b0af6b4f2f698c168
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorPhysicalRetirementRegistry.java)" = 15513be17976255f01886b383919ce325061d7d9
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalRetirementRegistryTest.java)" = 17ae1657fade9f778e73c1d90599fe8d46a24a68
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorCleanRetirementClaimTest.java)" = e3f203f111e548361c518d4da2b238f4549835f2
+          export JAVA_HOME="${JAVA_HOME_25_X64:?JDK 25 required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          mvn -B -ntp -Dores.runtime.carriers=native -Dtest=ActorPhysicalRetirementRegistryTest,ActorCleanRetirementClaimTest -DfailIfNoTests=true test
+          for pair in ActorPhysicalRetirementRegistryTest:3 ActorCleanRetirementClaimTest:5; do
+            name="${pair%:*}"; count="${pair#*:}"
+            report="target/surefire-reports/TEST-dev.oreslang.runtime.$name.xml"
+            test -s "$report"
+            grep -F "tests=\"$count\"" "$report"
+            for marker in 'failures="0"' 'errors="0"' 'skipped="0"'; do grep -F "$marker" "$report"; done
+          done
+          git diff --exit-code HEAD --
