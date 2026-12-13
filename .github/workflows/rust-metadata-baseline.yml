@@ -1,0 +1,28 @@
+name: Rust compiler baseline diagnosis
+on:
+  push:
+    branches: ['ci/rust-metadata-baseline-1960-20261213']
+permissions:
+  contents: read
+jobs:
+  baseline:
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: ['3a1aadcf8b8021babe47ef1edb9490e84f922a12', '950484c861f61340a0b578d7fa0165d9a5dd881c']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact source and check compiler library
+        env:
+          SHA: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+          git fsck --full
+          cargo check --locked --lib
