@@ -1,0 +1,33 @@
+name: Strict publication transcript and recipe qualification
+on:
+  push:
+    branches: ['ci/atto-cli-publication-labeled-62-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-cli.git 704f38bdccc452a9e0f6afbee9a638b7e81d901a
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 704f38bdccc452a9e0f6afbee9a638b7e81d901a
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for model in linkage_stage_witness_reference mixed_linkage_witness_reference mixed_snapshot_model two_worker_publication_model; do
+            python3 "tests/$model.py"
+          done
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          timeout 60 z3 -smt2 tests/mixed-linkage-stage-v1.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/stderr"
+          test ! -s "$RUNNER_TEMP/stderr"
+          printf '%s\n' static_edge_changes_link unsat embedded_change_invalidates_object unsat shared_import_change_invalidates_link unsat changed_artifact_invalidates_deployment unsat incomplete_witness_rejects_reuse unsat order_or_mode_changes_link unsat shared_body_update_control sat static_artifact_omission_mutant sat closure_omission_mutant sat > "$RUNNER_TEMP/expected"
+          sed -E 's/^[[:blank:]]+//;s/[[:blank:]]+$//' "$RUNNER_TEMP/actual" > "$RUNNER_TEMP/observed"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/observed"
+          cat "$RUNNER_TEMP/observed"
+          cargo test --locked -p oreslang-cli --test build_recipe_preview --test zed_closure_preview
+          git diff --exit-code HEAD --
