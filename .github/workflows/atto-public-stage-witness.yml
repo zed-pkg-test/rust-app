@@ -20,7 +20,7 @@ jobs:
           git config gc.auto 0
           git config maintenance.auto false
           export GIT_TERMINAL_PROMPT=0
-          head=5512aab8c0ac966ceb11a82d865d389b30ce5ce5
+          head=acf0c9538d63f1cd9d415b3b8f82b58cab3a5036
           git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-cli.git "$head:refs/heads/qual"
           git -c core.hooksPath=/dev/null checkout --detach "$head"
           test "$(git rev-parse HEAD)" = "$head"
@@ -30,6 +30,8 @@ jobs:
           python3 tests/linkage_stage_witness_reference.py
           test "$(git hash-object tests/mixed_linkage_witness_reference.py)" = 3f7bca0ad71d588446296eff1eadc0ba0298558d
           python3 tests/mixed_linkage_witness_reference.py
+          test "$(git hash-object tests/mixed_snapshot_model.py)" = 4faac6194784b72dfc285e6325e5079f229337eb
+          python3 tests/mixed_snapshot_model.py
           test "$(git hash-object tests/mixed-linkage-stage-v1.smt2)" = 78cc126ba138cc5e890ceddb318c4d3ea8d5cb6d
           sudo apt-get update -qq
           sudo apt-get install -y -qq z3
