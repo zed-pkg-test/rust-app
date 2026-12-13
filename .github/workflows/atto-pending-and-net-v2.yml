@@ -1,0 +1,53 @@
+name: Atto pending history and reconciled TCP qualification
+on:
+  push:
+    branches: [ci/atto-continuation-pending-and-net-v2-20261213]
+permissions:
+  contents: read
+jobs:
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Actual managed and NativeAOT execution
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.net.git a1c049229c2fa432b3ee1670f33e08cddb125834
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = a1c049229c2fa432b3ee1670f33e08cddb125834
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -c Release -- --supervisor-terminal-host-only | tee "$RUNNER_TEMP/managed"
+          grep -Fx 'NET_VM_SAME_ACTOR_TWO_TCP_PASS cases=8 reads=16' "$RUNNER_TEMP/managed"
+          dotnet publish verification/Ores.Net.ActorAwaitProbe/Ores.Net.ActorAwaitProbe.csproj -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/Ores.Net.ActorAwaitProbe" | grep -F 'ELF 64-bit'
+          timeout 180 "$RUNNER_TEMP/native/Ores.Net.ActorAwaitProbe" | tee "$RUNNER_TEMP/result"
+          for marker in NET_EXTERNAL_TCP_COMPILED_ACTOR_TERMINAL_PASS NET_COMPILED_TCP_PIN_ACCOUNTING_PASS NET_COMPILED_TCP_HELD_READY_STOP_PASS NET_VM_QUIESCING_EXTERNAL_DEBT_PASS NET_VM_SHUTDOWN_DEBT_SNAPSHOT_PASS NET_VM_DURABLE_SHUTDOWN_DEBT_PASS; do
+            grep -Fx "$marker" "$RUNNER_TEMP/result"
+          done
+          grep -Fx 'NET_VM_COHERENT_DURABLE_ACCOUNTING_PASS samples=4096' "$RUNNER_TEMP/result"
+          grep -Fx 'NET_VM_MAIL_GENERATION_DEBT_PASS cycles=128' "$RUNNER_TEMP/result"
+          grep -Fx 'NET_VM_SAME_ACTOR_TWO_TCP_PASS cases=8 reads=16' "$RUNNER_TEMP/result"
+  common:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Replay exact current common model suite
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-common-source.git f224e5a3e310658ea03d1e1cd94c0ea9b51e1655
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f224e5a3e310658ea03d1e1cd94c0ea9b51e1655
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/deployment-pending-continuation-v1.mjs)" = 095f558afcfd0f698a6fa808ac4919526cc55547
+          node formal/deployment-pending-continuation-v1.mjs --self-test
+          node formal/deployment-continuation-history-v1.mjs --self-test
+          node formal/deployment-continuation-linearizability-v1.mjs --self-test
+          node formal/deployment-worker-claim-cleanup-v1.mjs
+          node --test tests/hot-deploy-route.test.mjs tests/hot-deploy-lease.test.mjs tests/library-layers.test.mjs tests/code-lease-guest-source.test.mjs
