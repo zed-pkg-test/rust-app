@@ -1,0 +1,29 @@
+name: Actual protocol source plan ledger refinement
+on:
+  push:
+    branches: ['ci/protocol-source-plan-ledger-20261212']
+    paths: ['.github/workflows/protocol-source-plan-ledger.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 7d53304e173724453928b292ab116c2be9a33938
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 7d53304e173724453928b292ab116c2be9a33938
+          test "$(git hash-object --no-filters tests/protocol_source_plan_ledger.rs)" = 2c0241b4d900b5127dbc55dd6e500b85fb682854
+          git log -1 --format='ATTO_SOURCE_COMMIT=%H ATTO_SOURCE_TREE=%T'
+      - name: Execute parser and real ledger integration tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test protocol_source_plan_ledger --test actor_protocol_typestate_source -- --nocapture
+          git diff --quiet
