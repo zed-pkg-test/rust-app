@@ -96,3 +96,37 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod ordering_tests {
+    use super::*;
+
+    #[test]
+    fn effect_rows_are_order_independent_and_alias_duplicates_fail() {
+        let mut rows = 0;
+        for mask in 0u16..4096 {
+            let mut entries: Vec<_> = LOWER
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(_, token)| Spelling { form: Form::Trailing, token })
+                .collect();
+            entries.reverse();
+            assert_eq!(normalize(&entries).unwrap().bits(), mask);
+            rows += 1;
+            for _ in 0..entries.len() {
+                entries.rotate_left(1);
+                assert_eq!(normalize(&entries).unwrap().bits(), mask);
+                rows += 1;
+            }
+            if mask & 8 != 0 {
+                for token in ["susp", "suspends", "⧖", "∂"] {
+                    let mut duplicate = entries.clone();
+                    duplicate.push(Spelling { form: Form::Prefix, token });
+                    assert!(normalize(&duplicate).is_err());
+                }
+            }
+        }
+        assert_eq!(rows, 28672);
+    }
+}
