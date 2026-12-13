@@ -1,0 +1,62 @@
+name: Public exact link publication qualification
+on:
+  push:
+    branches: [ci/public-link-publication-92-20261213]
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Source-free synthetic capacity
+        run: |
+          set -euo pipefail
+          node --version
+          node -e 'require("node:assert/strict").equal((1n<<64n)-1n,18446744073709551615n); console.log("SOURCE_FREE_PROBE_PASS")'
+  link-models:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Execute reviewed public reference revision
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-compilers-parity-testing.git 4c6942779f1bf79e8cd7d8480c69866acded5ca2
+          git -c core.autocrlf=false checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4c6942779f1bf79e8cd7d8480c69866acded5ca2
+          test "$(git rev-parse 'HEAD^{tree}')" = f81a560c0f042d6a0c5443759d6bbff3624f0e55
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          count=0
+          while IFS= read -r -d '' f; do
+            test -f "$f"
+            test ! -L "$f"
+            test "$(git hash-object --no-filters "$f")" = "$(git rev-parse "HEAD:$f")"
+            count=$((count+1))
+          done < <(git ls-files -z)
+          test "$count" -eq 529
+          echo "VERIFIED_TRACKED_BLOBS=$count"
+          node --version
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 --version
+          node tests/link-mode-publication-model.test.mjs | tee "$RUNNER_TEMP/link.json"
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.keyPairs!==65536||r.cases!==4194304||r.accepted!==512||r.rejected!==4193792||r.histories!==524288||r.secondRejected!==131584||Object.keys(r.omissionWitnesses).length!==8||Object.keys(r.gateWitnesses).length!==6||[...Object.values(r.omissionWitnesses),...Object.values(r.gateWitnesses)].some(x=>x<=0))process.exit(1)' "$RUNNER_TEMP/link.json"
+          for spec in link-generation-lease:4:5 package-instance-publication:4:5 provider-abi-separation:3:3 provider-status-composition:4:3 portable-scalar-outcome:3:3 portable-ordered-status:4:2 portable-call-prefix:4:3; do
+            IFS=: read -r model u s <<< "$spec"
+            { for ((i=0;i<u;i++)); do echo unsat; done; for ((i=0;i<s;i++)); do echo sat; done; } > "$RUNNER_TEMP/expected"
+            timeout 120 z3 -smt2 "formal/$model.smt2" > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/stderr"
+            test ! -s "$RUNNER_TEMP/stderr"
+            diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+            echo "MODEL_PASS=$model"
+            cat "$RUNNER_TEMP/actual"
+          done
+          node formal/qualified-provider-symbol-reference.mjs | tee "$RUNNER_TEMP/symbol.json"
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.roundtrips!==7560||r.distinct!==7560||r.malformedRejected!==5||!r.framingWitness||JSON.stringify(r.omissions)!=="[6300,6480,6300,6300,6048]")process.exit(1)' "$RUNNER_TEMP/symbol.json"
+          node formal/qualified-consumer-binding-reference.mjs | tee "$RUNNER_TEMP/consumer.json"
+          node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.cases!==279936||r.accepted!==216||r.rejected!==279720||JSON.stringify(r.witnesses)!==JSON.stringify({alias:1728,identity:1728,unused:5616,version:432}))process.exit(1)' "$RUNNER_TEMP/consumer.json"
+          git diff --exit-code HEAD --
+          echo LINK_MODEL_REFERENCE_ONLY_PASS
