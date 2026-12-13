@@ -1,0 +1,35 @@
+name: Atto focused frame and guest recovery
+on:
+  push:
+    branches: [qualify/frame-and-guest-replay-20261213]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git d7d887e51fa35b38ec52b90c5abeec787c0f2e03
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = d7d887e51fa35b38ec52b90c5abeec787c0f2e03
+          test "$(git hash-object tests/typed_scalar_frame_events.rs)" = e7c5782ee6df4fa3ee596d1595459b1f76dc0caa
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute focused frame and real guest regressions independently
+        working-directory: source
+        run: |
+          set -euo pipefail
+          failed=0
+          for test in typed_scalar_frame_events task_abi_v1 host_backed_task_v1 task_checked_wake_epoch task_cleanup_three_frames named_integer_remainder named_integer_remainder_guest namespace_completion_v2 browser_project_v1 namespace_relative_function_imports; do
+            if cargo test --locked --offline --test "$test"; then
+              echo "FOCUSED_PASS $test"
+            else
+              echo "FOCUSED_FAIL $test"
+              failed=1
+            fi
+          done
+          exit "$failed"
