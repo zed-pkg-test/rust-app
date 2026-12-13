@@ -1,0 +1,33 @@
+name: Atto signed remainder proof
+on:
+  push:
+    branches: [qualify/signed-remainder-proof-20261213]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact source and execute solver
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git b5c99d9e26b31a18eff688bb7e6fdd8cf7658b24
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = b5c99d9e26b31a18eff688bb7e6fdd8cf7658b24
+          test "$(git hash-object verification/formal/signed-remainder-correction.smt2)" = 7ec41cf388070611dd99fa969756e99d084d9973
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if ! command -v z3 >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends z3
+          fi
+          z3 --version
+          python3 - <<'PY'
+          import subprocess
+          a=subprocess.check_output(['z3','-smt2','verification/formal/signed-remainder-correction.smt2'],text=True,timeout=60).splitlines()
+          print('SOLVER_RESULTS',a)
+          assert a==['unsat']*4+['sat']*2
+          print('REMAINDER_MODEL_PASS obligations=4 controls=2')
+          PY
