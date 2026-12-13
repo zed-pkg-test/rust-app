@@ -1,0 +1,30 @@
+name: Atto continuation mutation proof public replay
+on:
+  push:
+    branches: ['ci/atto-continuation-mutants-20261213']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Execute exact public abstract models and mutation harness
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=ac70f5f7e5b99d44cd85c0c7973ac84e67ab2c41
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-spec.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/verify-continuation-accounting-mutants.mjs)" = 594eaefa3b5a122f4364fab6f2435811e646931c
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          node formal/verify-continuation-accounting-mutants.mjs | tee "$RUNNER_TEMP/proof.log"
+          grep -Fx 'CONTINUATION_ACCOUNTING_MUTANTS_PASS queries=76 mutants=6' "$RUNNER_TEMP/proof.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
