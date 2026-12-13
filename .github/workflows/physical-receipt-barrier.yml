@@ -1,7 +1,7 @@
 name: Java physical receipt barrier exact public source
 on:
   push:
-    branches: ['ci/java-integrated-physical-receipt-20261213']
+    branches: ['ci/java-retirement-reconciled-20261213']
 permissions:
   contents: read
 jobs:
@@ -16,9 +16,9 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git d123004ced4f0ef1044ef3912fbf99ed1ab0a425
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git e5117fbb60cf261ecf93c408f2824668e6de0378
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = d123004ced4f0ef1044ef3912fbf99ed1ab0a425
+          test "$(git rev-parse HEAD)" = e5117fbb60cf261ecf93c408f2824668e6de0378
           git fsck --full
           test -z "$(git status --porcelain)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
