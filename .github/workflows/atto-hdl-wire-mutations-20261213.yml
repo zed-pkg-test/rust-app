@@ -1,0 +1,29 @@
+name: Atto public RTL mutation proof replay
+on:
+  push:
+    branches: ['ci/atto-hdl-wire-mutations-20261213']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source and execute reference RTL proof
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=9d2030809dd601e53d9c2866963ac765d60cc84f
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.hdl.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/verify_scalar_wire_mutations.py)" = c0df1463d07ede69384e239165d468a2367b34e3
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends yosys
+          python3 verification/verify_scalar_wire_mutations.py | tee "$RUNNER_TEMP/proof.log"
+          grep -Fx 'RTL_WIRE_MUTATIONS_PASS baseline=1 mutants=7' "$RUNNER_TEMP/proof.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
