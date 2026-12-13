@@ -1,7 +1,7 @@
 name: Public Atto exact revision qualification
 on:
   push:
-    branches: [ci/atto-source-free-capacity-20261213-v5]
+    branches: [ci/atto-integrity-vector-7fdb545-20261213]
 permissions: {}
 jobs:
   qualification:
@@ -9,18 +9,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: host-cfi
-            repository: atto-source.llvm
-            commit: f452da0d0476a49a12ac76942146b11435ea49c8
-            tree: b48815b9c3e8eb5f3a57d0d3b8fc9f748dca2f3b
-          - lane: struct-regressions
-            repository: atto-source.llvm
-            commit: d79d0b444a59067e6418ad17891c29984f94a51e
-            tree: 252504dfe797688236b5554fdac894bf00719ce8
           - lane: integrity-symbolic
             repository: atto-target-profiles
-            commit: 352183155a6f7557d6326cc647024e6035294924
-            tree: 07f912b12560a44c83f32ab62d26ea5c8a86c51e
+            commit: 7fdb5457867d00aabf1d415db68fcfc0e8ecdf8a
+            tree: 04698b5e917ccbd23f352862efe2b7a8f31335a6
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -96,7 +88,8 @@ jobs:
           cd "$RUNNER_TEMP/public-source"
           rustc --version
           rustc --edition=2021 --test src/native_integrity_model_v1.rs -o "$RUNNER_TEMP/native_integrity_model"
-          "$RUNNER_TEMP/native_integrity_model" --nocapture
+          "$RUNNER_TEMP/native_integrity_model" --nocapture --test-threads=1 | tee "$RUNNER_TEMP/native-integrity-vectors.txt"
+          python3 scripts/verify_native_integrity_vectors.py contracts/native-integrity-evidence-v1.json "$RUNNER_TEMP/native-integrity-vectors.txt"
           echo SYMBOLIC_MODEL_ONLY
       - name: Check immutable source after tests
         run: |
