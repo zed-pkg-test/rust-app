@@ -1,47 +1,25 @@
-name: Public Atto Rust compiler recovery
+name: Public Atto trailing effects reference qualification
 on:
   push:
-    branches: [ci/atto-rs-recovery-461450b-20261213]
+    branches: [ci/atto-trailing-effects-models-0bee7f2-20261213]
 permissions: {}
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - lane: recovery
-            commit: 461450bda695520317283ded8a0f3a4f5a371e64
-            tree: 3ed2e76ee61819e20b9c646af35dc4edab6cdf08
+  models:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      EXPECTED_HEAD: ${{ matrix.commit }}
-      EXPECTED_TREE: ${{ matrix.tree }}
+    timeout-minutes: 10
     steps:
       - name: Verify exact public source
         run: |
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 0bee7f2a08dfa69995c8e4853a61c9afecc9660d
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
-      - name: Compile library
+          test "$(git rev-parse HEAD)" = 0bee7f2a08dfa69995c8e4853a61c9afecc9660d
+          test "$(git rev-parse HEAD^{tree})" = fec9e47941e9f84c3cade2f880c522fddcedbf4e
+      - name: Execute all reference models and registry assertions
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          rustc --version
-          cargo check --locked --lib
-      - name: Run focused compiler regressions and real guests
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/atto"
-          cargo test --locked --lib
-          cargo test --locked --test struct_with_members_target --test struct_with_js_target
-          cargo build --locked --bin attoc
-          ATTOC=./target/debug/attoc node tests/struct_with_value_guest.mjs
-          ATTOC=./target/debug/attoc ATTO_STRUCT_TARGET=js node tests/struct_with_value_guest.mjs
-      - name: Verify tracked source
-        if: always()
-        run: git -C "$RUNNER_TEMP/atto" diff --exit-code HEAD --
+          node --test tests/trailing-effects-dual-session-model.test.mjs tests/trailing-effects-mailbox-progress-model.test.mjs tests/trailing-effects-progress-model.test.mjs tests/trailing-effects-progress-v1-registry.test.mjs tests/trailing-effects-ranked-lock-model.test.mjs
+          git diff --exit-code HEAD --
