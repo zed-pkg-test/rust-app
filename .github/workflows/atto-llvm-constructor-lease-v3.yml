@@ -29,16 +29,7 @@ jobs:
           z3 formal/constructor-literal-default-fold.smt2 > "$RUNNER_TEMP/proof"
           printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/proof"
           cat "$RUNNER_TEMP/proof"
-          ctest --test-dir build -R '^(native_scalar_constructor_mutable_literal_override|reject_scalar_constructor_(final_literal_overwrite|mutable_literal_double_write|mutable_nonliteral_overwrite|mutable_literal_unknown_param))
-            ORESLANG_LLVM_AOT_OPT_LEVEL="$opt" bash scripts/compile-aot.sh tests/fixtures/native-class-string/code-lease-v1.atto "$RUNNER_TEMP/guest-$opt"
-            file "$RUNNER_TEMP/guest-$opt" | grep -F 'ELF 64-bit'
-            for n in 1 2 3 4 5; do
-              timeout 30 "$RUNNER_TEMP/guest-$opt" > "$RUNNER_TEMP/actual"
-              printf 'ATTO_CODE_LEASE_V1=42\n' | diff -u - "$RUNNER_TEMP/actual"
-              cat "$RUNNER_TEMP/actual"
-            done
-          done
- --output-on-failure --no-tests=error
+          ctest --test-dir build -R '^(native_scalar_constructor_mutable_literal_override|reject_scalar_constructor_(final_literal_overwrite|mutable_literal_double_write|mutable_nonliteral_overwrite|mutable_literal_unknown_param))$' --output-on-failure --no-tests=error
           for opt in 0 2; do
             ORESLANG_LLVM_AOT_OPT_LEVEL="$opt" bash scripts/compile-aot.sh tests/fixtures/native-class-string/code-lease-v1.atto "$RUNNER_TEMP/guest-$opt"
             file "$RUNNER_TEMP/guest-$opt" | grep -F 'ELF 64-bit'
