@@ -1,0 +1,64 @@
+name: Atto effect spelling and slot induction
+on:
+  push:
+    branches: ['ci/atto-effect-parity-slot-proof-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.js
+            head: 48ef467e550c7fab240575a06069a6b37e655662
+          - repo: atto-source.llvm
+            head: d9235773c6ddb4f24dd467c00a332022c40def4b
+          - repo: atto-spec
+            head: 74cbd31f0aaac58d8d99638e058f29bbeb6c287e
+    steps:
+      - env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          case "$REPO" in
+            atto-source.js)
+              test "$(git hash-object src/callable-effect-spelling-v1.mjs)" = 3451de9afefa03b983b97f9b46ae7303dfbb806c
+              test "$(git hash-object tests/callable-effect-spelling-v1.test.mjs)" = e81e309c3f6334e8ecc95fb2dba1d0cfa766454e
+              node --test tests/callable-effect-spelling-v1.test.mjs
+              ;;
+            atto-source.llvm)
+              test "$(git hash-object src/main/cpp/oreslang/types/CallableEffectSpellingV1.hpp)" = f15c485e78e5666dd8812cbfd917d166fc368bb6
+              test "$(git hash-object tests/callable_effect_spelling_v1_test.cpp)" = 12e4586b7c101852a32183eed0262c8dee437e33
+              for cxx in g++ clang++; do
+                "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Wconversion -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I src/main/cpp tests/callable_effect_spelling_v1_test.cpp -o "$RUNNER_TEMP/effects"
+                "$RUNNER_TEMP/effects" | tee "$RUNNER_TEMP/result"
+                grep -Fx 'HOST_ONLY rows=12288 duplicate_controls=24576' "$RUNNER_TEMP/result"
+              done
+              ;;
+            atto-spec)
+              test "$(git hash-object tests/scalar-slot-framing-lemma-v1.smt2)" = 0070e8cf9a0e13ab66c66ae67b1cef7c3bcaa787
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends z3
+              z3 --version
+              timeout 30 z3 -smt2 tests/scalar-slot-framing-lemma-v1.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/stderr"
+              test ! -s "$RUNNER_TEMP/stderr"
+              printf '%s\n' equal_header_implies_equal_length unsat equal_cursor_and_header_implies_equal_next_cursor unsat bounded_cursor_no_wrap unsat different_header_control sat > "$RUNNER_TEMP/expected"
+              diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+              cat "$RUNNER_TEMP/actual"
+              ;;
+            *) exit 1;;
+          esac
+          git diff --exit-code HEAD --
