@@ -1,0 +1,40 @@
+name: Exact public protocol ledger slices
+on:
+  push:
+    branches: [ci/protocol-ledger-parity-20261212]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify blobs and execute actual Rust tests
+        run: |
+          set -euo pipefail
+          test "$(git hash-object parity-rs/src/protocol_session_ledger_v1.rs)" = c916d7b91a91122a49dd9285ec9e40a4eeb059d4
+          test "$(git hash-object parity-rs/tests/protocol_session_ledger_v1.rs)" = d8ed09fd49cd47df3519c70fba1a1823fbfb5119
+          rustc --version
+          rustc --edition=2021 --test -D warnings parity-rs/tests/protocol_session_ledger_v1.rs -o /tmp/protocol-ledger
+          /tmp/protocol-ledger --nocapture --test-threads=1
+  net:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify blobs and execute actual .NET ledger
+        run: |
+          set -euo pipefail
+          test "$(git hash-object parity-net/ProtocolSessionLedgerV1.cs)" = d7e97c8c490d2800b705c29fe6b913080ab77bb6
+          test "$(git hash-object parity-net/Program.cs)" = 850959e2b9425808a6448cf4802eaeacd46aada5
+          dotnet --version
+          dotnet run -c Release --project parity-net/Parity.csproj
