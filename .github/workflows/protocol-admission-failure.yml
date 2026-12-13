@@ -1,0 +1,30 @@
+name: Protocol admission failure CFG
+on:
+  push:
+    branches: ['ci/protocol-admission-failure-20261212']
+    paths: ['.github/workflows/protocol-admission-failure.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git f5b0a08503aa2c13dda1e14d72e8460f27893d58
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f5b0a08503aa2c13dda1e14d72e8460f27893d58
+          test "$(git rev-parse HEAD^{tree})" = 9701d8158f1b9aabc15b2a8bc0787bbb198a351b
+          test "$(git hash-object --no-filters src/protocol_unary_cfg_v1.rs)" = e5b5061b89a3676b99f462959e912eac65271057
+          test "$(git hash-object --no-filters tests/protocol_cfg_ledger_failure.rs)" = 1b848ebca6c3f695af2b8d2dc4ae33d19cde32b3
+      - name: Execute admission and await failure regressions
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test protocol_settlement_ir_v1 --test protocol_cfg_ledger_failure --test protocol_unary_cfg_v1 --test protocol_unary_plan_v1 --test actor_protocol_typestate_source --test protocol_source_plan_ledger -- --nocapture
+          git diff --quiet
