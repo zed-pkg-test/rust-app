@@ -1,0 +1,36 @@
+name: Java physical receipt independent oracle
+on:
+  push:
+    branches: ['ci/java-receipt-oracle-standalone-20261213']
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Execute exact implementation and dependency-free oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 6f6002f191ac3885ed705b6bf1ca2a33fb258cda
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6f6002f191ac3885ed705b6bf1ca2a33fb258cda
+          git fsck --full
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorPhysicalRetirementRegistry.java)" = 15513be17976255f01886b383919ce325061d7d9
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalRetirementDifferentialSmoke.java)" = 533c9c7a40d020f160151416b84f9ce5037b42d0
+          export JAVA_HOME="${JAVA_HOME_25_X64:?JDK 25 required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          mkdir "$RUNNER_TEMP/classes"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/ActorPhysicalRetirementRegistry.java src/test/java/dev/oreslang/runtime/ActorPhysicalRetirementDifferentialSmoke.java
+          for mode in normal interpreted; do
+            if [[ "$mode" == interpreted ]]; then flags=(-Xint); else flags=(); fi
+            timeout 90 java "${flags[@]}" -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.ActorPhysicalRetirementDifferentialSmoke | tee "$RUNNER_TEMP/$mode.log"
+            grep -Fx 'JAVA_PHYSICAL_RECEIPT_REFINEMENT_PASS histories=100000 comparisons=500000' "$RUNNER_TEMP/$mode.log"
+          done
+          git diff --exit-code HEAD --
