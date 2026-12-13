@@ -1,0 +1,52 @@
+name: Public Rust slot references and framing lemma
+on:
+  push:
+    branches: ['ci/atto-public-rust-slot-reference-20261213']
+    paths: ['.github/workflows/atto-public-rust-slot-reference.yml']
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Source-free capacity
+        run: rustc --version
+      - name: Qualify public Rust references
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          cd "$RUNNER_TEMP"
+          for entry in 'atto-source.rs 9af6a915bfc5f966d5d5f633c7bc8706ad2a9c39' 'atto-source.cranelift e2e7d5a4ccb663c219af332f20da6b56032264e6' 'atto-spec 5b0371272015420fb45bc7d06f2a04de2234adbf'; do
+            read -r repo head <<< "$entry"
+            git init "$repo"
+            cd "$repo"
+            git config gc.auto 0
+            git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$repo.git" "$head:refs/heads/qual"
+            git -c core.hooksPath=/dev/null checkout --detach "$head"
+            test "$(git rev-parse HEAD)" = "$head"
+            git fsck --no-dangling
+            git log -1 --format='SOURCE_HEAD_TREE %H %T'
+            cd ..
+          done
+          for repo in atto-source.rs atto-source.cranelift; do
+            cd "$RUNNER_TEMP/$repo"
+            test "$(git hash-object tests/scalar_slot_reference.rs)" = a58827cc23d284a02826ccbbf8c9cffa25ff3315
+            for opt in 0 3; do
+              rustc --edition=2021 -D warnings -C opt-level="$opt" -C overflow-checks=yes tests/scalar_slot_reference.rs -o "$RUNNER_TEMP/slot"
+              out=$(mktemp -d)
+              "$RUNNER_TEMP/slot" "$out"
+              test "$(sha256sum "$out/cart.bin" | cut -d ' ' -f1)" = acf120c1f9e3bb1ee4ac565e97c51d34eea32ea905951e2c7299fd6fc3bd00e3
+              test "$(sha256sum "$out/tax.bin" | cut -d ' ' -f1)" = 7c3009d34ac307a6c621145bdb2fe8df4215e18e8b735611c1357ceb18e40b72
+              rm -rf "$out"
+              echo "SCALAR_SLOT_RUST_DIGEST_PASS $repo opt=$opt"
+            done
+            git diff --exit-code HEAD --
+          done
+          cd "$RUNNER_TEMP/atto-spec"
+          test "$(git hash-object tests/scalar-slot-framing-lemma-v1.smt2)" = 0070e8cf9a0e13ab66c66ae67b1cef7c3bcaa787
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq z3
+          z3 -smt2 tests/scalar-slot-framing-lemma-v1.smt2 | tee "$RUNNER_TEMP/solver.log"
+          printf '%s\n' unsat unsat unsat sat > "$RUNNER_TEMP/expected"
+          grep -Ex 'unsat|sat|unknown' "$RUNNER_TEMP/solver.log" > "$RUNNER_TEMP/observed"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/observed"
