@@ -1,0 +1,87 @@
+name: Public Atto LLVM shared-link exact-head integration 800b221a
+on:
+  push:
+    branches:
+      - 'ci/atto-public-llvm-2244-integrated-800b221a-20261213'
+    paths:
+      - '.github/workflows/atto-public-llvm-2244-integrated-800b221a.yml'
+permissions: {}
+jobs:
+  source-free-capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Source-free runner admission probe
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          printf '%s\n' 'int main(void){return 42;}' > capacity.c
+          cc --version
+          cc -std=c11 -Wall -Wextra -Werror capacity.c -o capacity
+          result=0
+          ./capacity || result=$?
+          test "$result" = 42
+          echo 'SOURCE_FREE_CAPACITY_PASS'
+  public-source-qualification:
+    needs: source-free-capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EXPECTED_HEAD: '701908ffa2d3860c7bfcf1e12a5d563b6404f6f4'
+      GIT_TERMINAL_PROMPT: '0'
+      EXPECTED_MAIN: '800b221a97cc082821d120059feb2e52024efe20'
+      LLVM_DIR: /usr/lib/llvm-18/lib/cmake/llvm
+    steps:
+      - name: Fetch public exact commit without credentials or carrier checkout
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/atto-public-llvm"
+          cd "$RUNNER_TEMP/atto-public-llvm"
+          git init
+          git -c credential.helper= -c http.extraheader= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git "$EXPECTED_HEAD"
+          git -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain)"
+          git ls-tree -r HEAD | wc -l
+          git -c credential.helper= -c http.extraheader= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git "$EXPECTED_MAIN"
+          test "$(git rev-parse FETCH_HEAD)" = "$EXPECTED_MAIN"
+          git -c core.hooksPath=/dev/null checkout --detach "$EXPECTED_MAIN"
+          git -c user.name=CI -c user.email=ci@example.invalid -c core.hooksPath=/dev/null merge --no-edit --no-ff "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_MAIN"
+          test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+          git log -1 --format='INTEGRATED_HEAD_TREE %H %T'
+          git fsck --no-dangling
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object tests/scalar-native-call-host.sh)" = 5a2daf425835b6d48e24617a5693e12916498b7c
+          test "$(git hash-object tests/shared-link-m1-guest.sh)" = 8122e629494f6becac92858315b02041cfb73336
+          test "$(git hash-object tests/fixed-header-m1-fixture.sh)" = aa75146a440c2ae7da5c02c95bc24503ed73855a
+      - name: Execute host qualification
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-public-llvm"
+          command -v jq
+          CC=gcc bash tests/shared-link-host-baseline.sh
+          CC=clang bash tests/shared-link-host-baseline.sh
+          bash tests/header-import-host-baseline.sh
+          bash tests/scalar-interface-host.sh
+          bash tests/scalar-native-call-host.sh
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/linkage-invalidation-model.cpp -o "$RUNNER_TEMP/linkage-model"
+          "$RUNNER_TEMP/linkage-model"
+      - name: Install LLVM18 and build public compiler
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-public-llvm"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq llvm-18-dev clang-18 lld-18 libzstd-dev cmake file jq
+          cmake -S . -B "$RUNNER_TEMP/atto-build" -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$LLVM_DIR"
+          cmake --build "$RUNNER_TEMP/atto-build" --target oreslang-llvmc -j2
+          sha256sum "$RUNNER_TEMP/atto-build/oreslang-llvmc"
+      - name: Execute actual normal-parser shared-library guest and original static regression
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-public-llvm"
+          bash tests/shared-link-m1-guest.sh "$RUNNER_TEMP/atto-build/oreslang-llvmc" /usr/bin/clang-18
+          python3 tests/ffi_normal_i64_native_e2e.py --compiler "$RUNNER_TEMP/atto-build/oreslang-llvmc" --clang /usr/bin/clang-18
+          git diff --exit-code HEAD --
