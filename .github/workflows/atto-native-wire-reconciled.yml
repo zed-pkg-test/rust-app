@@ -1,0 +1,48 @@
+name: Atto reconciled native scalar wire
+on:
+  push:
+    branches: ['ci/atto-native-wire-reconciled-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: llvm
+            head: 27b050887fe389a907a72ff444d47b689d20facf
+          - backend: forge
+            head: afc597f0e4b252342a51d4c73d80c9ea5df60941
+    steps:
+      - name: Qualify public exact revision
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters tests/scalar_wire_v1_host.cpp)" = bd5601e61e143e60c01cf35635953453bbff293b
+          test "$(git hash-object --no-filters .github/workflows/scalar-wire-v1-native-host.yml)" = 5cf9e2c561f5a2b07c9fc943dfde3bbcbd4de520
+          for profile in gcc clang sanitizer; do
+            case "$profile" in
+              gcc) g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/scalar_wire_v1_host.cpp -o "$RUNNER_TEMP/wire";;
+              clang) clang++ -std=c++17 -O2 -Wall -Wextra -Werror tests/scalar_wire_v1_host.cpp -o "$RUNNER_TEMP/wire";;
+              sanitizer) clang++ -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/scalar_wire_v1_host.cpp -o "$RUNNER_TEMP/wire";;
+            esac
+            "$RUNNER_TEMP/wire" "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes"
+            test "$(sha256sum "$RUNNER_TEMP/records" | cut -d ' ' -f1)" = c2b2bed4a2e63ec3104d692b0d70c2748f1e214b93ee9185f2410ec192d3e620
+            test "$(sha256sum "$RUNNER_TEMP/outcomes" | cut -d ' ' -f1)" = 4355f5af26932c61650c3a4cfb5efa0a1b6d2980f99463c566b4bfa95b46259f
+            echo "RECONCILED_WIRE_PASS $BACKEND $profile"
+          done
+          git diff --exit-code HEAD --
