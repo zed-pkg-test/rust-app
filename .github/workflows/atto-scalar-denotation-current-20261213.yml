@@ -1,0 +1,31 @@
+name: Atto Rust scalar denotation current head (public source)
+on:
+  push:
+    branches: ['ci/atto-scalar-denotation-current-20261213']
+permissions: {}
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Run actual compiler and guest regressions at exact head
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=e28fe84bc837d0b9a51f8d09622db72b21612ecd
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/scalar_denotation_parity.rs)" = d76335cf1ab2d0d788d61427646209f1d212d41d
+          test "$(git hash-object tests/scalar_denotation_wasm_guest.rs)" = 06ace78490904117b5f6af12fc8ff0bc4b9683b6
+          rustc --version
+          cargo --version
+          node --version
+          cargo test --locked --test scalar_denotation_parity
+          cargo test --locked --test scalar_denotation_wasm_guest -- --ignored --nocapture
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
