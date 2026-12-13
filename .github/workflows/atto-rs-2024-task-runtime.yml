@@ -1,0 +1,26 @@
+name: Rust current task ABI recovery qualification
+on:
+  push:
+    branches: ['ci/atto-rs-2024-task-runtime-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 8b35e3209ae22518ed772957c6d1d5e2332af981
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 8b35e3209ae22518ed772957c6d1d5e2332af981
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/wasm/task_runtime.rs)" = 70cfaf3bcf66570d1933244d265e4b6113916327
+          cargo check --locked --offline --lib
+          cargo test --locked --offline --lib
+          cargo build --locked --offline --bin attoc
+          target/debug/attoc --help
+          git diff --exit-code HEAD --
