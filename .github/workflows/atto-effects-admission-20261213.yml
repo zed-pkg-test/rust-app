@@ -1,0 +1,56 @@
+name: Atto public compiler effects regression
+on:
+  push:
+    branches: ['ci/atto-effects-admission-20261213']
+permissions: {}
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact public JS compiler tests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=cb2cae21bbf7f84442c416ba94e73b9d0a1d22cb
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/suspension-effect-admission.test.mjs tests/inline-task-cli.test.mjs tests/pipeline-conditional-receivers.test.mjs tests/pipeline-match-program-v2.test.mjs tests/typed-inline-task-profile-integration.test.mjs
+          npm run check
+          npm test > "$RUNNER_TEMP/full.log" 2>&1 || { tail -n 80 "$RUNNER_TEMP/full.log"; grep -E '^not ok ' "$RUNNER_TEMP/full.log"; exit 1; }
+          tail -n 15 "$RUNNER_TEMP/full.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Build actual compiler and execute critical tests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=5e8b941904352250bdde650479fdb88172a97683
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq llvm-18-dev clang-18 lld-18 libzstd-dev cmake
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm -DBUILD_TESTING=ON
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc oreslang-critical-gate-test oreslang-critical-state-effects-test atto-critical-effect-row-exhaustive-test oreslang-logical-mutex-test oreslang-critical-retirement-stress-test oreslang-native-critical-capacity-handoff-test -j2
+          ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error -R '^(critical_suspends_native_compiler_admission|native_logical_critical_gate|native_critical_handle_state_using_contract|native_critical_effect_row_exhaustive_host_only|native_logical_mutex_fifo_and_cancellation|native_critical_gate_retirement_stress|native_critical_capacity_fifo_retire_1000_races|native_logical_mutex_scalar_copyout_failclosed)$'
+          "$RUNNER_TEMP/build/atto-critical-effect-row-exhaustive-test"
+          sha256sum "$RUNNER_TEMP/build/oreslang-llvmc"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
