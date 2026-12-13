@@ -1,0 +1,142 @@
+name: Atto managed scalar framing and abstract models
+on:
+  push:
+    branches: ['ci/atto-managed-formal-20261213']
+permissions: {}
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Execute exact public Java reference
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=206177e04b798c261cb8e7c9d0fa9288bf59dbf3
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/host/ScalarInterfaceCodecV1.java)" = ef8b96964bc5d1863beacb87d13b0ea51a5f2e90
+          javac -version
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" tests/host/ScalarInterfaceCodecV1.java
+          for mode in default interpreted; do
+            opts=()
+            if [ "$mode" = interpreted ]; then opts=(-Xint); fi
+            java "${opts[@]}" -cp "$RUNNER_TEMP" ScalarInterfaceCodecV1 | tee "$RUNNER_TEMP/codec.log"
+            grep -Fx 'SCALAR_FRAME_BOUNDARIES_PASS roundtrips=3328 prefixes=156800 suffixes=3328 headers=97920' "$RUNNER_TEMP/codec.log"
+            grep -Fx 'SCALAR_NAME_ALPHABET_PASS cases=16384 accepted=4022 rejected=12362' "$RUNNER_TEMP/codec.log"
+            grep -Fx 'vectors=629d1fb38f24e71a760a6960b7b91362772616e68c6fee257b168e8b6e980329' "$RUNNER_TEMP/codec.log"
+            grep -Fx 'outcomes=01428de1dd0491bd8dee5c1a63187c8d0a58ac1ef9917077139bebf2e603796a' "$RUNNER_TEMP/codec.log"
+            echo "JAVA_FRAMING_PASS mode=$mode"
+          done
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Execute exact public managed and NativeAOT reference
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=c22715777befe04aeada56709ff38af9f8821143
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.net.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/host/ScalarInterfaceCodecV1/Program.cs)" = 25bb723797735ef7f3e01cea0832fe556913957b
+          project=tests/host/ScalarInterfaceCodecV1/ScalarInterfaceCodecV1.csproj
+          markers() {
+            grep -Fx 'SCALAR_FRAME_BOUNDARIES_PASS roundtrips=3328 prefixes=156800 suffixes=3328 headers=97920' "$1"
+            grep -Fx 'SCALAR_NAME_ALPHABET_PASS cases=16384 accepted=4022 rejected=12362' "$1"
+            grep -Fx 'DOTNET_SCALAR_CODEC_PARITY_PASS' "$1"
+            grep -Fx 'vectors=629d1fb38f24e71a760a6960b7b91362772616e68c6fee257b168e8b6e980329' "$1"
+            grep -Fx 'outcomes=01428de1dd0491bd8dee5c1a63187c8d0a58ac1ef9917077139bebf2e603796a' "$1"
+          }
+          dotnet --version
+          for config in Debug Release; do
+            dotnet run --project "$project" -c "$config" | tee "$RUNNER_TEMP/codec.log"
+            markers "$RUNNER_TEMP/codec.log"
+            echo "DOTNET_FRAMING_PASS mode=$config"
+          done
+          dotnet publish "$project" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/codec-aot"
+          file "$RUNNER_TEMP/codec-aot/ScalarInterfaceCodecV1" | grep -F 'ELF 64-bit'
+          "$RUNNER_TEMP/codec-aot/ScalarInterfaceCodecV1" | tee "$RUNNER_TEMP/codec.log"
+          markers "$RUNNER_TEMP/codec.log"
+          echo 'DOTNET_FRAMING_PASS mode=NativeAOT'
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - model: upgrade
+            head: ae03147c6b24eb3da6588ff3c9c49721f5038b98
+          - model: stage
+            head: 761c205c712fa6ae72577b4a3fbdb854f32e6500
+          - model: reclamation
+            head: 659bac89ebbfdf9e91189dfbc8e88d742f4945a3
+    env:
+      MODEL: ${{ matrix.model }}
+      HEAD: ${{ matrix.head }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Replay exact public abstract model
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-spec.git "$HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if [ "$MODEL" != reclamation ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends z3
+            z3 -version
+          fi
+          case "$MODEL" in
+            upgrade)
+              test "$(git hash-object formal/continuation-multi-upgrade-accounting-v1.smt2)" = 42b7795ab7f99ffbf333eba3115981e532c3514d
+              test "$(git hash-object formal/continuation-ticket-accounting-refinement-v1.smt2)" = 3bf5335b3e8184fa8ee36ab1acc297083881992b
+              a="$(z3 -T:30 formal/continuation-multi-upgrade-accounting-v1.smt2)"
+              b="$(z3 -T:30 formal/continuation-ticket-accounting-refinement-v1.smt2)"
+              printf '%s\n%s\n' "$a" "$b"
+              test "$a" = "$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat)"
+              test "$b" = "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat)"
+              echo 'UPGRADE_ABSTRACT_PASS queries=19'
+              ;;
+            stage)
+              test "$(git hash-object tests/linkage_stage_witness_v1.smt2)" = a689e36470d78119c639bd34018a43ffd323784d
+              z3 -T:30 tests/linkage_stage_witness_v1.smt2 > "$RUNNER_TEMP/stage.actual"
+              printf '%s\n' changed_embedded_body_prevents_object_reuse unsat static_artifact_change_prevents_executable_reuse unsat changed_provider_cannot_inherit_old_approval unsat unknown_inputs_never_reuse unsat compatible_shared_update_without_relink_is_possible sat mutant_ignoring_embedded_body_would_reuse sat mutant_reusing_old_approval_for_new_closure sat > "$RUNNER_TEMP/stage.expected"
+              diff -u "$RUNNER_TEMP/stage.expected" "$RUNNER_TEMP/stage.actual"
+              cat "$RUNNER_TEMP/stage.actual"
+              echo 'STAGE_ABSTRACT_PASS queries=7'
+              ;;
+            reclamation)
+              test "$(git hash-object research/actor-reclamation-pressure-model-v1.mjs)" = 618b0a1f2bb0311a32c310be38ddae42992bca40
+              node --version
+              for model in actor-reclamation-oracle actor-incremental-mark-model actor-slot-reuse-model actor-mark-allocation-model actor-sweep-ticket-model actor-reclamation-pressure-model; do
+                node "research/$model-v1.mjs" | tee "$RUNNER_TEMP/$model.log"
+              done
+              node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const x=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); assert.equal(x.status,"HOST_MODEL_ONLY"); assert.equal(x.good.states,19194); assert.equal(x.good.transitions,151079); assert.equal(x.mutants.length,3); assert.ok(x.mutants.every(m=>m.rejected));' "$RUNNER_TEMP/actor-reclamation-pressure-model.log"
+              echo 'RECLAMATION_ABSTRACT_PASS states=19194 transitions=151079 mutants=3'
+              ;;
+          esac
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
