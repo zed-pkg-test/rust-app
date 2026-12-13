@@ -1,0 +1,76 @@
+name: Constructor, loan and command integration
+on:
+  push:
+    branches: ['ci/atto-next-parity-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.js
+            head: 122a716803b8342d77bda96a4866049cbecdd158
+            suite: constructors
+          - repo: atto-source.llvm
+            head: 9727ca66740df4d2305d49bbfcc4a771c2263ee9
+            suite: loans
+          - repo: atto-cli
+            head: ad5eaa4161692aa916f3251e608a74afea69c65d
+            suite: commands
+          - repo: atto-source.llvm
+            head: ca214a536a692d66c5f087624cbb8f3ab5948f7d
+            suite: interface
+    steps:
+      - env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          SUITE: ${{ matrix.suite }}
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          case "$SUITE" in
+            constructors)
+              test "$(git hash-object tests/attached-struct-branch-three-fields.test.mjs)" = 6896390db3b2dd5722c47714e37cef8ae89bfaa5
+              node --test tests/attached-struct-branch-three-fields.test.mjs
+              ;;
+            loans)
+              test "$(git hash-object tests/loan_effect_consistency.cpp)" = b5c862783feae2d5f73e21fce348b3b42e9508a8
+              for cxx in g++ clang++; do
+                for suite in function_effects_test loan_effect_consistency; do
+                  "$cxx" -std=c++20 -O1 -Wall -Wextra -Wconversion -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I src/main/cpp "tests/$suite.cpp" -o "$RUNNER_TEMP/check"
+                  "$RUNNER_TEMP/check"
+                  echo "LOAN_SUITE_PASS $cxx $suite"
+                done
+              done
+              ;;
+            commands)
+              bash scripts/qualify-cli-components.sh
+              cargo test --locked -p oreslang-cli --test doctor_inventory
+              ;;
+            interface)
+              test "$(git hash-object tests/checked_interface_file_roundtrip.py)" = cedba593c9db4742687d56d788048d97cd3a74fc
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends clang-19 llvm-19 llvm-19-dev cmake ninja-build libzstd-dev
+              cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DATTO_TEST_INTERFACE_CONSUMER=ON -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+              cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+              python3 tests/checked_scalar_interface_artifact.py --compiler "$RUNNER_TEMP/build/oreslang-llvmc"
+              python3 tests/checked_interface_file_roundtrip.py --compiler "$RUNNER_TEMP/build/oreslang-llvmc" --clang /usr/bin/clang-19
+              rustc --edition=2021 -D warnings scripts/audit_no_gc_ir.rs -o "$RUNNER_TEMP/build/oreslang-no-gc-ir-audit"
+              export ORESLANG_LLVMC="$RUNNER_TEMP/build/oreslang-llvmc" ORES_NO_GC_IR_AUDIT="$RUNNER_TEMP/build/oreslang-no-gc-ir-audit" CLANG=/usr/bin/clang-19
+              bash tests/atto_interface_mixed_linkage.sh
+              ;;
+            *) exit 1;;
+          esac
+          git diff --exit-code HEAD --
