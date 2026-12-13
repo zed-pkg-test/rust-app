@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      SOURCE_HEAD: bc6d7302dbb86a08b41e512394499fd7f06ca517
+      SOURCE_HEAD: 3af0075fc53f6ceefb8bd4094243818046d05dce
       GIT_TERMINAL_PROMPT: '0'
       LLVM_DIR: /usr/lib/llvm-18/lib/cmake/llvm
     steps:
@@ -37,7 +37,7 @@ jobs:
           git fsck --no-dangling
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test -z "$(git status --porcelain)"
-          test "$(git hash-object tests/atto-provider-shared-i64.sh)" = c59911629ad87d0e03bef4a7eb31c5e9539c49ca
+          test "$(git hash-object tests/atto-provider-shared-i64.sh)" = e89cd04104749a75f9fdb256c7ad1e2dcf80a192
           test "$(git hash-object tests/fixed-header-m1-fixture.sh)" = aa75146a440c2ae7da5c02c95bc24503ed73855a
           bash -n tests/atto-provider-shared-i64.sh
       - name: Build real compiler
