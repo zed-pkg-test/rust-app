@@ -1,0 +1,37 @@
+name: Atto class and checked wake recovery
+on:
+  push:
+    branches: [qualify/class-wake-recovery-20261213]
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 22f1cbca9d31eaab21a745325599055a655abf27
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 22f1cbca9d31eaab21a745325599055a655abf27
+          test "$(git hash-object src/target_syntax.rs)" = a963847487a5fce2a119882a081564902932011c
+          test "$(git hash-object src/lib.rs)" = 9da624cb4ee0c68d87d6527cc2eb6e057ded1742
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Run exact library and focused integration tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline --lib
+          failed=0
+          for target in namespace_completion_v2 task_checked_wake_epoch typed_scalar_frame_events task_abi_v1 host_backed_task_v1; do
+            if cargo test --locked --offline --test "$target"; then
+              echo "FOCUSED_PASS $target"
+            else
+              echo "FOCUSED_FAIL $target"
+              failed=1
+            fi
+          done
+          exit "$failed"
