@@ -1,0 +1,48 @@
+name: Atto public SSA proof and tested native successor identity
+on:
+  push:
+    branches: ['ci/atto-ssa-prefix-net-tree-20261213']
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Execute pinned public model
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=392a5047212d282013bcbd21db435ae480261e7e
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/exceptional-ssa-prefix-induction.smt2)" = 13f700c429014ed2aa444ff4e2507293e39c7b72
+          test "$(git hash-object formal/verify_exceptional_ssa_prefix.py)" = 076775ca70229533876f546ee977f5dc0abf2a95
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          python3 formal/verify_exceptional_ssa_prefix.py | tee "$RUNNER_TEMP/proof.log"
+          grep -Fx 'SSA_PREFIX_INDUCTION_PASS baseline=10 mutants=5 queries=60 ABSTRACT_ONLY' "$RUNNER_TEMP/proof.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify public NET successor against executed tree
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          old=6650ca0618a047471b2fc873c5e1ee8c41157568
+          new=1c7d6e8dd9e6b351c97822ff0abd02561c0aac54
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git "$old" "$new"
+          git fsck --full --no-dangling
+          test "$(git rev-parse "$old^{tree}")" = 72c03606ee7c8bc4eae73aba2732af2e2a773225
+          git diff --exit-code "$old" "$new" --
+          test "$(git rev-parse "$old^{tree}")" = "$(git rev-parse "$new^{tree}")"
+          echo "NET_TESTED_TREE_IDENTITY_PASS $old $new $(git rev-parse "$new^{tree}")"
