@@ -1,107 +1,62 @@
-name: Public Atto exact revision qualification
+name: Public Atto shared constructor qualification
 on:
   push:
-    branches: [ci/atto-source-free-capacity-20261213-v5]
+    branches: [ci/atto-shared-struct-registry-e19aa74-20261213]
 permissions: {}
 jobs:
-  qualification:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - lane: host-cfi
-            repository: atto-source.llvm
-            commit: f452da0d0476a49a12ac76942146b11435ea49c8
-            tree: b48815b9c3e8eb5f3a57d0d3b8fc9f748dca2f3b
-          - lane: struct-regressions
-            repository: atto-source.llvm
-            commit: d79d0b444a59067e6418ad17891c29984f94a51e
-            tree: 252504dfe797688236b5554fdac894bf00719ce8
-          - lane: integrity-symbolic
-            repository: atto-target-profiles
-            commit: 352183155a6f7557d6326cc647024e6035294924
-            tree: 07f912b12560a44c83f32ab62d26ea5c8a86c51e
+  registry-model:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      GIT_TERMINAL_PROMPT: "0"
-      GIT_CONFIG_NOSYSTEM: "1"
-      GIT_CONFIG_GLOBAL: /dev/null
-      GIT_LFS_SKIP_SMUDGE: "1"
-      EXPECTED_REPO: ${{ matrix.repository }}
-      EXPECTED_HEAD: ${{ matrix.commit }}
-      EXPECTED_TREE: ${{ matrix.tree }}
+    timeout-minutes: 10
     steps:
-      - name: Retrieve exact public source without credentials
+      - name: Retrieve pinned public conformance source
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/public-source"
-          cd "$RUNNER_TEMP/public-source"
-          git init -q
-          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$EXPECTED_REPO.git" "$EXPECTED_HEAD"
+          git init "$RUNNER_TEMP/conformance"
+          cd "$RUNNER_TEMP/conformance"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git e19aa740536dc6b37b6abeac19a3355e5c0fb625
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
-          git rev-parse HEAD HEAD^{tree}
-      - name: Build CFI host compiler and execute scalar guests
-        if: matrix.lane == 'host-cfi'
+          test "$(git rev-parse HEAD)" = e19aa740536dc6b37b6abeac19a3355e5c0fb625
+          test "$(git rev-parse HEAD^{tree})" = 45262f0f1430550eca36f83ed5e29f86bbb9458c
+      - name: Execute registry and bounded initialization model
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/public-source"
-          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
-          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y cmake clang-18 lld-18 llvm-18-dev libclang-rt-18-dev
-          mkdir -p "$RUNNER_TEMP/atto-cfi-bin"
-          ln -s "$(command -v ld.lld-18)" "$RUNNER_TEMP/atto-cfi-bin/ld.lld"
-          export PATH="$RUNNER_TEMP/atto-cfi-bin:$PATH"
-          clang++-18 --version
-          cmake -S tools/native-cfi-probe -B "$RUNNER_TEMP/cfi-probe" -DCMAKE_CXX_COMPILER=clang++-18 -DATTO_CFI_LINKER=lld
-          cmake --build "$RUNNER_TEMP/cfi-probe" --parallel 2
-          ctest --test-dir "$RUNNER_TEMP/cfi-probe" --output-on-failure --no-tests=error
-          cmake -S . -B "$RUNNER_TEMP/host-cfi" -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 -DLLVM_DIR="$(llvm-config-18 --cmakedir)" -DCMAKE_PROJECT_INCLUDE="$PWD/cmake/AttoRequireHostCfi.cmake" -DCMAKE_BUILD_TYPE=Release
-          cmake --build "$RUNNER_TEMP/host-cfi" --target oreslang-llvmc --parallel 2 --verbose
-          sha256sum "$RUNNER_TEMP/host-cfi/oreslang-llvmc"
-          work="$(mktemp -d)"
-          trap 'rm -rf "$work"' EXIT
-          printf '%s\n' 'pub fnc main(): int { return 40 + 2; }' > "$work/main.atto"
-          "$RUNNER_TEMP/host-cfi/oreslang-llvmc" "$work/main.atto" > "$work/guest.ll"
-          test -s "$work/guest.ll"
-          for opt in O0 O2; do
-            clang-18 "-$opt" -x ir "$work/guest.ll" -o "$work/guest"
-            rc=0
-            "$work/guest" > "$work/stdout" 2> "$work/stderr" || rc=$?
-            test "$rc" -eq 42
-            test ! -s "$work/stdout"
-            test ! -s "$work/stderr"
-            sha256sum "$work/guest"
-          done
-          echo HOST_CFI_BUILD_AND_GUEST_FUNCTIONAL_ONLY
-      - name: Execute reconciled struct guest and proof regression suite
-        if: matrix.lane == 'struct-regressions'
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/public-source"
-          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
-          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y z3
-          rustc --version
+          cd "$RUNNER_TEMP/conformance"
           node --version
-          (cd frontend; cargo test --locked --test struct_with_members_target; cargo test --locked --lib; cargo build --locked --bin attoc; ATTOC=./target/debug/attoc node tests/struct_with_value_guest.mjs)
-          z3 -T:30 verification/formal/struct-branch-init.smt2 | tee "$RUNNER_TEMP/struct-proof.txt"
-          printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nunsat\n' | diff - "$RUNNER_TEMP/struct-proof.txt"
-          z3 -T:30 verification/formal/struct-equal-branch.smt2 | tee "$RUNNER_TEMP/equal-proof.txt"
-          printf 'unsat\nunsat\nunsat\nsat\nsat\n' | diff - "$RUNNER_TEMP/equal-proof.txt"
-      - name: Execute native integrity symbolic Rust tests
-        if: matrix.lane == 'integrity-symbolic'
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/public-source"
-          rustc --version
-          rustc --edition=2021 --test src/native_integrity_model_v1.rs -o "$RUNNER_TEMP/native_integrity_model"
-          "$RUNNER_TEMP/native_integrity_model" --nocapture
-          echo SYMBOLIC_MODEL_ONLY
-      - name: Check immutable source after tests
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/public-source"
-          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          node --test tests/struct-with-members-conformance-v1.test.mjs tests/struct-branch-init-model.test.mjs
           git diff --exit-code HEAD --
+  llvm-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Retrieve exact public compiler and conformance trees
+        run: |
+          set -euo pipefail
+          for project in atto-source.llvm atto-platform-conformance; do
+            if [ "$project" = atto-source.llvm ]; then
+              commit=469a3445a029da47df3bca918d198de3e7896565
+              tree=44a3e3cbb104e95d12acba80f911f5cb1509d635
+            else
+              commit=e19aa740536dc6b37b6abeac19a3355e5c0fb625
+              tree=45262f0f1430550eca36f83ed5e29f86bbb9458c
+            fi
+            git init "$RUNNER_TEMP/$project"
+            cd "$RUNNER_TEMP/$project"
+            GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$project.git" "$commit"
+            git checkout --detach FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "$commit"
+            test "$(git rev-parse HEAD^{tree})" = "$tree"
+          done
+      - name: Build checked LLVM repository frontend and replay shared guests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-source.llvm/frontend"
+          cargo build --locked --bin attoc
+          export ATTOC="$PWD/target/debug/attoc"
+          cd "$RUNNER_TEMP/atto-platform-conformance"
+          node tests/run-struct-with-members-wasm.mjs
+          node tests/run-struct-with-members-native.mjs
+      - name: Verify immutable tracked source
+        run: |
+          set -euo pipefail
+          git -C "$RUNNER_TEMP/atto-source.llvm" diff --exit-code HEAD --
+          git -C "$RUNNER_TEMP/atto-platform-conformance" diff --exit-code HEAD --
