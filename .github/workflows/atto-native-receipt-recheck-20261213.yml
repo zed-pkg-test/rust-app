@@ -1,0 +1,66 @@
+name: Atto native receipt current-base replay (public source)
+on:
+  push:
+    branches: ['ci/atto-native-receipt-recheck-20261213']
+permissions: {}
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: llvm
+            candidate: 26b0271ea257bc2e5296d37ebf440babc6379ea9
+            base: 8f643259108895ca1feb7ce287963c46ec2d8595
+            head: 9cc9b31a10228182ed692724f0852d8d3082882e
+            inc: src/main/cpp/oreslang/runtime
+            tests: tests
+          - backend: forge
+            candidate: 0a6af100fb206b086b45d226c0f26eb5b48049f7
+            base: 1ab17f8b1a10c2f7f322dce12dbf11d22de34a20
+            head: 41238d98d5cf88245f565d49d294d55b6490957c
+            inc: runtime
+            tests: verification
+    env:
+      BACKEND: ${{ matrix.backend }}
+      CANDIDATE: ${{ matrix.candidate }}
+      BASE: ${{ matrix.base }}
+      HEAD: ${{ matrix.head }}
+      INC: ${{ matrix.inc }}
+      TESTS: ${{ matrix.tests }}
+      GIT_TERMINAL_PROMPT: '0'
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Fetch and verify public candidate, execute current-base host tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=2 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$CANDIDATE"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^1)" = "$BASE"
+          test "$(git rev-parse HEAD^2)" = "$HEAD"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object "$TESTS/pool_receipt_product_test.cpp")" = 2761d154aaabf5ad125f5c344743cfbafc64fe46
+          test "$(git hash-object "$TESTS/pool_multi_lease_test.cpp")" = 0ca00fadf4c0c262219f4d2d6a8554d3c1de1576
+          for cxx in g++ clang++; do
+            "$cxx" --version
+            for suite in pool_receipt_product_test pool_multi_lease_test physical_receipt_tail_test; do
+              "$cxx" -std=c++17 -O2 -pthread -Wall -Wextra -Wpedantic -Werror -I"$INC" "$TESTS/$suite.cpp" -o "$RUNNER_TEMP/test"
+              timeout 90 "$RUNNER_TEMP/test" | tee "$RUNNER_TEMP/$suite.log"
+            done
+            grep -Fx 'NATIVE_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' "$RUNNER_TEMP/pool_receipt_product_test.log"
+            grep -Fx 'MULTI_LEASE_PASS cases=384 settlements=1536 abandoned=64' "$RUNNER_TEMP/pool_multi_lease_test.log"
+            grep -Fx 'NATIVE_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128 seal_races=128' "$RUNNER_TEMP/physical_receipt_tail_test.log"
+          done
+          clang++ -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -I"$INC" "$TESTS/pool_receipt_product_test.cpp" -o "$RUNNER_TEMP/test-san"
+          timeout 90 "$RUNNER_TEMP/test-san" | tee "$RUNNER_TEMP/san.log"
+          grep -Fx 'NATIVE_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' "$RUNNER_TEMP/san.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
