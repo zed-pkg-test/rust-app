@@ -1,0 +1,47 @@
+name: Java scalar codec and Rust denotation qualification
+on:
+  push:
+    branches: ['ci/java3700-rust1968-qualification']
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public host codec
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 25174f8d8b151b3ccc411f9f98c85a1cab4eff8c
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 25174f8d8b151b3ccc411f9f98c85a1cab4eff8c
+          git fsck --full
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/host/ScalarInterfaceCodecV1.java)" = f25cfd967dfdacf9fa740ce2662f021f5825fdea
+          export JAVA_HOME="${JAVA_HOME_21_X64:?JDK 21 required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" tests/host/ScalarInterfaceCodecV1.java
+          timeout 120 java -cp "$RUNNER_TEMP/classes" ScalarInterfaceCodecV1 | tee "$RUNNER_TEMP/codec.log"
+          grep -Fx 'HOST_ONLY signatures=52 mutations=420864 accepted=56256 truncations=1644 suffixes=13312' "$RUNNER_TEMP/codec.log"
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Exact public compiler and real alias Wasm guests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 26f8f4c675fd52fd7ed61dc6bbc6fb48d74340d4
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 26f8f4c675fd52fd7ed61dc6bbc6fb48d74340d4
+          test "$(git rev-parse 'HEAD^{tree}')" = 312050f2b761f9dd2189453a6319cd5ac007a282
+          git fsck --full
+          rustup toolchain install 1.85.1 --profile minimal
+          node --version
+          cargo +1.85.1 test --locked --test scalar_denotation_parity
+          cargo +1.85.1 test --locked --test scalar_denotation_wasm_guest -- --ignored --nocapture
