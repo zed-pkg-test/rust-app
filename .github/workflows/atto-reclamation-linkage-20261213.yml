@@ -1,0 +1,91 @@
+name: Atto public reclamation and separate linkage replay
+on:
+  push:
+    branches: ['ci/atto-reclamation-linkage-20261213']
+permissions: {}
+jobs:
+  reclamation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Replay expanded research models and native baselines
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1
+          head=11cba663df1d7e921b77b70222b0a6aba2a0454c
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-spec.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object research/actor-reclamation-pool-v1.cpp)" = e39faffc15545f3f80f5b305a0d03a4faeeac097
+          test "$(git hash-object research/actor-pool-accounting-model-v1.mjs)" = e21611a46360a5625cb1aa57ccd09b4328f8e83c
+          test "$(git hash-object research/actor-reclamation-pressure-model-v1.mjs)" = 618b0a1f2bb0311a32c310be38ddae42992bca40
+          for model in actor-reclamation-oracle actor-incremental-mark-model actor-slot-reuse-model actor-mark-allocation-model actor-sweep-ticket-model actor-reclamation-pressure-model actor-pool-accounting-model; do
+            node "research/$model-v1.mjs" | tee "$RUNNER_TEMP/$model.log"
+          done
+          node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const x=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); assert.equal(x.status,"HOST_MODEL_ONLY"); assert.equal(x.states,625); assert.equal(x.decisions,12500); assert.equal(x.accepted,2000); assert.deepEqual(x.witnesses,{foreign:1000,stale:1000,wrap:500});' "$RUNNER_TEMP/actor-pool-accounting-model.log"
+          for cxx in g++ clang++; do
+            for opt in 1 2; do
+              for model in actor-reclamation-comparison actor-reclamation-churn actor-reclamation-pool; do
+                "$cxx" -std=c++20 "-O$opt" -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie "research/$model-v1.cpp" -o "$RUNNER_TEMP/test"
+                "$RUNNER_TEMP/test"
+              done
+              echo "RECLAMATION_NATIVE_PASS compiler=$cxx opt=$opt"
+            done
+          done
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  linkage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Build integrated public compiler and execute separate compilation fixtures
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1
+          base=290814bb7440b6c024066ef7164e0ef1037832ef
+          parent=701908ffa2d3860c7bfcf1e12a5d563b6404f6f4
+          child=3af0075fc53f6ceefb8bd4094243818046d05dce
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$base" "$parent" "$child"
+          git checkout --detach "$base"
+          git fsck --full --no-dangling
+          test "$(git rev-parse HEAD)" = "$base"
+          for p in .github/workflows/shared-linkage-candidate.yml docs/native-shared-linkage-qualification-v1.md tests/fixed-header-m1-fixture.sh tests/header-import-host-baseline.sh tests/linkage-invalidation-model.cpp tests/scalar-interface-host.sh tests/scalar-native-call-host.sh tests/shared-link-host-baseline.sh tests/shared-link-m1-guest.sh; do
+            test ! -e "$p"
+            git checkout "$parent" -- "$p"
+          done
+          tree="$(git write-tree)"
+          printf 'TESTED_PARENT_OVERLAY %s %s %s\n' "$base" "$parent" "$tree"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq llvm-18-dev clang-18 lld-18 libzstd-dev cmake file jq
+          for cc in gcc clang; do CC="$cc" bash tests/shared-link-host-baseline.sh; done
+          CLANG=clang bash tests/header-import-host-baseline.sh
+          bash tests/scalar-interface-host.sh
+          bash tests/scalar-native-call-host.sh
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/linkage-invalidation-model.cpp -o "$RUNNER_TEMP/model"
+          "$RUNNER_TEMP/model"
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/linkage-invalidation-model.cpp -o "$RUNNER_TEMP/model-san"
+          "$RUNNER_TEMP/model-san"
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc -j2
+          sha256sum "$RUNNER_TEMP/build/oreslang-llvmc"
+          bash tests/shared-link-m1-guest.sh "$RUNNER_TEMP/build/oreslang-llvmc" /usr/bin/clang-18
+          git diff --exit-code --
+          test "$(git write-tree)" = "$tree"
+          printf 'EXECUTED_PARENT_OVERLAY %s %s %s\n' "$base" "$parent" "$tree"
+          for p in .github/workflows/atto-provider-shared-i64.yml tests/atto-provider-shared-i64.sh; do
+            test ! -e "$p"
+            git checkout "$child" -- "$p"
+          done
+          test "$(git hash-object tests/atto-provider-shared-i64.sh)" = e89cd04104749a75f9fdb256c7ad1e2dcf80a192
+          childtree="$(git write-tree)"
+          bash tests/atto-provider-shared-i64.sh "$RUNNER_TEMP/build/oreslang-llvmc" /usr/bin/clang-18 | tee "$RUNNER_TEMP/provider.log"
+          grep -Fx 'RESTRICTED_ATTO_PROVIDER_ADAPTER_SHARED_PASS; explicit trusted C adapter; no direct Atto module ABI, production admission, actor or sanitizer proof' "$RUNNER_TEMP/provider.log"
+          git diff --exit-code --
+          test "$(git write-tree)" = "$childtree"
+          printf 'EXECUTED_CHILD_OVERLAY %s %s %s\n' "$base" "$child" "$childtree"
