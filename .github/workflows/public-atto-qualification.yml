@@ -1,7 +1,7 @@
 name: Public Atto Java native test suite repair
 on:
   push:
-    branches: [ci/atto-java-typed-val-feb11c6-20261213]
+    branches: [ci/atto-java-typed-val-8c89fcc-20261213]
 permissions: {}
 jobs:
   witness:
@@ -13,10 +13,10 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git feb11c6178e6303db23040a0de29376280c08cc6
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 8c89fcc695261687133f44d227861f6aa2829e33
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = feb11c6178e6303db23040a0de29376280c08cc6
-          test "$(git rev-parse HEAD^{tree})" = 89cf80c7f4134fb8d0470248afa1e986a4081031
+          test "$(git rev-parse HEAD)" = 8c89fcc695261687133f44d227861f6aa2829e33
+          test "$(git rev-parse HEAD^{tree})" = 83b66137ab647ca325190e5883fc113053ea4a75
       - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
         with:
           version: '25.3'
