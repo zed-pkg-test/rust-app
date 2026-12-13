@@ -1,0 +1,58 @@
+name: Protocol mailbox settlement and Wasm host parity
+on:
+  push:
+    branches: ['ci/protocol-settlement-wasm-20261212']
+    paths: ['.github/workflows/protocol-settlement-wasm.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-platform-conformance
+            sha: e020a86d578029b37cfeb1bc20b2725872d8621c
+            kind: model
+          - repo: atto-source.wasm
+            sha: b46d73c0385e8a54f010bb5047e5b7a1b3cd6576
+            kind: wasm
+    steps:
+      - name: Fetch immutable public source and verify exact test bytes
+        env:
+          REPO: ${{ matrix.repo }}
+          EXPECTED: ${{ matrix.sha }}
+          KIND: ${{ matrix.kind }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git log -1 --format='ATTO_SOURCE_COMMIT=%H ATTO_SOURCE_TREE=%T'
+          if [ "$KIND" = model ]; then
+            test "$(git hash-object --no-filters models/protocol-mailbox-physical-settlement-v1.mjs)" = 70deb0c7156cf2978a1dd4bb1053a994c0cbd21a
+          else
+            test "$(git hash-object --no-filters src/protocol-session-ledger-v1.mjs)" = bf2f3856e311e66ab7b36d346edb1cd17c25f975
+            test "$(git hash-object --no-filters tests/protocol-session-ledger-v1.test.mjs)" = a20f7866f15a772796fac6c3a4f54f6e2321e0c9
+          fi
+      - name: Execute real Node modules and require census
+        env:
+          KIND: ${{ matrix.kind }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --version
+          if [ "$KIND" = model ]; then
+            node models/protocol-mailbox-physical-settlement-v1.mjs | tee /tmp/model.log
+            node -e 'const r=JSON.parse(require("fs").readFileSync("/tmp/model.log","utf8"));if(r.reference.states!==1680||r.reference.accepted!==4194||r.reference.denied!==31086||Object.keys(r.mutants).length!==8||r.reference.bad!==null)process.exit(1)'
+          else
+            node tests/protocol-session-ledger-v1.test.mjs | tee /tmp/ledger.log
+            grep -Fx 'PASS JS serialized histories=11979 boundary=10 invalid=9 HOST_ONLY' /tmp/ledger.log
+          fi
+          git diff --quiet
+          git diff --cached --quiet
