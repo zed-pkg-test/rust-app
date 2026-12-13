@@ -1,0 +1,24 @@
+name: Exact public JS protocol ledger
+on:
+  push:
+    branches: [ci/js-protocol-ledger-20261212]
+permissions:
+  contents: read
+jobs:
+  host-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact blobs and run actual ESM
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/protocol-session-ledger-v1.mjs)" = bf2f3856e311e66ab7b36d346edb1cd17c25f975
+          test "$(git hash-object tests/protocol-session-ledger-v1.test.mjs)" = a20f7866f15a772796fac6c3a4f54f6e2321e0c9
+          node --version
+          node tests/protocol-session-ledger-v1.test.mjs
