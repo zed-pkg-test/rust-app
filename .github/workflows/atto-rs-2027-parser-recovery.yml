@@ -1,0 +1,25 @@
+name: Rust collection and channel recovery
+on:
+  push:
+    branches: ['ci/atto-rs-2027-parser-recovery-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 397d93e48f0f28efbb93006ace5043efab24c553
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 397d93e48f0f28efbb93006ace5043efab24c553
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo check --locked --offline --lib
+          cargo test --locked --offline --lib bounded_set_guest::map_copy_guest_tests
+          cargo test --locked --offline --lib channel_width
+          cargo test --locked --offline --lib
+          git diff --exit-code HEAD --
