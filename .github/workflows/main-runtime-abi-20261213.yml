@@ -1,0 +1,41 @@
+name: Atto main runtime ABI recovery
+on:
+  push:
+    branches: [qualify/main-runtime-abi-20261213]
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source and check library
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 8b35e3209ae22518ed772957c6d1d5e2332af981
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 8b35e3209ae22518ed772957c6d1d5e2332af981
+          test "$(git hash-object src/wasm/task_runtime.rs)" = 70cfaf3bcf66570d1933244d265e4b6113916327
+          test "$(git hash-object src/check.rs)" = dbe804e7afe39cc2c1d2d04b1f10aaf8960efdd4
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          set +e
+          cargo check --lib --locked --offline --message-format=json > "$RUNNER_TEMP/diagnostics.jsonl" 2> "$RUNNER_TEMP/compiler.stderr"
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/compiler.stderr"
+          python3 - "$RUNNER_TEMP/diagnostics.jsonl" <<'PY'
+          import json,sys
+          errors=[x['message'] for x in map(json.loads,open(sys.argv[1])) if x.get('reason')=='compiler-message' and x['message']['level']=='error']
+          for x in errors: print(x.get('rendered') or x['message'])
+          print('COMPILER_ERROR_DIAGNOSTICS',len(errors))
+          PY
+          exit "$rc"
+      - name: Execute actual library regressions
+        working-directory: source
+        run: cargo test --lib --locked --offline
+      - name: Check all registered targets
+        if: success() || failure()
+        working-directory: source
+        run: cargo check --all-targets --locked --offline
