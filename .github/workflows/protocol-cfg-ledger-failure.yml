@@ -1,0 +1,30 @@
+name: Protocol CFG host failure settlement
+on:
+  push:
+    branches: ['ci/protocol-cfg-ledger-failure-20261212']
+    paths: ['.github/workflows/protocol-cfg-ledger-failure.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 2b7a1f4b9596acc3b806bcc32a64b9cbd58b45c0
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 2b7a1f4b9596acc3b806bcc32a64b9cbd58b45c0
+          test "$(git hash-object --no-filters tests/protocol_cfg_ledger_failure.rs)" = 5af6a00b2dc0898e6bddef035ff36c154e7640a4
+          test "$(git hash-object --no-filters src/protocol_session_ledger_v1.rs)" = 923db2693acd977f51c8189d107f22db10d61f24
+          git log -1 --format='ATTO_SOURCE_COMMIT=%H ATTO_SOURCE_TREE=%T'
+      - name: Execute actual host settlement and regression suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test protocol_cfg_ledger_failure --test protocol_unary_cfg_v1 --test protocol_unary_plan_v1 --test actor_protocol_typestate_source --test protocol_source_plan_ledger -- --nocapture
+          git diff --quiet
