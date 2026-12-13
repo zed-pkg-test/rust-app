@@ -1,7 +1,7 @@
 name: Java physical channel preflight exact public source
 on:
   push:
-    branches: ['ci/java-channel-preflight-20261213']
+    branches: ['ci/java-channel-preflight-reconciled-20261213']
 permissions:
   contents: read
 jobs:
@@ -16,9 +16,9 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 4444bc6e9836ffaf0a32745f1bdeabf54537fd97
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 24271e563427f79fe9d2e0f6f97e5c4770951242
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 4444bc6e9836ffaf0a32745f1bdeabf54537fd97
+          test "$(git rev-parse HEAD)" = 24271e563427f79fe9d2e0f6f97e5c4770951242
           git fsck --full
           test -z "$(git status --porcelain)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
