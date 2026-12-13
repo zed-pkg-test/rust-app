@@ -1,0 +1,67 @@
+name: Atto public codec and worker parity
+on:
+  push:
+    branches: ['ci/atto-codec-worker-20261213']
+permissions: {}
+jobs:
+  codec:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: llvm
+            head: 26c8016a2d1a2df86190247d1aae9fd6f1e38cef
+          - backend: forge
+            head: 316c05bf4a6a05f8272cb89ab81dadd9738d0ed8
+    env:
+      BACKEND: ${{ matrix.backend }}
+      HEAD: ${{ matrix.head }}
+      GIT_TERMINAL_PROMPT: '0'
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Verify public source and run independent codec
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/scalar_interface_codec_v1_test.cpp)" = 0ea94934fce412d7683269e668aa8ab5294f65d9
+          for cc in g++ clang++; do
+            "$cc" --version
+            "$cc" -std=c++17 -O2 -Wall -Wextra -Werror tests/scalar_interface_codec_v1_test.cpp -lcrypto -o "$RUNNER_TEMP/codec"
+            "$RUNNER_TEMP/codec"
+          done
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/scalar_interface_codec_v1_test.cpp -lcrypto -o "$RUNNER_TEMP/codec-san"
+          "$RUNNER_TEMP/codec-san"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Execute exact public Cranelift worker rollback candidate
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=2a11627767bd3e7d3aa90ea934dbab18920828b4
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/protocol_physical_bridge_v1.rs)" = 058bf9491ce67f47aa172e775f52b625e2ce6f9a
+          rustc --edition 2021 --test -D warnings -C overflow-checks=yes tests/protocol_physical_bridge_v1.rs -o "$RUNNER_TEMP/bridge"
+          timeout 120 "$RUNNER_TEMP/bridge" --nocapture --test-threads=1 | tee "$RUNNER_TEMP/bridge.log"
+          grep -F 'OWNED_WORKER_NONSTART_PASS cases=2 injected=yes' "$RUNNER_TEMP/bridge.log"
+          cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test protocol_physical_bridge -- --test-threads=1 --nocapture
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
