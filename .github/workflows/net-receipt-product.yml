@@ -1,0 +1,46 @@
+name: Exact public NET receipt product
+on:
+  push:
+    branches: [ci/net-receipt-product-1082]
+    paths: ['.github/workflows/net-receipt-product.yml']
+permissions:
+  contents: read
+jobs:
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute exact public NET candidate
+        run: |
+          set -euo pipefail
+          head=fd8d68ad28a331fd0d59b44c95e1a8f5900c5d4c
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.net.git "$head"
+          git -c core.autocrlf=false checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters runtime/Ores.Net.Runtime/PoolRetirementRegistryV1.cs)" = 088addc587aa06b2165c97ca8ef288f85aed96b7
+          root=verification/PoolRetirementRegistryV1Smoke
+          test "$(git hash-object --no-filters "$root/ReceiptProduct.cs")" = 4f0559cf67f7fe064a8dc50c28b697cd7e91423d
+          test "$(git hash-object --no-filters "$root/Program.cs")" = 5f0c38f4f2dba31ba20216c1c39452fc9b000867
+          dotnet --info
+          p="$root/PoolRetirementRegistryV1Smoke.csproj"
+          for mode in Debug Release; do
+            timeout 120 dotnet run --project "$p" -c "$mode" | tee "$RUNNER_TEMP/$mode.log"
+          done
+          dotnet publish "$p" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/PoolRetirementRegistryV1Smoke" | grep -F 'ELF 64-bit'
+          timeout 120 "$RUNNER_TEMP/native/PoolRetirementRegistryV1Smoke" | tee "$RUNNER_TEMP/aot.log"
+          for mode in Debug Release aot; do
+            grep -Fx 'NET_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128 seal_races=128' "$RUNNER_TEMP/$mode.log"
+            grep -Fx 'NET_MULTIPOOL_PASS cases=64 completions=128 admission_races=128 abandoned=1 worker_fault=1' "$RUNNER_TEMP/$mode.log"
+            grep -Fx 'NET_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' "$RUNNER_TEMP/$mode.log"
+          done
+          git diff --exit-code HEAD --
+          echo NET_RECEIPT_PRODUCT_ALL_EXECUTED
