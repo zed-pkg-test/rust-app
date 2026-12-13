@@ -1,0 +1,87 @@
+name: Atto four backend retirement exact heads
+on:
+  push:
+    branches: [ci/atto-four-backend-retirement-20261213]
+permissions:
+  contents: read
+jobs:
+  rs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: bc6e74cf086f70f9ea64c4e8520059414b8025d9
+          persist-credentials: false
+      - name: Execute exact source regression
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "bc6e74cf086f70f9ea64c4e8520059414b8025d9"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/owner_completion_pump.rs)" = "3a2114f8765273c5c0087040edb998b37cfc6dec"
+          test "$(git hash-object verification/owner-two-socket-v1.rs)" = "f93c7c7b79848c1ce0eaae4d9221016644920009"
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2024 --test -D warnings -C opt-level="$opt" verification/owner-two-socket-v1.rs -o "$RUNNER_TEMP/owner"
+            timeout 180 "$RUNNER_TEMP/owner" --nocapture --test-threads=1 > "$RUNNER_TEMP/result" 2>&1
+            cat "$RUNNER_TEMP/result"
+            grep -Fx 'OWNER_TWO_SOCKET_PASS cases=128 reads=256 guest=no' "$RUNNER_TEMP/result"
+          done
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: 6f1070b0b3103e2385802c84c24390afe54e0cfb
+          persist-credentials: false
+      - name: Execute exact source regression
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "6f1070b0b3103e2385802c84c24390afe54e0cfb"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/owner_completion_pump.rs)" = "46223950e8c9c0a3bb80543bee9b77370d10acf5"
+          test "$(git hash-object verification/owner-two-socket-v1.rs)" = "f93c7c7b79848c1ce0eaae4d9221016644920009"
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2024 --test -D warnings -C opt-level="$opt" verification/owner-two-socket-v1.rs -o "$RUNNER_TEMP/owner"
+            timeout 180 "$RUNNER_TEMP/owner" --nocapture --test-threads=1 > "$RUNNER_TEMP/result" 2>&1
+            cat "$RUNNER_TEMP/result"
+            grep -Fx 'OWNER_TWO_SOCKET_PASS cases=128 reads=256 guest=no' "$RUNNER_TEMP/result"
+          done
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.js
+          ref: f7e75c6df4dbc626bb7399baebf10328f8e70d03
+          persist-credentials: false
+      - name: Execute exact source regression
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "f7e75c6df4dbc626bb7399baebf10328f8e70d03"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/actor-pooled-io-v1.mjs)" = "0c90759242d751c5da19606e4cb0d0aaf63a021b"
+          node --version
+          timeout 90 node --test tests/actor-pooled-io-association-v1.test.mjs tests/actor-pooled-io-v1.test.mjs tests/actor-pooled-io-close-v1.test.mjs tests/actor-pooled-io-release-v1.test.mjs
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.wasm
+          ref: 58b770f00b5f193f1153c681e6eaae76957d7ccb
+          persist-credentials: false
+      - name: Execute exact source regression
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "58b770f00b5f193f1153c681e6eaae76957d7ccb"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/actor-pooled-io-v1.mjs)" = "0c90759242d751c5da19606e4cb0d0aaf63a021b"
+          node --version
+          timeout 90 node --test tests/actor-pooled-io-association-v1.test.mjs tests/actor-pooled-io-v1.test.mjs tests/actor-pooled-io-close-v1.test.mjs tests/actor-pooled-io-release-v1.test.mjs
