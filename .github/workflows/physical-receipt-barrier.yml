@@ -1,7 +1,7 @@
 name: Java physical receipt barrier exact public source
 on:
   push:
-    branches: ['ci/java-channel-lease-20261213']
+    branches: ['ci/java-integrated-physical-receipt-20261213']
 permissions:
   contents: read
 jobs:
@@ -16,9 +16,9 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git d2bf4f8b50124430116ac7d72707aebf7ffa09dd
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git d123004ced4f0ef1044ef3912fbf99ed1ab0a425
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = d2bf4f8b50124430116ac7d72707aebf7ffa09dd
+          test "$(git rev-parse HEAD)" = d123004ced4f0ef1044ef3912fbf99ed1ab0a425
           git fsck --full
           test -z "$(git status --porcelain)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
@@ -28,11 +28,14 @@ jobs:
           test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorCleanRetirementClaimTest.java)" = e3f203f111e548361c518d4da2b238f4549835f2
           test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorPhysicalChannelLease.java)" = b95c8e288315dd40e6a13efded256f573cb2c762
           test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalChannelLeaseTest.java)" = 1aeb18940507ac343317e6e4fc6be10a495f8d17
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalRetirementDifferentialSmoke.java)" = 533c9c7a40d020f160151416b84f9ce5037b42d0
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalRetirementDifferentialTest.java)" = 0cd9b51444a3107073fcbcbb8cadb8ed30d1af28
+          test "$(git hash-object .github/workflows/actor-host-physical-retirement.yml)" = 1ac4f95057b8409f48fa1af49b5e20d3e7863872
           export JAVA_HOME="${JAVA_HOME_25_X64:?JDK 25 required}"
           export PATH="$JAVA_HOME/bin:$PATH"
           java -version
-          mvn -B -ntp -Dores.runtime.carriers=native -Dtest=ActorPhysicalChannelLeaseTest,ActorPhysicalRetirementRegistryTest,ActorCleanRetirementClaimTest -DfailIfNoTests=true test
-          for pair in ActorPhysicalChannelLeaseTest:2 ActorPhysicalRetirementRegistryTest:3 ActorCleanRetirementClaimTest:5; do
+          mvn -B -ntp -Dores.runtime.carriers=native -Dtest=ActorPhysicalChannelLeaseTest,ActorPhysicalRetirementDifferentialTest,ActorPhysicalRetirementRegistryTest,ActorCleanRetirementClaimTest -DfailIfNoTests=true test
+          for pair in ActorPhysicalRetirementDifferentialTest:1 ActorPhysicalChannelLeaseTest:2 ActorPhysicalRetirementRegistryTest:3 ActorCleanRetirementClaimTest:5; do
             name="${pair%:*}"; count="${pair#*:}"
             report="target/surefire-reports/TEST-dev.oreslang.runtime.$name.xml"
             test -s "$report"
