@@ -1,0 +1,50 @@
+name: Actual LLVM constructor default and canonical lease guest
+on:
+  push:
+    branches: [ci/atto-llvm-constructor-lease-v3-20261213]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Build exact public LLVM compiler and native guest
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 6c12d2aeea96e225575bef4bcab52a77275e7394
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6c12d2aeea96e225575bef4bcab52a77275e7394
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/fixtures/native-class-string/code-lease-v1.atto)" = 1fc38c11fd6b686b83ef1459832d33a348e0387e
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends llvm-19-dev clang-19 libclang-19-dev z3
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm -DORE_CLANG=/usr/bin/clang-19
+          cmake --build build --target oreslang-llvmc oreslang-no-gc-ir-audit-build --parallel 2
+          export ORESLANG_LLVMC="$PWD/build/oreslang-llvmc"
+          export ORES_NO_GC_IR_AUDIT="$PWD/build/oreslang-no-gc-ir-audit"
+          export CLANG=/usr/bin/clang-19
+          z3 formal/constructor-literal-default-fold.smt2 > "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff -u - "$RUNNER_TEMP/proof"
+          cat "$RUNNER_TEMP/proof"
+          ctest --test-dir build -R '^(native_scalar_constructor_mutable_literal_override|reject_scalar_constructor_(final_literal_overwrite|mutable_literal_double_write|mutable_nonliteral_overwrite|mutable_literal_unknown_param))
+            ORESLANG_LLVM_AOT_OPT_LEVEL="$opt" bash scripts/compile-aot.sh tests/fixtures/native-class-string/code-lease-v1.atto "$RUNNER_TEMP/guest-$opt"
+            file "$RUNNER_TEMP/guest-$opt" | grep -F 'ELF 64-bit'
+            for n in 1 2 3 4 5; do
+              timeout 30 "$RUNNER_TEMP/guest-$opt" > "$RUNNER_TEMP/actual"
+              printf 'ATTO_CODE_LEASE_V1=42\n' | diff -u - "$RUNNER_TEMP/actual"
+              cat "$RUNNER_TEMP/actual"
+            done
+          done
+ --output-on-failure --no-tests=error
+          for opt in 0 2; do
+            ORESLANG_LLVM_AOT_OPT_LEVEL="$opt" bash scripts/compile-aot.sh tests/fixtures/native-class-string/code-lease-v1.atto "$RUNNER_TEMP/guest-$opt"
+            file "$RUNNER_TEMP/guest-$opt" | grep -F 'ELF 64-bit'
+            for n in 1 2 3 4 5; do
+              timeout 30 "$RUNNER_TEMP/guest-$opt" > "$RUNNER_TEMP/actual"
+              printf 'ATTO_CODE_LEASE_V1=42\n' | diff -u - "$RUNNER_TEMP/actual"
+              cat "$RUNNER_TEMP/actual"
+            done
+          done
