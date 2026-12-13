@@ -1,0 +1,66 @@
+name: Public JS cache parity and final CLI stage models
+on:
+  push:
+    branches: ['ci/atto-public-cache-parity-20261213']
+    paths: ['.github/workflows/atto-public-cache-parity.yml']
+permissions: {}
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Source-free capacity
+        run: node --version
+      - name: Verify exact public head and execute existing compiler cache fixtures
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          head=9e57110c89af2fc95e742abf689f2facdb425b1e
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git "$head:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$head"
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/compile-cached-scalar-unit.test.mjs)" = bb30c636452340f2384d5f56a43f2d0e51b24b97
+          test "$(git hash-object tests/incremental-session.test.mjs)" = c7f876531dc4d8f0359ffe5d09c9c341310cbfb1
+          node --test tests/compile-cached-scalar-unit.test.mjs tests/incremental-session.test.mjs
+          git diff --exit-code HEAD --
+  cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Source-free capacity
+        run: rustc --version && cargo --version
+      - name: Verify exact merged PR head and execute models
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          head=704f38bdccc452a9e0f6afbee9a638b7e81d901a
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-cli.git "$head:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$head"
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/linkage_stage_witness_reference.py)" = e5cdb60a48d32453b0640e1bff09f6d74f9f7e67
+          test "$(git hash-object tests/mixed_linkage_witness_reference.py)" = 3f7bca0ad71d588446296eff1eadc0ba0298558d
+          test "$(git hash-object tests/mixed_snapshot_model.py)" = 4faac6194784b72dfc285e6325e5079f229337eb
+          test "$(git hash-object tests/two_worker_publication_model.py)" = 5416e1b9eb9eee1da776e9eaaca1aeea209f6490
+          test "$(git hash-object tests/mixed-linkage-stage-v1.smt2)" = 78cc126ba138cc5e890ceddb318c4d3ea8d5cb6d
+          python3 tests/linkage_stage_witness_reference.py
+          python3 tests/mixed_linkage_witness_reference.py
+          python3 tests/mixed_snapshot_model.py
+          python3 tests/two_worker_publication_model.py
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq z3
+          timeout 60 z3 -smt2 tests/mixed-linkage-stage-v1.smt2 > "$RUNNER_TEMP/solver.log" 2> "$RUNNER_TEMP/stderr"
+          test ! -s "$RUNNER_TEMP/stderr"
+          printf '%s\n' static_edge_changes_link unsat embedded_change_invalidates_object unsat shared_import_change_invalidates_link unsat changed_artifact_invalidates_deployment unsat incomplete_witness_rejects_reuse unsat order_or_mode_changes_link unsat shared_body_update_control sat static_artifact_omission_mutant sat closure_omission_mutant sat > "$RUNNER_TEMP/expected"
+          sed -E 's/^[[:blank:]]+//;s/[[:blank:]]+$//' "$RUNNER_TEMP/solver.log" > "$RUNNER_TEMP/observed"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/observed"
+          cat "$RUNNER_TEMP/observed"
+          cargo test --locked -p oreslang-cli --test build_recipe_preview --test zed_closure_preview
+          git diff --exit-code HEAD --
