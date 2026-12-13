@@ -1,0 +1,39 @@
+name: Rust first-parent regression localization
+on:
+  push:
+    branches: ['ci/atto-rs-regression-bisection-20261213']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        head: [9a50ee5635e02d4bce78814b15882e30b1fb2f83, f1e72abdeca3713d18e18ad9ea3bd605988fca60, 1f15d9dba2781e3420aefc04365bbb53bec8ef20, c497d1009b1508fb7307d4de28d8eb4ba485468e, 17bb9ed096fe1326cf3178d1d81ce7f5390af9c3, 92b59e1dc4227ef206c7680f1d8d8b14d14c9c27]
+    steps:
+      - env:
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          set +e
+          cargo check --locked --offline --lib --message-format=json > "$RUNNER_TEMP/diag" 2> "$RUNNER_TEMP/stderr"
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/stderr"
+          python3 - "$RUNNER_TEMP/diag" "$status" <<'PY'
+          import sys,json
+          errors=[x['message'] for line in open(sys.argv[1]) if (x:=json.loads(line)).get('reason')=='compiler-message' and x['message']['level']=='error']
+          for e in errors: print(e.get('rendered') or e['message'])
+          print('REGRESSION_CHECK_ERRORS',len(errors),'exit',sys.argv[2])
+          assert int(sys.argv[2])==0 or errors, 'no compiler evidence'
+          PY
+          git diff --exit-code HEAD --
