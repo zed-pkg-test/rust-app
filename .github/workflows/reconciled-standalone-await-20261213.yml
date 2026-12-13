@@ -1,0 +1,57 @@
+name: Atto standalone await recovery
+on:
+  push:
+    branches: [qualify/reconciled-standalone-await-20261213]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Build exact library
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 40786e5bbfdccf6555e9c0a6823f6f70715640cb
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 40786e5bbfdccf6555e9c0a6823f6f70715640cb
+          test "$(git hash-object src/parser.rs)" = 48d266c78ea364cbe695378fa8a8551c9ae2acd9
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo build --lib --locked --offline
+      - name: Run original task guest tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          fail=0
+          for t in host_backed_task_v1 task_abi_v1; do
+            if rustc --edition=2021 --test "tests/$t.rs" --extern atto_compiler=target/debug/libatto_compiler.rlib -L dependency=target/debug/deps -o "$RUNNER_TEMP/$t" && "$RUNNER_TEMP/$t" --nocapture; then
+              echo "PROFILE_PASS $t"
+            else
+              echo "PROFILE_FAIL $t"
+              fail=1
+            fi
+          done
+          exit "$fail"
+      - name: Positive suspension and negative scalar and JS controls
+        if: success() || failure()
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/controls.rs" <<'RS'
+          fn main(){
+            let s="pub susp fnc main(): int { val n=40; await sleeper(1ms); return n+2; }";
+            let _=atto_compiler::compile(s).expect("positive suspension premise");
+            assert!(atto_compiler::compile_js(s).is_err());
+            assert!(atto_compiler::compile("pub susp fnc main(): int { val n=42; return await n; }").is_err());
+            assert!(atto_compiler::compile("pub fnc main(): int { await sleeper(1ms); return 42; }").is_err());
+            println!("EXPLICIT_SUSPENSION_CONTROLS_PASS");
+          }
+          RS
+          rustc --edition=2021 "$RUNNER_TEMP/controls.rs" --extern atto_compiler=target/debug/libatto_compiler.rlib -L dependency=target/debug/deps -o "$RUNNER_TEMP/controls"
+          "$RUNNER_TEMP/controls"
+      - name: Library regression replay
+        if: success() || failure()
+        working-directory: source
+        run: cargo test --lib --locked --offline
