@@ -1,0 +1,68 @@
+name: Atto three way scalar parity
+on:
+  push:
+    branches: [qualify/three-way-scalar-parity-20261213]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Build exact compiler revisions
+        run: |
+          set -euo pipefail
+          for pair in "rs 8f3c3674d1f471acc723b85360f3128203793a11" "llvm 211f7be6fbe3c7faa410c704c2f35dd1c0682bf6"; do
+            read -r kind sha <<< "$pair"
+            git init -q "$kind"
+            git -C "$kind" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$kind.git" "$sha"
+            git -C "$kind" checkout --detach FETCH_HEAD
+            test "$(git -C "$kind" rev-parse HEAD)" = "$sha"
+            git -C "$kind" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          done
+          (cd rs && cargo build --lib --locked --offline)
+          (cd llvm && cargo build --bin atto-llvm --locked --offline)
+      - name: Compare real Wasm and ESM and native guest execution
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/driver.rs" <<'RS'
+          fn main() {
+            let args:Vec<_>=std::env::args().collect();
+            let source=std::fs::read_to_string(&args[1]).unwrap();
+            let bytes=if args[3]=="js" {atto_compiler::compile_js(&source).map(String::into_bytes)} else {atto_compiler::compile(&source)};
+            match bytes {
+              Ok(b)=>std::fs::write(&args[2],b).unwrap(),
+              Err(e)=>{eprintln!("{e:?}");std::process::exit(1)}
+            }
+          }
+          RS
+          rustc --edition=2021 "$RUNNER_TEMP/driver.rs" --extern atto_compiler=rs/target/debug/libatto_compiler.rlib -L dependency=rs/target/debug/deps -o "$RUNNER_TEMP/compile"
+          python3 - <<'PY'
+          import pathlib,subprocess,os
+          p=pathlib.Path('cases');p.mkdir()
+          rust=str(pathlib.Path(os.environ['RUNNER_TEMP'])/'compile')
+          llvm=str(pathlib.Path('llvm/target/debug/atto-llvm').resolve())
+          driver=p/'run.mjs'
+          driver.write_text("import fs from 'node:fs'; import {pathToFileURL} from 'node:url';const [file,expected,mode]=process.argv.slice(2);const e=mode==='js'?(await import(pathToFileURL(file).href)).instantiate().exports:(await WebAssembly.instantiate(fs.readFileSync(file),{})).instance.exports;const r=e.main();if(String(r)!==expected||Number(e.panic_code.value)!==0)throw Error('unexpected '+String(r));")
+          n=0
+          for a in [-5,-1,0,1,5]:
+            for b in [-3,0,3]:
+              expected=a*b+42
+              src=p/f'case{n}.atto';src.write_text(f'pub fnc main(): int {{ val x = {a}; val y = {b}; return x*y+42; }}\n')
+              for mode,ext in [('wasm','.wasm'),('js','.mjs')]:
+                artifact=src.with_suffix(ext)
+                subprocess.run([rust,str(src),str(artifact),mode],check=True,timeout=30)
+                subprocess.run(['node',str(driver),str(artifact.resolve()),str(expected),mode],check=True,timeout=15)
+              native=src.with_suffix('.exe')
+              subprocess.run([llvm,str(src),'-o',str(native)],check=True,timeout=30)
+              assert subprocess.run([str(native.resolve())],timeout=15).returncode==expected
+              n+=1
+          for i,body in enumerate(['val x = 7; x = 8; return x;', 'return missing_symbol;']):
+            src=p/f'negative{i}.atto';src.write_text('pub fnc main(): int { '+body+' }\n')
+            for mode,ext in [('wasm','.wasm'),('js','.mjs'),('llvm','.exe')]:
+              artifact=src.with_suffix(ext)
+              args=[llvm,str(src),'-o',str(artifact)] if mode=='llvm' else [rust,str(src),str(artifact),mode]
+              r=subprocess.run(args,capture_output=True,timeout=30)
+              assert r.returncode!=0 and not artifact.exists(),(mode,body)
+          print(f'THREE_WAY_PARITY_PASS fixtures={n} guest_executions={n*3} negative_controls=6')
+          PY
