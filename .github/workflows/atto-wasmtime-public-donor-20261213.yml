@@ -1,0 +1,31 @@
+name: Atto Wasmtime public donor qualification
+on:
+  push:
+    branches: ['ci/atto-wasmtime-public-donor-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Qualify exact public Rust source and physical worker tail
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git a3cec3b504f4b9f763dc144a77a47d2cc1736252
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = a3cec3b504f4b9f763dc144a77a47d2cc1736252
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters src/pool_retirement_registry_v1.rs)" = 7920ca7d44efd161a316ac381abcc4fe1b61b077
+          test "$(git hash-object --no-filters tests/pool_owned_physical_tail_v1.rs)" = c9ea2d867d66c169c8494a2b2496faf1ab88a934
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2024 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" tests/pool_owned_physical_tail_v1.rs -o "$RUNNER_TEMP/tail"
+            timeout 120 "$RUNNER_TEMP/tail" --nocapture --test-threads=1 | tee "$RUNNER_TEMP/tail-$opt.log"
+            grep -F 'OWNED_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128' "$RUNNER_TEMP/tail-$opt.log"
+            grep -F 'OWNED_PHYSICAL_SEAL_PASS races=128' "$RUNNER_TEMP/tail-$opt.log"
+          done
+          git diff --exit-code HEAD --
