@@ -23,7 +23,7 @@ jobs:
           cd "$RUNNER_TEMP/atto"
           node --version
           npm --version
-          npm ci --ignore-scripts
+          node -e 'const p = require("./package.json"); for (const k of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]) if (Object.keys(p[k] || {}).length) throw Error("unqualified dependency installation"); if (+process.versions.node.split(".")[0] < 22) throw Error("Node 22+ required")'
           node --test tests/suspension-effect-admission.test.mjs tests/inline-task-cli.test.mjs tests/pipeline-conditional-receivers.test.mjs tests/pipeline-match-program-v2.test.mjs tests/typed-inline-task-profile-integration.test.mjs
           npm test
           git diff --exit-code HEAD --
