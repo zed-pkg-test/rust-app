@@ -1,0 +1,28 @@
+name: Public multi-output process recovery
+on:
+  push:
+    branches: ['ci/atto-public-multi-output-72-20261213']
+    paths: ['.github/workflows/atto-public-multi-output.yml']
+permissions: {}
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Source-free capacity
+        run: rustc --version && cargo --version
+      - name: Verify exact public source and run locked Rust previews
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          head=9fe569c17313f7d68ff82e026e2eb0c7bd04fb42
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-cli.git "$head:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$head"
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object crates/oreslang-cli/tests/build_multi_output_fs_preview.rs)" = 969fe792f04ef418aa52fbaaa73d33da8703a0a7
+          cargo test --locked -p oreslang-cli --test build_multi_output_fs_preview --test build_multi_output_model
+          git diff --exit-code HEAD --
