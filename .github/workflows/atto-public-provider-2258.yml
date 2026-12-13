@@ -1,0 +1,57 @@
+name: Public Atto provider exact head qualification
+on:
+  push:
+    branches: ['ci/atto-public-provider-2258-20261213']
+    paths: ['.github/workflows/atto-public-provider-2258.yml']
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          set -euo pipefail
+          printf '%s\n' 'int main(void){return 0;}' > "$RUNNER_TEMP/probe.c"
+          cc -Wall -Wextra -Werror "$RUNNER_TEMP/probe.c" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+  provider:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SOURCE_HEAD: bc6d7302dbb86a08b41e512394499fd7f06ca517
+      GIT_TERMINAL_PROMPT: '0'
+      LLVM_DIR: /usr/lib/llvm-18/lib/cmake/llvm
+    steps:
+      - name: Fetch and verify exact public source
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init
+          git config gc.auto 0
+          git config maintenance.auto false
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object tests/atto-provider-shared-i64.sh)" = c59911629ad87d0e03bef4a7eb31c5e9539c49ca
+          test "$(git hash-object tests/fixed-header-m1-fixture.sh)" = aa75146a440c2ae7da5c02c95bc24503ed73855a
+          bash -n tests/atto-provider-shared-i64.sh
+      - name: Build real compiler
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq llvm-18-dev clang-18 lld-18 libzstd-dev cmake file jq
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$LLVM_DIR"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc -j2
+      - name: Execute real Atto provider and consumers
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          bash tests/atto-provider-shared-i64.sh "$RUNNER_TEMP/build/oreslang-llvmc" /usr/bin/clang-18
+          bash tests/shared-link-m1-guest.sh "$RUNNER_TEMP/build/oreslang-llvmc" /usr/bin/clang-18
+          git diff --exit-code HEAD --
