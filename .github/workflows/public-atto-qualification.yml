@@ -1,7 +1,7 @@
 name: Public Atto Java native test suite repair
 on:
   push:
-    branches: [ci/atto-java-native-test-77574b1-20261213]
+    branches: [ci/atto-java-native-test-fd13267-20261213]
 permissions: {}
 jobs:
   witness:
@@ -13,10 +13,10 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 77574b11e258fd0ff1f95b0e4e02c9a6208f9946
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git fd13267c8ec3f79f73b7b7dfbde83b03f69a17c2
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 77574b11e258fd0ff1f95b0e4e02c9a6208f9946
-          test "$(git rev-parse HEAD^{tree})" = c9ef5d9d613f916eaef637d87c81218c046b5870
+          test "$(git rev-parse HEAD)" = fd13267c8ec3f79f73b7b7dfbde83b03f69a17c2
+          test "$(git rev-parse HEAD^{tree})" = b79a0cbf33d9a10ae3e634e781e9585d5e00b718
       - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
         with:
           version: '25.3'
@@ -26,5 +26,5 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          mvn -B -ntp -Dtest=ConcurrencyTestCommandTest,LinkedPublicClassFieldTypesTest,NativeTestingFrameworkTest test
+          mvn -B -ntp -Dtest=ConcurrencyTestCommandTest,LinkedPublicClassFieldTypesTest,NativeTestingFrameworkTest,BorrowedProjectionOwnedEscapeTest,HeapContainerBorrowParityTest test
           git diff --exit-code HEAD --
