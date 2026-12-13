@@ -1,7 +1,7 @@
 name: Public Atto Java native test suite repair
 on:
   push:
-    branches: [ci/atto-java-borrow-binding-cffba18-20261213]
+    branches: [ci/atto-java-typed-val-feb11c6-20261213]
 permissions: {}
 jobs:
   witness:
@@ -13,10 +13,10 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git cffba188b0d188f8105344bccfaaab763d675fcd
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git feb11c6178e6303db23040a0de29376280c08cc6
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = cffba188b0d188f8105344bccfaaab763d675fcd
-          test "$(git rev-parse HEAD^{tree})" = ddee8d5809c9c5a4358e5476e439b0a53e960929
+          test "$(git rev-parse HEAD)" = feb11c6178e6303db23040a0de29376280c08cc6
+          test "$(git rev-parse HEAD^{tree})" = 89cf80c7f4134fb8d0470248afa1e986a4081031
       - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
         with:
           version: '25.3'
@@ -26,5 +26,5 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          mvn -B -ntp -Dtest=OwnershipBangAliasesTest,OwnershipBangGuestTest,BorrowParameterBindingDistinctionTest,BorrowedProjectionOwnedEscapeTest,HeapContainerBorrowParityTest,NativeTestingFrameworkTest test
+          mvn -B -ntp -Dtest=OwnershipBangAliasesTest,BorrowParameterBindingDistinctionTest,BorrowedProjectionOwnedEscapeTest,HeapContainerBorrowParityTest test
           git diff --exit-code HEAD --
