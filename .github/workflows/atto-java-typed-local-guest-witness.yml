@@ -1,0 +1,93 @@
+name: Java shared typed local loan guest witness
+on:
+  push:
+    branches: [ci/public-java-typed-borrow-cc4e94f5-20261213]
+    paths: ['.github/workflows/atto-java-typed-local-guest-witness.yml']
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch two exact public source trees without credentials
+        run: |
+          set -euo pipefail
+          fetch_exact() {
+            local repo="$1" sha="$2" tree="$3" dir="$4"
+            mkdir "$dir"
+            git -C "$dir" init -q
+            GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/$repo.git" "$sha"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" rev-parse HEAD^{tree})" = "$tree"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-lang/atto-source.java cc4e94f5c1a7a79d11857343f32224f539a4f576 0b0dc1420fb3040459c8f979cc00f377bfbc4d52 "$RUNNER_TEMP/java"
+          fetch_exact atto-lang/atto-platform-conformance fabb235fdef2629463993d3cf316a3f4838c28a5 d97b79db512151e56e5d417ed1d348c203fa0833 "$RUNNER_TEMP/corpus"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Add separate witness adapter and execute real compiler and guest
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/java"
+          adapter=src/test/java/dev/oreslang/launcher/SharedTypedLocalBorrowCorpusWitnessTest.java
+          test ! -e "$adapter"
+          cat > "$adapter" <<'JAVA'
+          package dev.oreslang.launcher;
+          
+          import dev.oreslang.compiler.OresCompiler;
+          import dev.oreslang.parser.Parser;
+          import dev.oreslang.runtime.ExecutionProfile;
+          import dev.oreslang.runtime.IsolatePolicy;
+          import dev.oreslang.runtime.LinkedProgramRunner;
+          import java.io.ByteArrayOutputStream;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.Locale;
+          import org.junit.jupiter.api.Test;
+          import static org.junit.jupiter.api.Assertions.*;
+          
+          final class SharedTypedLocalBorrowCorpusWitnessTest {
+              private Path fixture(String name) {
+                  return Path.of(System.getProperty("atto.loan.corpus")).resolve(name);
+              }
+          
+              private void execute(String name) throws Exception {
+                  Path source = fixture(name);
+                  String text = Files.readString(source);
+                  assertDoesNotThrow(() -> OresCompiler.parseAndTypeCheck(text));
+                  var out = new ByteArrayOutputStream();
+                  var err = new ByteArrayOutputStream();
+                  var result = LinkedProgramRunner.runWithExitStatus(source, IsolatePolicy.developer(),
+                      ExecutionProfile.serverJit(), out, err);
+                  assertEquals(42, result.exitStatus(), name);
+                  assertEquals("", out.toString(java.nio.charset.StandardCharsets.UTF_8), name);
+                  System.out.println("ACTUAL_GUEST " + name + " exit=" + result.exitStatus());
+              }
+          
+              private void reject(String name, String expected) throws Exception {
+                  String text = Files.readString(fixture(name));
+                  assertDoesNotThrow(() -> Parser.parse(text), "parse success required before semantic rejection");
+                  var failure = assertThrows(IllegalArgumentException.class,
+                      () -> OresCompiler.parseAndTypeCheck(text), name);
+                  String msg = String.valueOf(failure.getMessage()).toLowerCase(Locale.ROOT);
+                  System.out.println("SEMANTIC_DIAGNOSTIC " + name + ": " + msg);
+                  assertTrue(msg.matches("(?s).*(" + expected + ").*"), msg);
+                  assertFalse(msg.matches("(?s).*(unsupported|not implemented|unexpected token|unknown identifier|unknown type).*"), msg);
+              }
+          
+              @Test void canonical() throws Exception { execute("pass/canonical.atto"); }
+              @Test void legacy() throws Exception { execute("pass/legacy.atto"); }
+              @Test void ownedEscape() throws Exception { reject("fail/owned-return.atto", "borrow|loan|ownership|owned|lifetime|move"); }
+              @Test void wrongReferent() throws Exception { reject("fail/wrong-referent.atto", "type mismatch|cannot assign|incompatible|expected.*loanitem|expected.*otheritem|cannot.*convert|nominal"); }
+              @Test void sharedWrite() throws Exception { reject("fail/shared-write.atto", "borrow|loan|read.only|immutable|mutability|cannot.*assign"); }
+          }
+          JAVA
+          echo "WITNESS_ADAPTER_BLOB=$(git hash-object "$adapter")"
+          mvn -B -ntp -Dtest=SharedTypedLocalBorrowCorpusWitnessTest -Datto.loan.corpus="$RUNNER_TEMP/corpus/fixtures/typed-local-borrow-v1" test
+          git diff --exit-code HEAD --
+          test "$(git -C "$RUNNER_TEMP/corpus" status --porcelain)" = ""
+          git log -1 --format='COMPILER_HEAD_TREE_AFTER %H %T'
