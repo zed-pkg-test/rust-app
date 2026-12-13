@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      SOURCE_HEAD: 2f1b763a41774bc97ea9819939c72866d5c6552e
+      SOURCE_HEAD: 9583163bfaef074b2882daa6ae73aac57cfb890f
       GIT_TERMINAL_PROMPT: '0'
     steps:
       - name: Verify exact public source
@@ -41,7 +41,7 @@ jobs:
           cd "$RUNNER_TEMP/source"
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends clang-19 llvm-19 llvm-19-dev cmake ninja-build libzstd-dev
-          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DATTO_TEST_INTERFACE_CONSUMER=ON -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
           cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
           rustc --edition=2021 -D warnings scripts/audit_no_gc_ir.rs -o "$RUNNER_TEMP/build/oreslang-no-gc-ir-audit"
       - name: Execute interface-slot mixed linkage
