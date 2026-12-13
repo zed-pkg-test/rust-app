@@ -1,0 +1,31 @@
+name: Atto exact multi-pool registry parity
+on:
+  push:
+    branches: [ci/atto-multipool-registry-20261213]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Test both exact public backend heads
+        run: |
+          set -euo pipefail
+          for pair in js:af0b54628320ec29da59946a7cb4c6596062ab71 wasm:91ea58e998e31e65f1277eea2ddd0b02e3e3fa60; do
+            backend="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$backend"
+            git -C "$backend" fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$sha"
+            git -C "$backend" checkout --detach FETCH_HEAD
+            test "$(git -C "$backend" rev-parse HEAD)" = "$sha"
+            git -C "$backend" log -1 --format='SOURCE_HEAD_TREE %H %T'
+            (cd "$backend" && timeout 90 node --test tests/pool-retirement-registry-v1.test.mjs tests/actor-pooled-io-association-v1.test.mjs tests/actor-pooled-io-v1.test.mjs tests/actor-pooled-io-close-v1.test.mjs tests/actor-pooled-io-release-v1.test.mjs) | tee "$RUNNER_TEMP/$backend.log"
+            grep -Fx '# PASS MULTIPOOL cases=64 completions=128 denials=896' "$RUNNER_TEMP/$backend.log"
+          done
+          for path in src/pool-retirement-registry-v1.mjs tests/pool-retirement-registry-v1.test.mjs .github/workflows/pool-retirement-registry-v1.yml; do
+            cmp "js/$path" "wasm/$path"
+          done
