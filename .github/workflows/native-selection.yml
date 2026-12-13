@@ -1,0 +1,21 @@
+name: Public native selection regression
+on:
+  push:
+    branches: [ci/zed-public-foreign-selection-20261213]
+permissions:
+  contents: read
+jobs:
+  selection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify public file and run isolated native selection tests
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/lib.rs)" = "2a395f3baef557c062dfbf7aa41889f9953270b9"
+          cargo generate-lockfile
+          sha256sum Cargo.lock
+          RUSTFLAGS="-D warnings" cargo test --locked
