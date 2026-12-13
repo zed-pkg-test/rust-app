@@ -1,0 +1,100 @@
+name: Java and native pool identity retirement
+on:
+  push:
+    branches: ['ci/retirement-identity-java-native-20261213']
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Execute Java pool retirement and prior smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 8b5a197dd2599816d5960e265bfb4dd8f90d1564
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 8b5a197dd2599816d5960e265bfb4dd8f90d1564
+          git fsck --full
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorPooledIoV1.java)" = 3909cbefc371b369dc61bbf738b68d0f801f9fb9
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorRetirementLedgerV1.java)" = 68103e006e0cd8760ce4b90b556d4f0b24b22366
+          test "$(git hash-object tests/ActorPooledIoReleaseV1Smoke.java)" = 8f49540e9c78b3dd54e15276546105fd19d04051
+          test "$(git hash-object tests/ActorPooledIoV1Smoke.java)" = 0e464a268f19572168625821a9875756d1510aa1
+          test "$(git hash-object tests/ActorPooledIoCloseV1Smoke.java)" = 3b4475c40d84a821c0a33d5d413b036e2333142d
+          export JAVA_HOME="${JAVA_HOME_21_X64:?JDK21 required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          mkdir "$RUNNER_TEMP/classes"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/ActorPooledIoV1.java src/main/java/dev/oreslang/runtime/ActorRetirementLedgerV1.java tests/ActorPooledIoReleaseV1Smoke.java tests/ActorPooledIoV1Smoke.java tests/ActorPooledIoCloseV1Smoke.java
+          for t in ActorPooledIoV1Smoke ActorPooledIoCloseV1Smoke ActorPooledIoReleaseV1Smoke; do
+            timeout 60 java -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime."$t" | tee "$RUNNER_TEMP/$t.log"
+          done
+          grep -Fx 'JAVA_POOL_ASSOCIATION_PASS|cases=128' "$RUNNER_TEMP/ActorPooledIoReleaseV1Smoke.log"
+          grep -Fx 'JAVA_POOL_RELEASE_PASS|cases=256' "$RUNNER_TEMP/ActorPooledIoReleaseV1Smoke.log"
+          timeout 60 java -Xint -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.ActorPooledIoReleaseV1Smoke | tee "$RUNNER_TEMP/interpreted.log"
+          grep -Fx 'JAVA_POOL_ASSOCIATION_PASS|cases=128' "$RUNNER_TEMP/interpreted.log"
+          git diff --exit-code HEAD --
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Execute exact native identity tests under GCC and Clang
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 100922434ff6d45416c86b6b350ba729ad608710
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 100922434ff6d45416c86b6b350ba729ad608710
+          git fsck --full
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/main/cpp/oreslang/runtime/ActorRetirementLedgerV1.hpp)" = bfed9aeef3de795750674cbe5762e7d07b080a01
+          test "$(git hash-object src/main/cpp/oreslang/runtime/ActorPooledIoV1.hpp)" = 4a074ad6dac2a73c6cb8f7a70e5408d913ffabf5
+          test "$(git hash-object tests/actor_pooled_io_release_v1_test.cpp)" = 80a2b680e04b8c537d5201a0814bb0c99aaf5e34
+          export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
+          for cxx in g++ clang++; do
+            "$cxx" --version
+            "$cxx" -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/main/cpp/oreslang/runtime tests/actor_pooled_io_release_v1_test.cpp -o "$RUNNER_TEMP/native"
+            timeout 60 "$RUNNER_TEMP/native" | tee "$RUNNER_TEMP/native.log"
+            grep -Fx 'NATIVE_POOL_ASSOCIATION_PASS|cases=128|aba=1' "$RUNNER_TEMP/native.log"
+            grep -Fx 'NATIVE_POOL_RELEASE_PASS|cases=256' "$RUNNER_TEMP/native.log"
+          done
+          git diff --exit-code HEAD --
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Execute exact native identity tests under GCC and Clang
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git 7fea8551cbc8c535ad94d930e24be73202d284ab
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 7fea8551cbc8c535ad94d930e24be73202d284ab
+          git fsck --full
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object runtime/ActorRetirementLedgerV1.hpp)" = bfed9aeef3de795750674cbe5762e7d07b080a01
+          test "$(git hash-object runtime/ActorPooledIoV1.hpp)" = 4a074ad6dac2a73c6cb8f7a70e5408d913ffabf5
+          test "$(git hash-object verification/actor_pooled_io_release_v1_test.cpp)" = 80a2b680e04b8c537d5201a0814bb0c99aaf5e34
+          export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
+          for cxx in g++ clang++; do
+            "$cxx" --version
+            "$cxx" -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -Iruntime verification/actor_pooled_io_release_v1_test.cpp -o "$RUNNER_TEMP/native"
+            timeout 60 "$RUNNER_TEMP/native" | tee "$RUNNER_TEMP/native.log"
+            grep -Fx 'NATIVE_POOL_ASSOCIATION_PASS|cases=128|aba=1' "$RUNNER_TEMP/native.log"
+            grep -Fx 'NATIVE_POOL_RELEASE_PASS|cases=256' "$RUNNER_TEMP/native.log"
+          done
+          git diff --exit-code HEAD --
