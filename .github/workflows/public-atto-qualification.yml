@@ -1,7 +1,7 @@
 name: Public Atto Java native test suite repair
 on:
   push:
-    branches: [ci/atto-java-callback-8df6fe8-20261213]
+    branches: [ci/atto-java-borrow-binding-6156eb3-20261213]
 permissions: {}
 jobs:
   witness:
@@ -13,10 +13,10 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 8df6fe8e0f946bd07ca5cc8cc03cfdd1fbd6e0ba
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 6156eb3d3490aa98aafb0bd662fe5b39a23346b1
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 8df6fe8e0f946bd07ca5cc8cc03cfdd1fbd6e0ba
-          test "$(git rev-parse HEAD^{tree})" = cf60b314fee17d006dd93b01139940b223918525
+          test "$(git rev-parse HEAD)" = 6156eb3d3490aa98aafb0bd662fe5b39a23346b1
+          test "$(git rev-parse HEAD^{tree})" = c3685510fb18657bedc71deacdda5e799d2f3b97
       - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
         with:
           version: '25.3'
@@ -26,5 +26,5 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          mvn -B -ntp -Dtest=NativeTestingFrameworkTest#linkedNamedCallbackReturnsDeclaredOutcome,CallableSemanticsTest,NamedCallableBindingSignatureTest,LinkedPublicClassFieldTypesTest test
+          mvn -B -ntp -Dtest=OwnershipBangAliasesTest,OwnershipBangGuestTest,BorrowParameterBindingDistinctionTest,BorrowedProjectionOwnedEscapeTest,HeapContainerBorrowParityTest,NativeTestingFrameworkTest test
           git diff --exit-code HEAD --
