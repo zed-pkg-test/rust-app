@@ -38,15 +38,18 @@ jobs:
           mkdir -p "$RUNNER_TEMP/atto-public-llvm"
           cd "$RUNNER_TEMP/atto-public-llvm"
           git init
-          git -c credential.helper= -c http.extraheader= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git "$EXPECTED_HEAD"
+          git config gc.auto 0
+          git config maintenance.auto false
+          git -c credential.helper= -c http.extraheader= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git "$EXPECTED_HEAD:refs/heads/qual-pr"
           git -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           git fsck --no-dangling
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test -z "$(git status --porcelain)"
           git ls-tree -r HEAD | wc -l
-          git -c credential.helper= -c http.extraheader= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git "$EXPECTED_MAIN"
-          test "$(git rev-parse FETCH_HEAD)" = "$EXPECTED_MAIN"
+          git -c credential.helper= -c http.extraheader= fetch --no-tags https://github.com/atto-lang/atto-source.llvm.git "$EXPECTED_MAIN:refs/heads/qual-main"
+          test "$(git rev-parse refs/heads/qual-main)" = "$EXPECTED_MAIN"
+          test "$(git rev-parse refs/heads/qual-pr)" = "$EXPECTED_HEAD"
           git -c core.hooksPath=/dev/null checkout --detach "$EXPECTED_MAIN"
           git -c user.name=CI -c user.email=ci@example.invalid -c core.hooksPath=/dev/null merge --no-edit --no-ff "$EXPECTED_HEAD"
           test "$(git rev-parse HEAD^1)" = "$EXPECTED_MAIN"
