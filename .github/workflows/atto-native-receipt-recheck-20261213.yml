@@ -40,13 +40,18 @@ jobs:
           set -euo pipefail
           cd "$(mktemp -d)"
           git init -q
-          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=2 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$CANDIDATE"
-          git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$CANDIDATE"
-          test "$(git rev-parse HEAD^1)" = "$BASE"
-          test "$(git rev-parse HEAD^2)" = "$HEAD"
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=64 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$BASE" "$HEAD"
+          git checkout --detach "$BASE"
+          test "$(git rev-parse HEAD)" = "$BASE"
+          git cat-file -e "$HEAD^{commit}"
           git fsck --full --no-dangling
-          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git -c user.name=qualification -c user.email=qualification@example.invalid merge --no-commit --no-ff "$HEAD"
+          test "$(git rev-parse MERGE_HEAD)" = "$HEAD"
+          tree="$(git write-tree)"
+          printf 'TESTED_BASE_HEAD_TREE %s %s %s\n' "$BASE" "$HEAD" "$tree"
+          printf '%s\n' ".github/workflows/pool-multi-lease.yml" ".github/workflows/pool-receipt-product.yml" "$TESTS/pool_multi_lease_test.cpp" "$TESTS/pool_receipt_product_test.cpp" | sort > "$RUNNER_TEMP/expected-paths"
+          git diff --cached --name-only | sort > "$RUNNER_TEMP/actual-paths"
+          diff -u "$RUNNER_TEMP/expected-paths" "$RUNNER_TEMP/actual-paths"
           test "$(git hash-object "$TESTS/pool_receipt_product_test.cpp")" = 2761d154aaabf5ad125f5c344743cfbafc64fe46
           test "$(git hash-object "$TESTS/pool_multi_lease_test.cpp")" = 0ca00fadf4c0c262219f4d2d6a8554d3c1de1576
           for cxx in g++ clang++; do
@@ -62,5 +67,7 @@ jobs:
           clang++ -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -I"$INC" "$TESTS/pool_receipt_product_test.cpp" -o "$RUNNER_TEMP/test-san"
           timeout 90 "$RUNNER_TEMP/test-san" | tee "$RUNNER_TEMP/san.log"
           grep -Fx 'NATIVE_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' "$RUNNER_TEMP/san.log"
-          git diff --exit-code HEAD --
-          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          git diff --exit-code --
+          test "$(git write-tree)" = "$tree"
+          test -z "$(git ls-files --others --exclude-standard)"
+          printf 'EXECUTED_BASE_HEAD_TREE %s %s %s\n' "$BASE" "$HEAD" "$tree"
