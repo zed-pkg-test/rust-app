@@ -1,0 +1,52 @@
+name: Exact joined pool Loom and owned worker main
+on:
+  push:
+    branches: [ci/joined-loom-worker-nonstart-1984-1005]
+    paths: ['.github/workflows/joined-loom-worker-main.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Execute exact public main revisions
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          for backend in rs cranelift; do
+            if [[ "$backend" == rs ]]; then head=4073e3c43400b4c66783fcb000adf82bf6d540ab; else head=2a11627767bd3e7d3aa90ea934dbab18920828b4; fi
+            mkdir "$RUNNER_TEMP/$backend"
+            cd "$RUNNER_TEMP/$backend"
+            git init -q
+            GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$head"
+            git -c core.autocrlf=false checkout --detach FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "$head"
+            git fsck --full --no-dangling
+            git log -1 --format='SOURCE_HEAD_TREE %H %T'
+            test "$(git hash-object --no-filters src/pool_retirement_registry_v1.rs)" = 7920ca7d44efd161a316ac381abcc4fe1b61b077
+            test "$(git hash-object --no-filters verification/loom-ledger/tests/owned_physical_pool.rs)" = 160760e4c04597c04225f2c25eea89f499e575da
+            test "$(git hash-object --no-filters verification/loom-ledger/Cargo.lock)" = 2b4a4cc3548b5d85134dddfff19655f81b779622
+            test "$(git hash-object --no-filters verification/loom-ledger/Cargo.toml)" = 215474eb15117e7796d329cfc213842ac0a9ada2
+            test "$(git hash-object --no-filters tests/pool_owned_physical_tail_v1.rs)" = c9ea2d867d66c169c8494a2b2496faf1ab88a934
+            test "$(git hash-object --no-filters src/protocol_physical_bridge_v1.rs)" = 058bf9491ce67f47aa172e775f52b625e2ce6f9a
+            test "$(git hash-object --no-filters src/protocol_session_ledger_v1.rs)" = b9ef5552e3ed064e25b45271a00cdbbb1e0d484c
+            test "$(git hash-object --no-filters src/physical_receipt_registry_v1.rs)" = fe7cf10a181f432eaa154a7f2820127075246e01
+            test "$(git hash-object --no-filters tests/protocol_physical_bridge_v1.rs)" = 63c6445e5e526ac79e37437b94adddd80d62925f
+            timeout 300 cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test owned_physical_pool -- --test-threads=1 --nocapture | tee "$RUNNER_TEMP/$backend.loom"
+            grep -F 'test result: ok.' "$RUNNER_TEMP/$backend.loom"
+            rustc --edition=2024 --test -D warnings -C overflow-checks=yes tests/pool_owned_physical_tail_v1.rs -o "$RUNNER_TEMP/tail"
+            timeout 120 "$RUNNER_TEMP/tail" --test-threads=1 --nocapture | tee "$RUNNER_TEMP/$backend.tail"
+            grep -F 'OWNED_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128' "$RUNNER_TEMP/$backend.tail"
+            grep -F 'OWNED_PHYSICAL_SEAL_PASS races=128' "$RUNNER_TEMP/$backend.tail"
+            rustc --edition=2024 --test -D warnings -C overflow-checks=yes tests/protocol_physical_bridge_v1.rs -o "$RUNNER_TEMP/bridge"
+            timeout 120 "$RUNNER_TEMP/bridge" --test-threads=1 --nocapture | tee "$RUNNER_TEMP/$backend.bridge"
+            grep -F 'PASS owned worker joins=2 HOST_ONLY' "$RUNNER_TEMP/$backend.bridge"
+            grep -F 'PASS combined drain claim/join races=128 HOST_ONLY' "$RUNNER_TEMP/$backend.bridge"
+            grep -F 'OWNED_WORKER_NONSTART_PASS cases=2 injected=yes' "$RUNNER_TEMP/$backend.bridge"
+            timeout 300 cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test protocol_physical_bridge -- --test-threads=1 --nocapture | tee "$RUNNER_TEMP/$backend.bridge-loom"
+            grep -F 'test result: ok.' "$RUNNER_TEMP/$backend.bridge-loom"
+            git diff --exit-code HEAD --
+            echo "JOINED_LOOM_WORKER_ALL_EXECUTED backend=$backend"
+          done
