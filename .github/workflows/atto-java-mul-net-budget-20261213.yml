@@ -1,0 +1,78 @@
+name: Atto public real guest replay
+on:
+  push:
+    branches: ['ci/atto-java-mul-net-budget-20261213']
+permissions: {}
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Execute actual guest multiplication tests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=062ab526ae4a741cb0cc34af7971260319620014
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/test/java/dev/oreslang/TypedMulTrapPlan.java)" = 108fa45c3e82583b36cbe35f45fff83337ca7fe6
+          test "$(git hash-object src/test/java/dev/oreslang/TypedMulTrapMatrixTest.java)" = b8f50fe151d67b6bae84f42cb04157de95240d31
+          mkdir "$RUNNER_TEMP/typed-plan"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/typed-plan" src/test/java/dev/oreslang/TypedMulTrapPlan.java
+          java -cp "$RUNNER_TEMP/typed-plan" dev.oreslang.TypedMulTrapPlan
+          java -Xint -cp "$RUNNER_TEMP/typed-plan" dev.oreslang.TypedMulTrapPlan
+          rm -f target/surefire-reports/TEST-dev.oreslang.TypedMulTrapMatrixTest.xml
+          mvn -B -ntp -Dtest=TypedMulTrapMatrixTest -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true test | tee "$RUNNER_TEMP/typed-mul.log"
+          grep -Fx 'JAVA_TYPED_MUL_TRAP_PASS spelling=trap values=99 overflows=70' "$RUNNER_TEMP/typed-mul.log"
+          grep -Fx 'JAVA_TYPED_MUL_TRAP_PASS spelling=trap! values=99 overflows=70' "$RUNNER_TEMP/typed-mul.log"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          r = ET.parse('target/surefire-reports/TEST-dev.oreslang.TypedMulTrapMatrixTest.xml').getroot()
+          assert (r.get('tests'), r.get('failures'), r.get('errors'), r.get('skipped')) == ('3','0','0','0')
+          assert {x.get('name') for x in r.findall('testcase')} == {'ordinaryTrap','bangTrap','panicRemainsTerminal'}
+          PY
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo 'JAVA_TYPED_MUL_TRAP_GUEST_PASS cases=338 terminal_control=1 NativeAOT=NOT_EXECUTED'
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compile and execute actual NativeAOT byte budget guest
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=6650ca0618a047471b2fc873c5e1ee8c41157568
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/atto_libraries/net_shared_byte_budget.atto)" = a57a95919fcaf5114d1032d46de3d358d1fd112b
+          { printf 'define module byte_budget as\n'; cat vendor/atto-stdlib/upstream/stdlib/core/byte_budget.atto; printf 'end\n'; } | cmp - stdlib/core/byte_budget.atto
+          printf '%s\n' '3114bd9b4d15ec8088d1a1b8d4f1411e65e4aa7a4766cf624529c6e3feb58e2e  vendor/atto-stdlib/upstream/stdlib/core/byte_budget.atto' '862f0393fab9df148f376cc84ed27e10cf68082a8899e2ba67e600d561e3b31a  stdlib/core/byte_budget.atto' | sha256sum -c -
+          dotnet publish compiler/Ores.Net.Compiler -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/compiler" -warnaserror
+          bash verification/assert-linux-native-release.sh "$RUNNER_TEMP/compiler/oresnet"
+          "$RUNNER_TEMP/compiler/oresnet" compile-modules tests/atto_libraries/net_shared_byte_budget.atto --root tests/atto_libraries --out "$RUNNER_TEMP/generated/OresGenerated.dll"
+          dotnet publish host/Ores.Net.NativeHost -c Release -r linux-x64 -p:PublishAot=true -p:GeneratedAssembly="$RUNNER_TEMP/generated/OresGenerated.dll" -o "$RUNNER_TEMP/app" -warnaserror
+          bash verification/assert-linux-native-release.sh "$RUNNER_TEMP/app/oreslang-app"
+          result="$("$RUNNER_TEMP/app/oreslang-app" 2>"$RUNNER_TEMP/guest.stderr")"
+          test "$result" = 42
+          test ! -s "$RUNNER_TEMP/guest.stderr"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+          echo SHARED_BYTE_BUDGET_NATIVE_PASS
