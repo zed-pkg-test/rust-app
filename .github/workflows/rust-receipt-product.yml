@@ -1,0 +1,45 @@
+name: Exact public Rust receipt product
+on:
+  push:
+    branches: [ci/rust-receipt-product-1973-998]
+    paths: ['.github/workflows/rust-receipt-product.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Run exact public receipt product
+        run: |
+          set -euo pipefail
+          rustc --version
+          for backend in rs cranelift; do
+            if [[ "$backend" == rs ]]; then
+              head=1b66501bcaa78322816ac730a2f8ddf5c435d614
+            else
+              head=949c4131de759b14276136167fb96bf39bf6b4fd
+            fi
+            mkdir "$RUNNER_TEMP/$backend"
+            cd "$RUNNER_TEMP/$backend"
+            git init -q
+            GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$head"
+            git -c core.autocrlf=false checkout --detach FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "$head"
+            git fsck --full --no-dangling
+            git log -1 --format='SOURCE_HEAD_TREE %H %T'
+            test "$(git hash-object --no-filters src/pool_retirement_registry_v1.rs)" = c3c4591546d212608931b896601c42265a3cee26
+            test "$(git hash-object --no-filters src/physical_receipt_registry_v1.rs)" = d69d65fe66674e8d845705f7dbcf00a84a3fb14d
+            test "$(git hash-object --no-filters tests/pool_physical_receipt_product_v1.rs)" = 8e0bb18a989e6b85c7c02e56b8516a027d90646e
+            for opt in 0 3; do
+              rustc --edition=2021 --test -D warnings -C opt-level="$opt" -C overflow-checks=yes tests/pool_physical_receipt_product_v1.rs -o "$RUNNER_TEMP/product"
+              if ! timeout 120 "$RUNNER_TEMP/product" --nocapture --test-threads=1 > "$RUNNER_TEMP/result" 2> "$RUNNER_TEMP/panic.log"; then
+                tail -100 "$RUNNER_TEMP/result"; tail -100 "$RUNNER_TEMP/panic.log"; exit 1
+              fi
+              cat "$RUNNER_TEMP/result"
+              grep -F 'RUST_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040' "$RUNNER_TEMP/result"
+              grep -F 'RUST_RECEIPT_QUARANTINE_PASS cases=64' "$RUNNER_TEMP/result"
+            done
+            git diff --exit-code HEAD --
+            echo "RUST_RECEIPT_PRODUCT_ALL_EXECUTED backend=$backend"
+          done
