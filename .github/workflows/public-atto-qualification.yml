@@ -1,30 +1,29 @@
-name: Public Atto Java native test suite repair
+name: Public Atto JS suspension admission qualification
 on:
   push:
-    branches: [ci/atto-java-native-test-edea623-20261213]
+    branches: [ci/atto-js-suspension-fa2c510-20261213]
 permissions: {}
 jobs:
   witness:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - name: Verify exact public source
         run: |
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git edea623f70c3570ff01ba0311ea215ae09645d77
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git fa2c510851065622c50e180f855a3e493cafdf6a
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = edea623f70c3570ff01ba0311ea215ae09645d77
-          test "$(git rev-parse HEAD^{tree})" = 2d1a83b2f6d1042484c80da41eef52f65e1f90f6
-      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
-        with:
-          version: '25.3'
-          distribution: graalvm
-          java-version: '25'
-      - name: Run actual native test launcher and seeded property regressions
+          test "$(git rev-parse HEAD)" = fa2c510851065622c50e180f855a3e493cafdf6a
+          test "$(git rev-parse HEAD^{tree})" = e01c85d31b7bfe14592a6aa401fd01f4d20cbd50
+      - name: Execute focused and full JS tests
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          mvn -B -ntp -Dtest=ConcurrencyTestCommandTest,LinkedPublicClassFieldTypesTest,NativeTestingFrameworkTest,BorrowedProjectionOwnedEscapeTest,HeapContainerBorrowParityTest test
+          node --version
+          npm --version
+          npm ci --ignore-scripts
+          node --test tests/suspension-effect-admission.test.mjs tests/inline-task-cli.test.mjs tests/pipeline-conditional-receivers.test.mjs tests/pipeline-match-program-v2.test.mjs tests/typed-inline-task-profile-integration.test.mjs
+          npm test
           git diff --exit-code HEAD --
