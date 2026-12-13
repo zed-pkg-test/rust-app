@@ -15,8 +15,8 @@ jobs:
             tree: b48815b9c3e8eb5f3a57d0d3b8fc9f748dca2f3b
           - lane: struct-regressions
             repository: atto-source.llvm
-            commit: eccd77a07a400dd054f691a42e07025b253602b1
-            tree: 6ee72c9d227a366fafc5d0a5f2e171a4dababeeb
+            commit: d79d0b444a59067e6418ad17891c29984f94a51e
+            tree: 252504dfe797688236b5554fdac894bf00719ce8
           - lane: integrity-symbolic
             repository: atto-target-profiles
             commit: 352183155a6f7557d6326cc647024e6035294924
