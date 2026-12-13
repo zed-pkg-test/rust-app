@@ -1,7 +1,7 @@
-name: Java physical channel preflight exact public source
+name: Java native hook self-join exact public source
 on:
   push:
-    branches: ['ci/java-channel-preflight-20261213']
+    branches: ['ci/java-native-hook-self-join-20261213']
 permissions:
   contents: read
 jobs:
@@ -16,21 +16,22 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 4444bc6e9836ffaf0a32745f1bdeabf54537fd97
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git d1339874bce843437cdd660dc03520d15e4448a3
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 4444bc6e9836ffaf0a32745f1bdeabf54537fd97
+          test "$(git rev-parse HEAD)" = d1339874bce843437cdd660dc03520d15e4448a3
           git fsck --full
           test -z "$(git status --porcelain)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorRuntime.java)" = b050411817116636d35708b71abb9eb219bbf1aa
-          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorPhysicalChannelLease.java)" = 4305b3f569b0f62a00b3c48470a01addffb303b5
-          test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalChannelLeaseTest.java)" = 420ea063480dc995d1ef8c7f85405001bd5acd2a
-          test "$(git hash-object .github/workflows/actor-host-physical-retirement.yml)" = c509c0cf8020af4ad545e8904de67dbd949b7602
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/AsyncNativeIo.java)" = 177e22b0b02f92728f6f5978f820b4a8571abcde
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/AsyncNativeIoTest.java)" = cfc1aa245ad6f147e284c0c7eca4eb15bac85bd3
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorRuntime.java)" = 1aa0cf08a253d3521eafa034aef382fa5ee77311
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorPhysicalChannelLease.java)" = b95c8e288315dd40e6a13efded256f573cb2c762
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalChannelLeaseTest.java)" = 1aeb18940507ac343317e6e4fc6be10a495f8d17
           export JAVA_HOME="${JAVA_HOME_25_X64:?JDK 25 required}"
           export PATH="$JAVA_HOME/bin:$PATH"
           java -version
           mvn -B -ntp -Dores.runtime.carriers=native -Dtest=AsyncNativeIoTest,AsyncNativePhysicalReceiptTest,ActorPhysicalChannelLeaseTest,ActorPhysicalRetirementDifferentialTest,ActorPhysicalRetirementRegistryTest,ActorCleanRetirementClaimTest -DfailIfNoTests=true test
-          for pair in AsyncNativeIoTest:31 AsyncNativePhysicalReceiptTest:2 ActorPhysicalChannelLeaseTest:3 ActorPhysicalRetirementDifferentialTest:1 ActorPhysicalRetirementRegistryTest:3 ActorCleanRetirementClaimTest:5; do
+          for pair in AsyncNativeIoTest:32 AsyncNativePhysicalReceiptTest:2 ActorPhysicalChannelLeaseTest:2 ActorPhysicalRetirementDifferentialTest:1 ActorPhysicalRetirementRegistryTest:3 ActorCleanRetirementClaimTest:5; do
             name="${pair%:*}"; count="${pair#*:}"
             report="target/surefire-reports/TEST-dev.oreslang.runtime.$name.xml"
             test -s "$report"
