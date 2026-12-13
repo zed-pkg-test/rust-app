@@ -1,19 +1,22 @@
-name: Public Atto Rust checked-wake recovery
+name: Public Atto Rust current-main integration
 on:
   push:
-    branches: [ci/atto-rs-checked-wakes-f937c03-20261213]
+    branches: [ci/atto-rs-integration-ae176d5-20261213]
 permissions: {}
 jobs:
-  build:
+  integration:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - lane: recovery
-            commit: f937c03ba659328854a6e7864f52f6bd1deeab94
-            tree: b39c737defa308f92d3481309b44ec2c0ee79b1c
+          - lane: baseline
+            commit: 92b59e1dc4227ef206c7680f1d8d8b14d14c9c27
+            tree: 5567af840346e3ee41bff683ab12859f1d55e80b
+          - lane: checked-wake
+            commit: ae176d50f2cc7d67fd7ef4f4810d800546f6a0e0
+            tree: aaf2bf96a2a4bbd5f144a4f98ba42e52fb6bda53
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       EXPECTED_HEAD: ${{ matrix.commit }}
       EXPECTED_TREE: ${{ matrix.tree }}
@@ -27,22 +30,17 @@ jobs:
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
-      - name: Compile library
+      - name: Check compiler and all configured test targets
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          rustc --version
           cargo check --locked --lib
-      - name: Run focused compiler regressions and real guests
+          cargo test --locked --no-run
+      - name: Run complete configured suite
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          cargo test --locked --lib
-          cargo test --locked --test task_checked_wake_epoch --test task_abi_v1 --test host_backed_task_v1
-          cargo test --locked --test struct_with_members_target --test struct_with_js_target
-          cargo build --locked --bin attoc
-          ATTOC=./target/debug/attoc node tests/struct_with_value_guest.mjs
-          ATTOC=./target/debug/attoc ATTO_STRUCT_TARGET=js node tests/struct_with_value_guest.mjs
+          cargo test --locked --no-fail-fast
       - name: Verify tracked source
         if: always()
         run: git -C "$RUNNER_TEMP/atto" diff --exit-code HEAD --
