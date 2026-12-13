@@ -1,0 +1,31 @@
+name: Public stage witness reference
+on:
+  push:
+    branches: ['ci/atto-public-stage-witness-62-20261213']
+    paths: ['.github/workflows/atto-public-stage-witness.yml']
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Source-free capacity probe
+        run: python3 -c 'assert 20+22==42'
+      - name: Verify and execute exact public stage witness reference
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git config gc.auto 0
+          git config maintenance.auto false
+          export GIT_TERMINAL_PROMPT=0
+          head=b1b72ef219f7a6dd023c3755d3d11cbd6c6ba1a3
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-cli.git "$head:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$head"
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/linkage_stage_witness_reference.py)" = e5cdb60a48d32453b0640e1bff09f6d74f9f7e67
+          python3 tests/linkage_stage_witness_reference.py
+          git diff --exit-code HEAD --
