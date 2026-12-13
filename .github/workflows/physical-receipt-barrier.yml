@@ -1,7 +1,7 @@
 name: Java physical receipt barrier exact public source
 on:
   push:
-    branches: ['ci/java-physical-receipt-barrier-20261213']
+    branches: ['ci/java-physical-receipt-barrier-retest-20261213']
 permissions:
   contents: read
 jobs:
@@ -16,15 +16,15 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 147e314ea723a9fe9e27d822f509849a97d85375
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git a63b32ea9ecceebe52d43779c394bd548ff162a2
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 147e314ea723a9fe9e27d822f509849a97d85375
+          test "$(git rev-parse HEAD)" = a63b32ea9ecceebe52d43779c394bd548ff162a2
           git fsck --full
           test -z "$(git status --porcelain)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorRuntime.java)" = c0634787b3c22567b0ce695b0af6b4f2f698c168
           test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorPhysicalRetirementRegistry.java)" = 15513be17976255f01886b383919ce325061d7d9
-          test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalRetirementRegistryTest.java)" = 17ae1657fade9f778e73c1d90599fe8d46a24a68
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalRetirementRegistryTest.java)" = df653da63654da816c00c9983e45019b39e1ebfa
           test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorCleanRetirementClaimTest.java)" = e3f203f111e548361c518d4da2b238f4549835f2
           export JAVA_HOME="${JAVA_HOME_25_X64:?JDK 25 required}"
           export PATH="$JAVA_HOME/bin:$PATH"
