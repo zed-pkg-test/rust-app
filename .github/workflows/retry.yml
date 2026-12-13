@@ -1,0 +1,19 @@
+name: Public Atto retry ranking
+on:
+  push:
+    branches: [ci/public-atto-retry-rank-20261213]
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git hash-object retry.rs)" = "a06a9326755c21302dde5f425cac3a7fef0c872c"
+          rustc --edition=2021 --test -D warnings retry.rs -o "$RUNNER_TEMP/retry"
+          "$RUNNER_TEMP/retry" --nocapture
