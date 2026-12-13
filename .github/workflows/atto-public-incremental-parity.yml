@@ -1,0 +1,80 @@
+name: Public native incremental compiler parity
+on:
+  push:
+    branches: ['ci/atto-public-incremental-parity-20261213']
+    paths: ['.github/workflows/atto-public-incremental-parity.yml']
+permissions: {}
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.forge
+            head: d22dbb6100f75df30647dac2e36d2f469478a195
+          - repo: atto-source.cranelift
+            head: d2456cd6f21473a2d02369a68b296fac06f35d20
+          - repo: atto-source.rs
+            head: 6ced90bca6592d3863f5ce44694f08484dcc37d4
+    env:
+      SOURCE_REPO: ${{ matrix.repo }}
+      SOURCE_HEAD: ${{ matrix.head }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Source-free capacity
+        run: c++ --version && rustc --version
+      - name: Verify immutable public source
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git config gc.auto 0
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$SOURCE_REPO.git" "$SOURCE_HEAD:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute existing backend-specific incremental tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          case "$SOURCE_REPO" in
+            atto-source.forge)
+              test "$(git hash-object .github/workflows/incremental-session-candidate.yml)" = 3ff15fa9ead632ef728280378832b65523bcb24e
+              c++ -std=c++20 -I. -Iinclude compiler/frontend.cpp compiler/ir.cpp codegen/native.cpp tests/incremental_session.cpp -o "$RUNNER_TEMP/session"
+              "$RUNNER_TEMP/session" "$RUNNER_TEMP/cold.s" "$RUNNER_TEMP/edit.s"
+              printf '%s\n' '#include <stdint.h>' 'extern int64_t oresforge_entry(int64_t);' 'int main(void){return (int)oresforge_entry(41);}' > "$RUNNER_TEMP/host.c"
+              for lane in cold edit; do
+                cc "$RUNNER_TEMP/host.c" "$RUNNER_TEMP/$lane.s" -o "$RUNNER_TEMP/$lane"
+                rc=0; "$RUNNER_TEMP/$lane" || rc=$?
+                if test "$lane" = cold; then test "$rc" = 42; else test "$rc" = 43; fi
+                echo "FORGE_INCREMENTAL_NATIVE|$lane|$rc"
+              done
+              c++ -std=c++20 -I. -Iinclude compiler/frontend.cpp compiler/ir.cpp codegen/native.cpp compiler/cache_envelope.cpp compiler/call_native.cpp compiler/persistent_assembly.cpp tests/persistent_assembly_api.cpp -lcrypto -o "$RUNNER_TEMP/api"
+              mkdir -m 700 "$RUNNER_TEMP/cache"
+              compiler="$(sha256sum "$RUNNER_TEMP/api" | cut -d' ' -f1)"
+              for lane in cold warm edit; do
+                "$RUNNER_TEMP/api" "$RUNNER_TEMP/cache" "$lane" "$compiler" "$RUNNER_TEMP/api-$lane.s"
+                cc "$RUNNER_TEMP/host.c" "$RUNNER_TEMP/api-$lane.s" -o "$RUNNER_TEMP/api-$lane"
+                rc=0; "$RUNNER_TEMP/api-$lane" || rc=$?
+                if test "$lane" = edit; then test "$rc" = 43; else test "$rc" = 42; fi
+                echo "FORGE_PERSISTENT_NATIVE|$lane|$rc"
+              done
+              cmp "$RUNNER_TEMP/api-cold.s" "$RUNNER_TEMP/api-warm.s"
+              ;;
+            atto-source.cranelift)
+              test "$(git hash-object .github/workflows/incremental-session-candidate.yml)" = 96d7101c0738b89ec07d7c401e83677945320c60
+              cargo test --color never --locked --bin orescranelift incremental_object_tests::exact_native_object_reuse -- --nocapture | tee "$RUNNER_TEMP/native.log"
+              grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed;' "$RUNNER_TEMP/native.log"
+              cargo test --color never --locked --lib incremental_object::tests:: -- --nocapture | tee "$RUNNER_TEMP/object.log"
+              grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed;' "$RUNNER_TEMP/object.log"
+              ;;
+            atto-source.rs)
+              test "$(git hash-object tests/incremental_build.rs)" = 86eb1b5b8077d172cb394e38143ba9d117206890
+              cargo test --locked --test incremental_build -- --nocapture
+              ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code HEAD --
