@@ -1,0 +1,28 @@
+name: LLVM mixed provider current compiler
+on:
+  push:
+    branches: ['ci/atto-llvm-mixed-2267-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 6e4478daaa73611d6c23d8a22ec6bf14d20a1b98
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6e4478daaa73611d6c23d8a22ec6bf14d20a1b98
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/mixed_atto_provider_linkage.py)" = 301dbe722832fe911368aec1e38b6ebf636f3474
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq llvm-18-dev clang-18 lld-18 libzstd-dev cmake file jq
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc -j2
+          python3 tests/mixed_atto_provider_linkage.py --compiler "$RUNNER_TEMP/build/oreslang-llvmc" --clang /usr/bin/clang-18 | tee "$RUNNER_TEMP/result"
+          grep -Fx 'MIXED_ATTO_PROVIDER_PASS initial=42 shared_update=43 static_before_relink=43 static_after_relink=45 stable_artifacts=6 consumer_recompiles=0 consumer_relinks=1' "$RUNNER_TEMP/result"
+          git diff --exit-code HEAD --
