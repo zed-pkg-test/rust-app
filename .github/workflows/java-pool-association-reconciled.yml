@@ -1,0 +1,38 @@
+name: Java opaque association exact public source
+on:
+  push:
+    branches: ['ci/java-pool-association-3692-d566ffa']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public checkout and host regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git d566ffa70cbb2f495c8b92fad8dc0e3507957a44
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d566ffa70cbb2f495c8b92fad8dc0e3507957a44
+          test "$(git rev-parse 'HEAD^{tree}')" = 1522519a082f74e61c80f727e07d6633a3413c9e
+          git fsck --full
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorRetirementLedgerV1.java)" = 3058736ce9fa6ab002faff0b2c7aa2312629bcb8
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorIoExecutionV1.java)" = f7e9d2b3aac45c935d4c3d5441e113a088a856f1
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorPooledIoV1.java)" = 2318576e298d31f52e75d0e51974a1513d871f1d
+          test "$(git hash-object tests/ActorPooledIoReleaseV1Smoke.java)" = 8f49540e9c78b3dd54e15276546105fd19d04051
+          export JAVA_HOME="${JAVA_HOME_21_X64:?JDK 21 required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          mkdir "$RUNNER_TEMP/classes"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/ActorRetirementLedgerV1.java src/main/java/dev/oreslang/runtime/ActorIoExecutionV1.java src/main/java/dev/oreslang/runtime/ActorPooledIoV1.java tests/ActorPooledIoReleaseV1Smoke.java tests/ActorPooledCompositionSmoke.java tests/ActorPooledIoCloseV1Smoke.java
+          for mode in -Xint -Xmixed; do
+            for t in ActorPooledCompositionSmoke ActorPooledIoCloseV1Smoke ActorPooledIoReleaseV1Smoke; do
+              timeout 120 java "$mode" -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime."$t"
+            done
+          done
+          echo JAVA_RECONCILED_ASSOCIATION_PASS
