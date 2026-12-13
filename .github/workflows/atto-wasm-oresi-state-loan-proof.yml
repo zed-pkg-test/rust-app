@@ -1,0 +1,46 @@
+name: Wasm interface golden and loan bitvector proof
+on:
+  push:
+    branches: ['ci/atto-wasm-oresi-state-loan-proof-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.wasm
+            head: fe98a0309640604097fdfbb4891416a4223939dd
+          - repo: atto-spec
+            head: 6857a0d010fa9f4d6fc18b73391e1745e86265cc
+    steps:
+      - env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if [[ "$REPO" == atto-source.wasm ]]; then
+            test "$(git hash-object tests/oresi_fixture_reference.test.mjs)" = df107ac59028a9350336a8161f6e556549627de6
+            node --test tests/oresi_fixture_reference.test.mjs
+          else
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends z3
+            z3 --version
+            timeout 30 z3 -smt2 tests/state-loan-effect-refinement-v1.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/stderr"
+            test ! -s "$RUNNER_TEMP/stderr"
+            sed -E 's/^[[:blank:]]+//;s/[[:blank:]]+$//' "$RUNNER_TEMP/actual" > "$RUNNER_TEMP/observed"
+            printf '%s\n' mask_refines_reference unsat read_implies_write_admission unsat subset_preserves_admission unsat unknown_rejected unsat io_rejected unsat write_only_control sat missing_io_mask_mutant sat unknown_mask_mutant sat > "$RUNNER_TEMP/expected"
+            diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/observed"
+            cat "$RUNNER_TEMP/observed"
+          fi
+          git diff --exit-code HEAD --
