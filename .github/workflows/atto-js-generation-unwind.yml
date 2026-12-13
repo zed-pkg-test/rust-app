@@ -1,0 +1,30 @@
+name: Atto JavaScript queued unwind exact-source
+on:
+  push:
+    branches: [ci/atto-js-generation-unwind-20261213]
+permissions:
+  contents: read
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Execute exact production host fence and regression suite
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.js.git 6eb5482b0584364ca6321f4992ce9a987934551d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6eb5482b0584364ca6321f4992ce9a987934551d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/actor-generation-fence.mjs)" = 13a75affc510f269c46dcfadf4215ff70885e629
+          test "$(git hash-object tests/actor-generation-commit-unwind.test.mjs)" = ebd6b338345f7b51c901eee520a5a03b94d578d9
+          node --test tests/actor-generation-commit-unwind.test.mjs tests/actor-generation-queued-replay.test.mjs tests/actor-generation-replacement.test.mjs tests/terminal-drain-product.test.mjs | tee "$RUNNER_TEMP/result"
+          grep -Fx '# PASS GENERATION_COMMIT_UNWIND schedules=128 callbacks=192 denials=128 nested_denials=384 unwinds=64' "$RUNNER_TEMP/result"
+          grep -Fx '# PASS QUEUED_GENERATION schedules=100 probes=320 callbacks=160 denials=160' "$RUNNER_TEMP/result"
+          grep -Fx '# PASS REPLACEMENT schedules=108 probes=1296 callbacks=216 denials=1080 equal_foreign=216' "$RUNNER_TEMP/result"
+          grep -Fx '# PASS PRODUCT schedules=14406 steps=28812 commutations=4802' "$RUNNER_TEMP/result"
