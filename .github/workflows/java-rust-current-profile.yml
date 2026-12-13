@@ -1,0 +1,51 @@
+name: Java and Rust current compiler profiles
+on:
+  push:
+    branches: ['ci/java3594-rust1927-current-head']
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Exact source and canonical parser and routing guests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 9f9154ca2aa6f6dc58cf95c0b409ab0c72ff2630
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 9f9154ca2aa6f6dc58cf95c0b409ab0c72ff2630
+          test "$(git rev-parse 'HEAD^{tree}')" = 2e55bf44db1b6de625c8d22f3ec8c384b60d162c
+          git fsck --full
+          export JAVA_HOME="${JAVA_HOME_25_X64:?JDK 25 required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -ntp -Dtest=AttoCanonicalAsyncModifierTest,AttoStdlibDeployRouteGuestTest test
+          for t in AttoCanonicalAsyncModifierTest AttoStdlibDeployRouteGuestTest; do
+            test -s "target/surefire-reports/TEST-dev.oreslang.$t.xml"
+            grep -F 'failures="0"' "target/surefire-reports/TEST-dev.oreslang.$t.xml"
+            grep -F 'errors="0"' "target/surefire-reports/TEST-dev.oreslang.$t.xml"
+            grep -F 'skipped="0"' "target/surefire-reports/TEST-dev.oreslang.$t.xml"
+          done
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Exact source and emitted Wasm checks
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git b401d1dd6080a7ef392dd63ed14e56b552249bfb
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = b401d1dd6080a7ef392dd63ed14e56b552249bfb
+          test "$(git rev-parse 'HEAD^{tree}')" = facff36522794d754ddc07962aa165b5ca5a2d6b
+          git fsck --full
+          rustup toolchain install 1.85.1 --profile minimal --component clippy
+          node --version
+          cargo +1.85.1 test --locked --test task_checked_wake_epoch -- --nocapture
+          cargo +1.85.1 test --locked --test actor_protocol_typestate_source
+          cargo +1.85.1 clippy --locked --lib --bin attoc --test task_checked_wake_epoch -- -D warnings
