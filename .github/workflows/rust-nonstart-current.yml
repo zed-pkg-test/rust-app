@@ -1,0 +1,26 @@
+name: Rust nonstart current source
+on:
+  push:
+    branches: ['ci/rust-nonstart-1984-65ab7d4']
+permissions:
+  contents: read
+jobs:
+  bridge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact source bridge and Loom
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 65ab7d46dd3f67697608febd2599ca9a677b1b8e
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 65ab7d46dd3f67697608febd2599ca9a677b1b8e
+          test "$(git rev-parse 'HEAD^{tree}')" = 686b90a95526423183fd9d25d959da9eae48a08c
+          git fsck --full
+          rustc --edition 2021 --test -D warnings -C overflow-checks=yes tests/protocol_physical_bridge_v1.rs -o "$RUNNER_TEMP/bridge"
+          timeout 120 "$RUNNER_TEMP/bridge" --nocapture --test-threads=1 | tee "$RUNNER_TEMP/bridge.log"
+          grep -F 'OWNED_WORKER_NONSTART_PASS cases=2 injected=yes' "$RUNNER_TEMP/bridge.log"
+          cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test protocol_physical_bridge -- --test-threads=1 --nocapture
