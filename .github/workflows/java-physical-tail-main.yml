@@ -1,0 +1,52 @@
+name: Exact public Java physical tail current main
+on:
+  push:
+    branches: [ci/java-physical-tail-main-9043bbbe]
+    paths: ['.github/workflows/java-physical-tail-main.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Execute exact public Java main host suites
+        run: |
+          set -euo pipefail
+          head=9043bbbe6957170129f1887729b63fb189b61788
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git init -q
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$head"
+          git -c core.autocrlf=false checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          root=src/main/java/dev/oreslang/runtime
+          test "$(git hash-object --no-filters "$root/ActorRetirementLedgerV1.java")" = 3058736ce9fa6ab002faff0b2c7aa2312629bcb8
+          test "$(git hash-object --no-filters "$root/ActorPooledIoV1.java")" = f5c562e0fbf1c50905114897e57549f661901e81
+          test "$(git hash-object --no-filters "$root/PoolRetirementRegistryV1.java")" = 68fadb2e0d66db9aba13c64c3a4bc5bc1b6eb980
+          test "$(git hash-object --no-filters tests/PoolPhysicalTailV1Smoke.java)" = 7b3b057afcc9c1af42ecd6362de8904091966f5a
+          test "$(git hash-object --no-filters tests/PoolRetirementRegistryV1Smoke.java)" = c5b8f21c30e4597f5e84234ade5694c784db28ad
+          test "$(git hash-object --no-filters tests/ActorPooledAssociationSmoke.java)" = 0abe2219bf03a274eed7adc4822c65447a56021a
+          test "$(git hash-object --no-filters tests/ActorPooledCompositionSmoke.java)" = 50a90f2aa8198e4a1b85bf8b2d57e3e6f4ddb09d
+          test "$(git hash-object --no-filters tests/ActorPooledIoV1Smoke.java)" = 0e464a268f19572168625821a9875756d1510aa1
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/pooled" "$root"/{ActorRetirementLedgerV1,ActorPooledIoV1,PoolRetirementRegistryV1}.java tests/{PoolPhysicalTailV1Smoke,PoolRetirementRegistryV1Smoke,ActorPooledAssociationSmoke,ActorPooledCompositionSmoke,ActorPooledIoV1Smoke}.java
+          for mode in jit int; do
+            opts=()
+            if [[ "$mode" == int ]]; then opts=(-Xint); fi
+            for test in PoolPhysicalTailV1Smoke PoolRetirementRegistryV1Smoke ActorPooledAssociationSmoke ActorPooledCompositionSmoke ActorPooledIoV1Smoke; do
+              timeout 90 java "${opts[@]}" -cp "$RUNNER_TEMP/pooled" "dev.oreslang.runtime.$test"
+            done | tee "$RUNNER_TEMP/$mode.log"
+            grep -Fx 'JAVA_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128 seal_races=128' "$RUNNER_TEMP/$mode.log"
+            grep -Fx 'JAVA_MULTIPOOL_PASS cases=64 completions=128 fatal_debt=1' "$RUNNER_TEMP/$mode.log"
+            grep -Fx 'JAVA_POOL_ASSOCIATION_PASS cases=256 guest=no' "$RUNNER_TEMP/$mode.log"
+            grep -Fx 'JAVA_POOL_RELEASE_PASS' "$RUNNER_TEMP/$mode.log"
+            grep -Fx 'POOLED_COMPOSITION_PASS cases=256 guest=no' "$RUNNER_TEMP/$mode.log"
+            grep -Fx 'JAVA_POOLED_IO_PASS|reuse=8192|pipe_reads=128|settlement_races=128' "$RUNNER_TEMP/$mode.log"
+          done
+          git diff --exit-code HEAD --
+          echo JAVA_PHYSICAL_MAIN_ALL_EXECUTED
