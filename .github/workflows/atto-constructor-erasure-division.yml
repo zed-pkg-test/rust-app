@@ -1,0 +1,76 @@
+name: Constructor, release erasure and widened division qualification
+on:
+  push:
+    branches: ['ci/atto-constructor-erasure-division-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.js
+            head: 428d49c632dfc2759986f4121c5a80e2518480e7
+          - repo: atto-platform-conformance
+            head: d10a248e168fd53067bb8d70e0480927607491f0
+          - repo: atto-source.cranelift
+            head: 0ec3cff2bb0366dfa1779005d078d28efa09120b
+    steps:
+      - env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          case "$REPO" in
+            atto-source.js)
+              node --test tests/attached-struct-two-join-refinement.test.mjs tests/attached-struct-branch-three-fields.test.mjs
+              ;;
+            atto-platform-conformance)
+              test "$(git hash-object formal/property-release-erasure-model.mjs)" = e00522f97394c66e0e27eba97f3bd15bf468caf3
+              node formal/property-release-erasure-model.mjs
+              ;;
+            atto-source.cranelift)
+              cargo test --locked namespace_provider::tests -- --nocapture
+              cargo build --locked --bin orescranelift
+              work="$(mktemp -d)"
+              printf '%s\n' 'namespace billing;' 'pub fnc value(int x, int y): int { return x/y; }' | target/debug/orescranelift emit-qualified-provider-object-v1 pkg 1.0.0 billing value 2 > "$work/provider.o"
+              test -s "$work/provider.o"
+              for opt in 0 2; do
+                cc -std=c11 -Wall -Wextra -Werror -O"$opt" -fsanitize=undefined -fno-sanitize-recover=all tests/fixtures/qualified_provider_division.c "$work/provider.o" -o "$work/guest"
+                actual="$("$work/guest")"
+                test "$actual" = 'QUALIFIED_PROVIDER_DIVISION_NATIVE_PASS cases=432 success=393 zero=36 overflow=3'
+                echo "$actual O$opt"
+                cc -std=c11 -Wall -Wextra -Werror -O"$opt" -fsanitize=undefined -fno-sanitize-recover=all tests/fixtures/qualified_provider_division_widened.c "$work/provider.o" -o "$work/widened"
+                "$work/widened" | tee "$work/widened.log"
+                grep -Ex 'QUALIFIED_DIVISION_WIDENED_PASS cases=98304 success=[0-9]+ overflow=[0-9]+ zero=[0-9]+ controls=5' "$work/widened.log"
+              done
+              for invalid in 'x//y' 'x/*y*/' 'x*/y' 'x/y; return 0' 'x/z' 'x/'; do
+                printf 'namespace billing;\npub fnc value(int x, int y): int { return %s; }\n' "$invalid" > "$work/invalid"
+                rc=0
+                target/debug/orescranelift emit-qualified-provider-object-v1 pkg 1.0.0 billing value 2 < "$work/invalid" > "$work/denied.o" 2> "$work/denied.err" || rc=$?
+                test "$rc" -eq 1
+                test ! -s "$work/denied.o"
+                test -s "$work/denied.err"
+              done
+              echo QUALIFIED_PROVIDER_DENIAL_PASS cases=6
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends z3
+              timeout 90 z3 verification/formal/signed-i8-domain-widened-division.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/stderr"
+              test ! -s "$RUNNER_TEMP/stderr"
+              printf '%s\n' unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+              diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+              cat "$RUNNER_TEMP/actual"
+              ;;
+            *) exit 1;;
+          esac
+          git diff --exit-code HEAD --
