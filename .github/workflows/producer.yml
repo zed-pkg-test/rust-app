@@ -1,7 +1,7 @@
 name: Public Atto Rust compiler producer guest qualification
 on:
   push:
-    branches: [ci/public-rust-current-main-recovery-20261213]
+    branches: [ci/public-rust-recovery-candidate-20261213]
 permissions:
   contents: read
 jobs:
@@ -17,18 +17,19 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q "$RUNNER_TEMP/source"
-          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 92b59e1dc4227ef206c7680f1d8d8b14d14c9c27
+          git -C "$RUNNER_TEMP/source" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git d463df04f814074eb532e757c0ee33b1a1353943
           git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
           cd "$RUNNER_TEMP/source"
-          test "$(git rev-parse HEAD)" = "92b59e1dc4227ef206c7680f1d8d8b14d14c9c27"
+          test "$(git rev-parse HEAD)" = "d463df04f814074eb532e757c0ee33b1a1353943"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object --no-filters 'Cargo.toml')" = "577945043217d3f659e4cd854739273b1dd936f6"
+          test "$(git hash-object --no-filters 'Cargo.toml')" = "a91810b8431c8127f4119058b16d783789f56bb8"
           test "$(git hash-object --no-filters 'Cargo.lock')" = "387853d3838d48e0c89d77fbecfcd41d53fbd4ca"
-          test "$(git hash-object --no-filters 'src/lexer.rs')" = "422024b577de067d8ad232b483a9614d0f46f03b"
+          test "$(git hash-object --no-filters 'src/lexer.rs')" = "93322d4f2a55bcbb24e3f852b74a030a4c903f2f"
           test "$(git hash-object --no-filters 'tests/browser/checked-scalar-esm.test.mjs')" = "f2d6960c01fa252cd412b804c7394bf0309546c9"
           test "$(git hash-object --no-filters 'tests/fixtures/line-ending-guest-v1.json')" = "8502f060767c510d3552545a8110489fc63c76dc"
           rustup target add wasm32-unknown-unknown
           rustc --version
+          cargo test --locked --lib
           cargo build --locked --release --lib --target wasm32-unknown-unknown
           export ATTO_COMPILER_WASM="$PWD/target/wasm32-unknown-unknown/release/atto_compiler.wasm"
           test -s "$ATTO_COMPILER_WASM"
