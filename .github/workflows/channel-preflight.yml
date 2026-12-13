@@ -1,0 +1,40 @@
+name: Java physical channel preflight exact public source
+on:
+  push:
+    branches: ['ci/java-channel-preflight-20261213']
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact head and run retirement regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 4444bc6e9836ffaf0a32745f1bdeabf54537fd97
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4444bc6e9836ffaf0a32745f1bdeabf54537fd97
+          git fsck --full
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorRuntime.java)" = b050411817116636d35708b71abb9eb219bbf1aa
+          test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorPhysicalChannelLease.java)" = 4305b3f569b0f62a00b3c48470a01addffb303b5
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalChannelLeaseTest.java)" = 420ea063480dc995d1ef8c7f85405001bd5acd2a
+          test "$(git hash-object .github/workflows/actor-host-physical-retirement.yml)" = c509c0cf8020af4ad545e8904de67dbd949b7602
+          export JAVA_HOME="${JAVA_HOME_25_X64:?JDK 25 required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          mvn -B -ntp -Dores.runtime.carriers=native -Dtest=AsyncNativeIoTest,AsyncNativePhysicalReceiptTest,ActorPhysicalChannelLeaseTest,ActorPhysicalRetirementDifferentialTest,ActorPhysicalRetirementRegistryTest,ActorCleanRetirementClaimTest -DfailIfNoTests=true test
+          for pair in AsyncNativeIoTest:31 AsyncNativePhysicalReceiptTest:2 ActorPhysicalChannelLeaseTest:3 ActorPhysicalRetirementDifferentialTest:1 ActorPhysicalRetirementRegistryTest:3 ActorCleanRetirementClaimTest:5; do
+            name="${pair%:*}"; count="${pair#*:}"
+            report="target/surefire-reports/TEST-dev.oreslang.runtime.$name.xml"
+            test -s "$report"
+            grep -F "tests=\"$count\"" "$report"
+            for marker in 'failures="0"' 'errors="0"' 'skipped="0"'; do grep -F "$marker" "$report"; done
+          done
+          git diff --exit-code HEAD --
