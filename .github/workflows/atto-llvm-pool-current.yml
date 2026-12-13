@@ -1,0 +1,29 @@
+name: Exact pool identity parity
+on:
+  push:
+    branches: [ci/atto-llvm-pool-current-main-20261213]
+permissions:
+  contents: read
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Compile and exercise actual pool and ledger
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git e71d8d8a8198d44833d8e3c61796b7893da5a462
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = e71d8d8a8198d44833d8e3c61796b7893da5a462
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for cxx in g++ clang++; do
+            for test in actor_pooled_io_v1_test actor_pooled_composition_test actor_pooled_io_release_v1_test; do
+              "$cxx" -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/main/cpp/oreslang/runtime tests/"$test.cpp" -o "$RUNNER_TEMP/test"
+              timeout 90 "$RUNNER_TEMP/test"
+            done
+          done
