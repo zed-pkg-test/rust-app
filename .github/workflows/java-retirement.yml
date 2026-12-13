@@ -1,0 +1,61 @@
+name: Public Java retirement current-main qualification
+on:
+  push:
+    branches: [ci/public-java-retirement-main-20261213]
+permissions:
+  contents: read
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch exact public revision without credentials
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git -c credential.helper= clone --no-checkout --filter=blob:none https://github.com/atto-lang/atto-source.java.git "$RUNNER_TEMP/public-source"
+          cd "$RUNNER_TEMP/public-source"
+          git checkout --detach 3254b266b00e7efea7a7230631175ad34ad0d7f0
+          test "$(git rev-parse HEAD)" = "3254b266b00e7efea7a7230631175ad34ad0d7f0"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object 'verification/terminal-drain/claim-publication-model.mjs')" = "9d240cd324b0d3e354c16e7476af1da4aa9908b6"
+          test "$(git hash-object 'verification/terminal-drain/two-worker-wait-publication.mjs')" = "02146db57120066f8956cc457de490f572a6a6ed"
+          node verification/terminal-drain/claim-publication-model.mjs
+          node verification/terminal-drain/two-worker-wait-publication.mjs
+  jvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: 'graalvm'
+      - name: Build and execute exact public current-main retirement tests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git -c credential.helper= clone --no-checkout --filter=blob:none https://github.com/atto-lang/atto-source.java.git "$RUNNER_TEMP/public-source"
+          cd "$RUNNER_TEMP/public-source"
+          git checkout --detach 3254b266b00e7efea7a7230631175ad34ad0d7f0
+          test "$(git rev-parse HEAD)" = "3254b266b00e7efea7a7230631175ad34ad0d7f0"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object 'src/main/java/dev/oreslang/runtime/ActorRuntime.java')" = "b050411817116636d35708b71abb9eb219bbf1aa"
+          test "$(git hash-object 'src/test/java/dev/oreslang/runtime/ActorCleanRetirementClaimTest.java')" = "e3f203f111e548361c518d4da2b238f4549835f2"
+          test "$(git hash-object 'verification/terminal-drain/claim-publication-model.mjs')" = "9d240cd324b0d3e354c16e7476af1da4aa9908b6"
+          test "$(git hash-object 'verification/terminal-drain/two-worker-wait-publication.mjs')" = "02146db57120066f8956cc457de490f572a6a6ed"
+          test "$(git hash-object 'pom.xml')" = "5f0a4e925be47e5d7cedda1e7901835012e7d4b9"
+          java -version
+          mvn -B -ntp -Dores.runtime.carriers=native -Dtest=ActorCleanRetirementClaimTest -DfailIfNoTests=true test
+          report=target/surefire-reports/TEST-dev.oreslang.runtime.ActorCleanRetirementClaimTest.xml
+          test -s "$report"
+          grep -F 'name="successfulRetirementIsBoundToExactHandleAndClaimedOnce"' "$report"
+          grep -F 'name="cleanupFailureCannotAuthorizeRelease"' "$report"
+          grep -F 'name="actorCodeCannotClaimHostRetirement"' "$report"
+          grep -F 'name="hostClaimWaitsForCleanupAndCannotBeReplayed"' "$report"
+          grep -F 'name="failedCleanupNeverPublishesClaimEvenAfterBarrier"' "$report"
+          grep -F 'tests="5"' "$report"
+          grep -F 'failures="0"' "$report"
+          grep -F 'errors="0"' "$report"
+          grep -F 'skipped="0"' "$report"
+          echo 'EXECUTED_JAVA clean retirement host claim tests=5'
