@@ -1,25 +1,47 @@
-name: Public Atto JS three-field constructor verification
+name: Public Atto Rust regression localization
 on:
   push:
-    branches: [ci/atto-js-three-fields-122a716-20261213]
+    branches: [ci/atto-rs-first-parent-regression-20261213]
 permissions: {}
 jobs:
-  oracle:
+  check:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - lane: first-return
+            commit: c497d1009b1508fb7307d4de28d8eb4ba485468e
+            tree: 91778e98a66d10ddf2a5f27bd4da8b10540f53be
+          - lane: inline-receiver
+            commit: f2fd23375d3e76b643f5eee90055559d7ca1caba
+            tree: 3b86e84b031dab58c10a247fd69ab6be03a7228d
+          - lane: routine
+            commit: 17bb9ed096fe1326cf3178d1d81ce7f5390af9c3
+            tree: 558ca280c419124aeb0d7abbcd2f7cfda62b6b03
+          - lane: incremental
+            commit: c68168524e1712325b683ca825d963312928a947
+            tree: d42022c8cd92ff305c287e3413a411267f05f36c
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      EXPECTED_HEAD: ${{ matrix.commit }}
+      EXPECTED_TREE: ${{ matrix.tree }}
     steps:
-      - name: Verify exact public source
+      - name: Verify exact public historical revision
         run: |
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 122a716803b8342d77bda96a4866049cbecdd158
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED_HEAD"
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 122a716803b8342d77bda96a4866049cbecdd158
-          test "$(git rev-parse HEAD^{tree})" = b6d1e1818a07c12eeb4db95575974b05b74b0e75
-      - name: Execute production-linked reference and prior constructor regression
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+      - name: Compile library at historical revision
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          node --test tests/attached-struct-branch-three-fields.test.mjs tests/attached-struct-branch-init.test.mjs
-          git diff --exit-code HEAD --
+          cargo check --locked --lib
+      - name: Verify tracked source
+        if: always()
+        run: git -C "$RUNNER_TEMP/atto" diff --exit-code HEAD --
