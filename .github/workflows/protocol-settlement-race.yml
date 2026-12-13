@@ -1,0 +1,35 @@
+name: Protocol reply cleanup races
+on:
+  push:
+    branches: ['ci/protocol-settlement-race-20261213']
+    paths: ['.github/workflows/protocol-settlement-race.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 183da561c944a9b54dff331c988d0218b65dbc0b
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 183da561c944a9b54dff331c988d0218b65dbc0b
+          test "$(git rev-parse HEAD^{tree})" = 113df80d96ad2d6057ba9fba816f80aeae136caa
+          test "$(git hash-object --no-filters tests/protocol_cfg_ledger_failure.rs)" = 25592697e8c1c680b25f745cd7fc7c40675c9b30
+          test "$(git hash-object --no-filters verification/loom-ledger/tests/protocol_session.rs)" = 362aa1b77dc8045e56539d4594925720122826ad
+      - name: Execute actual CFG ledger regressions and barrier races
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test protocol_settlement_ir_v1 --test protocol_cfg_ledger_failure --test protocol_unary_cfg_v1 --test protocol_unary_plan_v1 --test actor_protocol_typestate_source --test protocol_source_plan_ledger -- --nocapture
+      - name: Model check actual ledger mutex
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test protocol_session -- --test-threads=1 --nocapture
+          git diff --quiet
