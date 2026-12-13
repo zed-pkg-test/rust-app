@@ -1,0 +1,47 @@
+name: Atto reconciled emitter qualification
+on:
+  push:
+    branches: [qualify/reconciled-emitter-20261213]
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git ce8197b53f97af9913f787623e8901bc30e927b1
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = ce8197b53f97af9913f787623e8901bc30e927b1
+          test "$(git hash-object src/wasm.rs)" = 87eea2cb9bc94e13c0ff28dabeffa0e0cb96a261
+          test "$(git hash-object src/check.rs)" = 381c0a43bb1c666feac4c98b004e608a990f40e1
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo check --lib --locked --offline
+      - name: Execute actual library regressions
+        working-directory: source
+        run: cargo test --lib --locked --offline
+      - name: Check registered targets
+        if: success() || failure()
+        working-directory: source
+        run: cargo check --all-targets --locked --offline
+      - name: Execute registered arithmetic and task regression targets
+        if: success() || failure()
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import tomllib,subprocess
+          with open('Cargo.toml','rb') as f: manifest=tomllib.load(f)
+          names=[t['name'] for t in manifest.get('test',[]) if any(s in t['name'] for s in ('integer_remainder','task_abi','return_first','try_keyword'))]
+          print('REGISTERED_FOCUSED_TARGETS',names,flush=True)
+          assert names
+          failed=[]
+          for n in names:
+              if subprocess.call(['cargo','test','--locked','--offline','--test',n]): failed.append(n)
+          print('FOCUSED_FAILURES',failed)
+          assert not failed
+          PY
