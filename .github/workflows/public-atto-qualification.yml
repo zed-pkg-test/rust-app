@@ -1,7 +1,7 @@
 name: Public Atto trailing effects reference qualification
 on:
   push:
-    branches: [ci/atto-trailing-effects-models-0bee7f2-20261213]
+    branches: [ci/atto-bounded-models-22a8da5-20261213]
 permissions: {}
 jobs:
   models:
@@ -13,13 +13,13 @@ jobs:
           set -euo pipefail
           git init "$RUNNER_TEMP/atto"
           cd "$RUNNER_TEMP/atto"
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 0bee7f2a08dfa69995c8e4853a61c9afecc9660d
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 22a8da5e69e2b0d07cc4400716ad221496904ef6
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 0bee7f2a08dfa69995c8e4853a61c9afecc9660d
-          test "$(git rev-parse HEAD^{tree})" = fec9e47941e9f84c3cade2f880c522fddcedbf4e
+          test "$(git rev-parse HEAD)" = 22a8da5e69e2b0d07cc4400716ad221496904ef6
+          test "$(git rev-parse HEAD^{tree})" = 38a9d7839d54f553e8e10f0764e304fbd08a242f
       - name: Execute all reference models and registry assertions
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
-          node --test tests/trailing-effects-dual-session-model.test.mjs tests/trailing-effects-mailbox-progress-model.test.mjs tests/trailing-effects-progress-model.test.mjs tests/trailing-effects-progress-v1-registry.test.mjs tests/trailing-effects-ranked-lock-model.test.mjs
+          node --test tests/trailing-effects-dual-session-model.test.mjs tests/trailing-effects-mailbox-progress-model.test.mjs tests/trailing-effects-progress-model.test.mjs tests/trailing-effects-three-task-rank-model.test.mjs tests/trailing-effects-ranked-lock-model.test.mjs
           git diff --exit-code HEAD --
