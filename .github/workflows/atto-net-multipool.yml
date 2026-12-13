@@ -1,0 +1,32 @@
+name: Exact .NET multi-pool retirement and NativeAOT
+on:
+  push:
+    branches: [ci/atto-net-multipool-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Managed and native execution
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.net.git 2242d04afcaa775e5bfc96244678096113ccefa8
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 2242d04afcaa775e5bfc96244678096113ccefa8
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          p=verification/PoolRetirementRegistryV1Smoke/PoolRetirementRegistryV1Smoke.csproj
+          for mode in Debug Release; do
+            timeout 120 dotnet run --project "$p" -c "$mode" | tee "$RUNNER_TEMP/result"
+            grep -Fx 'NET_MULTIPOOL_PASS cases=64 completions=128 admission_races=128 abandoned=1 worker_fault=1' "$RUNNER_TEMP/result"
+          done
+          dotnet publish "$p" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/PoolRetirementRegistryV1Smoke" | grep -F 'ELF 64-bit'
+          timeout 90 "$RUNNER_TEMP/native/PoolRetirementRegistryV1Smoke" | tee "$RUNNER_TEMP/result"
+          grep -Fx 'NET_MULTIPOOL_PASS cases=64 completions=128 admission_races=128 abandoned=1 worker_fault=1' "$RUNNER_TEMP/result"
