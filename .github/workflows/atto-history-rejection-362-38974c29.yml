@@ -1,0 +1,26 @@
+name: Atto public exact-head rejection history qualification
+on:
+  push:
+    branches: [ci/atto-history-rejection-362-38974c29]
+permissions:
+  contents: read
+jobs:
+  history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: 38974c29882a13a1c7ece9d1f08943e2c7c35f78
+          persist-credentials: false
+      - name: Verify immutable source and execute independent history checks
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "38974c29882a13a1c7ece9d1f08943e2c7c35f78"
+          test "$(git hash-object formal/deployment-continuation-history-v1.mjs)" = "66507483cd7abc2bb5c3d275bc5ab64a24a21312"
+          test "$(git hash-object formal/deployment-continuation-linearizability-v1.mjs)" = "315a339b2674222293948fc5e533bb16d24001a1"
+          test "$(node formal/deployment-continuation-history-v1.mjs --self-test)" = '{"permutations":720,"accepted":12,"rejected":708,"negativeControls":19,"positiveAdditional":4}'
+          test "$(node formal/deployment-continuation-linearizability-v1.mjs --self-test)" = '{"cases":2520,"legal":1302,"illegal":1218,"additional":4,"outcomeCases":720,"outcomeLegal":146,"outcomeIllegal":574,"outcomeControls":8}'
+          node formal/deployment-worker-claim-cleanup-v1.mjs
+          echo ATTO_REJECTION_HISTORY_EXACT_HEAD_PASS
