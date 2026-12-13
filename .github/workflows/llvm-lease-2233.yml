@@ -1,0 +1,26 @@
+name: LLVM canonical lease actual guest
+on:
+  push:
+    branches: ['ci/llvm-2233-lease-6f3a44d']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - name: Exact public source and LLVM 19 guest qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 6f3a44d1e79b586a92bda763237824d0592af675
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6f3a44d1e79b586a92bda763237824d0592af675
+          test "$(git rev-parse 'HEAD^{tree}')" = e5bbc54aa4733891efabe780671aa693313e2009
+          git fsck --full
+          test "$(git hash-object tests/fixtures/native-class-string/code-lease-v1.atto)" = 1fc38c11fd6b686b83ef1459832d33a348e0387e
+          brew install llvm@19
+          bash scripts/verify-native-class-string-macos.sh 19
