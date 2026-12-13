@@ -1,0 +1,43 @@
+name: Public interface reference and clean reuse model
+on:
+  push:
+    branches: ['ci/atto-public-clean-reuse-artifact-20261213']
+    paths: ['.github/workflows/atto-public-clean-reuse-artifact.yml']
+permissions: {}
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Source-free capacity probe
+        run: node --version
+      - name: Verify exact public source trees and execute references
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          cd "$RUNNER_TEMP"
+          for entry in 'atto-source.js afc7336969cefac6148b4c00fcaf87531a4d7d7a' 'atto-spec 6c8d376d096232be340651f09ac2a4c667c2b43a'; do
+            read -r repo head <<< "$entry"
+            git init "$repo"
+            cd "$repo"
+            git config gc.auto 0
+            git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$repo.git" "$head:refs/heads/qual"
+            git -c core.hooksPath=/dev/null checkout --detach "$head"
+            test "$(git rev-parse HEAD)" = "$head"
+            git fsck --no-dangling
+            git log -1 --format='SOURCE_HEAD_TREE %H %T'
+            cd ..
+          done
+          cd "$RUNNER_TEMP/atto-source.js"
+          test "$(git hash-object tests/oresi_fixture_reference.test.mjs)" = df107ac59028a9350336a8161f6e556549627de6
+          node --test tests/oresi_fixture_reference.test.mjs
+          git diff --exit-code HEAD --
+          cd "$RUNNER_TEMP/atto-spec"
+          test "$(git hash-object tests/clean-reuse-equivalence-v1.smt2)" = 76f0a32551a69dbaa5514d57763ba35afd21f7dc
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq z3
+          z3 -smt2 tests/clean-reuse-equivalence-v1.smt2 | tee "$RUNNER_TEMP/solver.log"
+          printf '%s\n' unsat unsat sat sat > "$RUNNER_TEMP/expected"
+          grep -Ex 'unsat|sat|unknown' "$RUNNER_TEMP/solver.log" > "$RUNNER_TEMP/observed"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/observed"
+          git diff --exit-code HEAD --
