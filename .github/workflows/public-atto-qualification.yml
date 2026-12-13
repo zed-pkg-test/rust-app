@@ -1,7 +1,7 @@
 name: Public Atto exact revision qualification
 on:
   push:
-    branches: [ci/atto-source-free-capacity-20261213-v5]
+    branches: [ci/atto-host-cfi-d4aaab1-20261213]
 permissions: {}
 jobs:
   qualification:
@@ -11,16 +11,8 @@ jobs:
         include:
           - lane: host-cfi
             repository: atto-source.llvm
-            commit: f452da0d0476a49a12ac76942146b11435ea49c8
-            tree: b48815b9c3e8eb5f3a57d0d3b8fc9f748dca2f3b
-          - lane: struct-regressions
-            repository: atto-source.llvm
-            commit: d79d0b444a59067e6418ad17891c29984f94a51e
-            tree: 252504dfe797688236b5554fdac894bf00719ce8
-          - lane: integrity-symbolic
-            repository: atto-target-profiles
-            commit: 352183155a6f7557d6326cc647024e6035294924
-            tree: 07f912b12560a44c83f32ab62d26ea5c8a86c51e
+            commit: d4aaab1f12d062b61e0a67da1478e610e1718fb6
+            tree: 44a3e3cbb104e95d12acba80f911f5cb1509d635
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
