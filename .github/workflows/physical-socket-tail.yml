@@ -1,7 +1,7 @@
 name: Exact Rust and Cranelift physical worker tail
 on:
   push:
-    branches: ['ci/rust-cranelift-physical-socket-tail-20261213']
+    branches: ['ci/rust-cranelift-physical-socket-tail-retest-20261213']
 permissions:
   contents: read
 jobs:
@@ -16,23 +16,23 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 0548208ef4d7fe003d78814d4a419c8f8cea6094
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git e0c8c8b6cc5a220dcae4b2c6b53b7bbead45944b
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 0548208ef4d7fe003d78814d4a419c8f8cea6094
+          test "$(git rev-parse HEAD)" = e0c8c8b6cc5a220dcae4b2c6b53b7bbead45944b
           git fsck --full
           test -z "$(git status --porcelain)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object src/physical_receipt_registry_v1.rs)" = d69d65fe66674e8d845705f7dbcf00a84a3fb14d
           test "$(git hash-object verification/physical-socket-tail-v1.rs)" = d4111d26282cec525ba6cb4c36c9b80df15a60aa
           test "$(git hash-object src/owner_completion_pump.rs)" = 3a2114f8765273c5c0087040edb998b37cfc6dec
-          test "$(git hash-object .github/workflows/physical-socket-tail-v1.yml)" = 449afafe9f8919b57e2ea0d7eae29a373e9d002f
+          test "$(git hash-object .github/workflows/physical-socket-tail-v1.yml)" = 9daf1d1be85679b30fe1af74365a467a0f58668f
           rustc --version
           for opt in 0 3; do
             rustc --edition=2024 --test -D warnings -C opt-level="$opt" -C overflow-checks=yes verification/physical-socket-tail-v1.rs -o "$RUNNER_TEMP/receipt"
             timeout 180 "$RUNNER_TEMP/receipt" --nocapture --test-threads=1 > "$RUNNER_TEMP/receipt.log" 2>&1
             cat "$RUNNER_TEMP/receipt.log"
-            grep -Fx 'PHYSICAL_SOCKET_TAIL_PASS cases=128 reads=256 joins=256 guest=no' "$RUNNER_TEMP/receipt.log"
-            grep -Fx 'PHYSICAL_RECEIPT_SEAL_RACES_PASS cases=256' "$RUNNER_TEMP/receipt.log"
+            grep -Fx 'test two_workers_keep_physical_debt_after_logical_drain ... PHYSICAL_SOCKET_TAIL_PASS cases=128 reads=256 joins=256 guest=no' "$RUNNER_TEMP/receipt.log"
+            grep -Fx 'test physical_receipt_registry_v1::tests::admission_seal_races ... PHYSICAL_RECEIPT_SEAL_RACES_PASS cases=256' "$RUNNER_TEMP/receipt.log"
           done
           git diff --exit-code HEAD --
   cranelift:
@@ -46,22 +46,22 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 7dd51b470f5366bd1776fe8d457a8361757557c2
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git be0e3da9865d2565e7ea5165a51ae9441a4a07ef
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 7dd51b470f5366bd1776fe8d457a8361757557c2
+          test "$(git rev-parse HEAD)" = be0e3da9865d2565e7ea5165a51ae9441a4a07ef
           git fsck --full
           test -z "$(git status --porcelain)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object src/physical_receipt_registry_v1.rs)" = d69d65fe66674e8d845705f7dbcf00a84a3fb14d
           test "$(git hash-object verification/physical-socket-tail-v1.rs)" = d4111d26282cec525ba6cb4c36c9b80df15a60aa
           test "$(git hash-object src/owner_completion_pump.rs)" = 46223950e8c9c0a3bb80543bee9b77370d10acf5
-          test "$(git hash-object .github/workflows/physical-socket-tail-v1.yml)" = 449afafe9f8919b57e2ea0d7eae29a373e9d002f
+          test "$(git hash-object .github/workflows/physical-socket-tail-v1.yml)" = 9daf1d1be85679b30fe1af74365a467a0f58668f
           rustc --version
           for opt in 0 3; do
             rustc --edition=2024 --test -D warnings -C opt-level="$opt" -C overflow-checks=yes verification/physical-socket-tail-v1.rs -o "$RUNNER_TEMP/receipt"
             timeout 180 "$RUNNER_TEMP/receipt" --nocapture --test-threads=1 > "$RUNNER_TEMP/receipt.log" 2>&1
             cat "$RUNNER_TEMP/receipt.log"
-            grep -Fx 'PHYSICAL_SOCKET_TAIL_PASS cases=128 reads=256 joins=256 guest=no' "$RUNNER_TEMP/receipt.log"
-            grep -Fx 'PHYSICAL_RECEIPT_SEAL_RACES_PASS cases=256' "$RUNNER_TEMP/receipt.log"
+            grep -Fx 'test two_workers_keep_physical_debt_after_logical_drain ... PHYSICAL_SOCKET_TAIL_PASS cases=128 reads=256 joins=256 guest=no' "$RUNNER_TEMP/receipt.log"
+            grep -Fx 'test physical_receipt_registry_v1::tests::admission_seal_races ... PHYSICAL_RECEIPT_SEAL_RACES_PASS cases=256' "$RUNNER_TEMP/receipt.log"
           done
           git diff --exit-code HEAD --
