@@ -1,0 +1,53 @@
+name: Protocol combined drain parity
+on:
+  push:
+    branches: ['ci/protocol-combined-drain-20261213']
+    paths: ['.github/workflows/protocol-combined-drain.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            head: 3d7c855ebfcb06427dfe375b411d9aaf0a8aaba9
+            tree: 4202b4ea2ae072a507e1b8cefbaa8533684abea6
+          - repo: atto-source.cranelift
+            head: d70d4ab3e38b07ad375cb9addef38e22a97983bf
+            tree: cec6dac7ae22c74b84c00e8ec6bc314811509018
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public candidate
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          test "$(git hash-object --no-filters src/protocol_session_ledger_v1.rs)" = b9ef5552e3ed064e25b45271a00cdbbb1e0d484c
+          test "$(git hash-object --no-filters src/protocol_physical_bridge_v1.rs)" = 398adc6b4eeed348883bc6cb0facadfa53219de6
+          test "$(git hash-object --no-filters tests/protocol_physical_bridge_v1.rs)" = f77978cc8b7fbb5626911b78ea0f05d43484ffd6
+      - name: Execute actual drain and dependency tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustc --edition 2021 --test tests/protocol_physical_bridge_v1.rs -o /tmp/bridge
+          /tmp/bridge --nocapture
+          rustc --edition 2021 --test -O tests/protocol_physical_bridge_v1.rs -o /tmp/bridge-opt
+          /tmp/bridge-opt --nocapture
+      - name: Compile integrated library
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo check --locked --lib
+          git diff --quiet
