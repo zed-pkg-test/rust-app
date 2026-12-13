@@ -1,0 +1,36 @@
+name: Atto reconciled current main parser
+on:
+  push:
+    branches: [qualify/reconciled-main-parser-20261213]
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public source and compile
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git e28e6a27b141581b8b45cbf898fa30f6d7ec0622
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = e28e6a27b141581b8b45cbf898fa30f6d7ec0622
+          test "$(git rev-parse HEAD^{tree})" = bb8e41cb3d35a6aba118185d4879488946ed95f0
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          set +e
+          cargo check --lib --locked --offline --message-format=json > "$RUNNER_TEMP/diagnostics.jsonl" 2> "$RUNNER_TEMP/compiler.stderr"
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/compiler.stderr"
+          python3 - "$RUNNER_TEMP/diagnostics.jsonl" <<'PY'
+          import json,sys
+          errors=[x['message'] for x in map(json.loads,open(sys.argv[1])) if x.get('reason')=='compiler-message' and x['message']['level']=='error']
+          for x in errors: print(x.get('rendered') or x['message'])
+          print('COMPILER_ERROR_DIAGNOSTICS',len(errors))
+          PY
+          exit "$rc"
+      - name: Run library regressions
+        working-directory: source
+        run: cargo test --lib --locked --offline
