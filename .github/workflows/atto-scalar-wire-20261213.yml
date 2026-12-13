@@ -1,0 +1,118 @@
+name: Atto scalar wire host reference replay
+on:
+  push:
+    branches: ['ci/atto-scalar-wire-20261213']
+permissions: {}
+jobs:
+  wire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: llvm
+            head: bfd5d4658327cfdbd0f71706e1e230c669d7cb11
+            blob: a599cdaaf051b90a03caad2b5cfe2d514f5d1af9
+            path: tests/scalar_wire_v1_host.cpp
+            kind: cpp
+          - backend: forge
+            head: 3f823eafef05958b1c5bb597036c5ffc16482901
+            blob: a599cdaaf051b90a03caad2b5cfe2d514f5d1af9
+            path: tests/scalar_wire_v1_host.cpp
+            kind: cpp
+          - backend: rs
+            head: 4979ddd417ec1726f0eb13c57e90a299d867e910
+            blob: f7f838d438e143538bd92ea34656cd56b841efc6
+            path: tests/scalar_wire_v1_host.rs
+            kind: rust
+          - backend: cranelift
+            head: fe28a50aeb5a03a782e0610dfd05584e510a65a6
+            blob: f7f838d438e143538bd92ea34656cd56b841efc6
+            path: tests/scalar_wire_v1_host.rs
+            kind: rust
+          - backend: java
+            head: 7522f91ff10bc50db555203ad956cba53a93ec09
+            blob: f5c5aa02f894d1da8374f26ec4b1ccae2cbe8b78
+            path: tests/host/ScalarWireV1Host.java
+            kind: java
+          - backend: net
+            head: 985d2c75cbaaddc325e2228aec5926b1f8d4f5d5
+            blob: ab820066a6c0015988abcb6f47d5a90429b4fe22
+            path: tests/host/ScalarWireV1/Program.cs
+            kind: net
+    env:
+      BACKEND: ${{ matrix.backend }}
+      HEAD: ${{ matrix.head }}
+      BLOB: ${{ matrix.blob }}
+      FIXTURE: ${{ matrix.path }}
+      KIND: ${{ matrix.kind }}
+      GIT_TERMINAL_PROMPT: '0'
+      ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.kind == 'net'
+        with:
+          dotnet-version: '10.0.405'
+      - name: Verify exact public checkout and execute wire tests
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object "$FIXTURE")" = "$BLOB"
+          verify() {
+            test "$(wc -c < "$RUNNER_TEMP/records")" = 229376
+            test "$(wc -c < "$RUNNER_TEMP/outcomes")" = 28672
+            test "$(sha256sum "$RUNNER_TEMP/records" | cut -d ' ' -f1)" = c2b2bed4a2e63ec3104d692b0d70c2748f1e214b93ee9185f2410ec192d3e620
+            test "$(sha256sum "$RUNNER_TEMP/outcomes" | cut -d ' ' -f1)" = 4355f5af26932c61650c3a4cfb5efa0a1b6d2980f99463c566b4bfa95b46259f
+            grep -Fx 'SCALAR_WIRE_REFERENCE_PASS bool=256 f64=28672 noncanonical=11' "$RUNNER_TEMP/log"
+            sha256sum "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes"
+            echo "WIRE_DIGEST_PASS mode=$1"
+          }
+          case "$KIND" in
+            cpp)
+              for cc in g++ clang++; do
+                "$cc" -std=c++17 -O2 -Wall -Wextra -Werror "$FIXTURE" -o "$RUNNER_TEMP/wire"
+                "$RUNNER_TEMP/wire" "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes" | tee "$RUNNER_TEMP/log"
+                verify "$cc"
+              done
+              clang++ -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer "$FIXTURE" -o "$RUNNER_TEMP/wire-san"
+              "$RUNNER_TEMP/wire-san" "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes" | tee "$RUNNER_TEMP/log"
+              verify sanitizers
+              ;;
+            rust)
+              for opt in 0 3; do
+                rustc --edition=2021 -D warnings -C opt-level="$opt" -C overflow-checks=yes "$FIXTURE" -o "$RUNNER_TEMP/wire"
+                "$RUNNER_TEMP/wire" "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes" | tee "$RUNNER_TEMP/log"
+                verify "O$opt"
+              done
+              ;;
+            java)
+              javac -Xlint:all -Werror -d "$RUNNER_TEMP" "$FIXTURE"
+              for mode in default interpreted; do
+                opts=()
+                if [ "$mode" = interpreted ]; then opts=(-Xint); fi
+                java "${opts[@]}" -cp "$RUNNER_TEMP" ScalarWireV1Host "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes" | tee "$RUNNER_TEMP/log"
+                verify "$mode"
+              done
+              ;;
+            net)
+              project=tests/host/ScalarWireV1/ScalarWireV1.csproj
+              for config in Debug Release; do
+                dotnet run --project "$project" -c "$config" -- "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes" | tee "$RUNNER_TEMP/log"
+                verify "$config"
+              done
+              dotnet publish "$project" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/native"
+              file "$RUNNER_TEMP/native/ScalarWireV1" | grep -F 'ELF 64-bit'
+              "$RUNNER_TEMP/native/ScalarWireV1" "$RUNNER_TEMP/records" "$RUNNER_TEMP/outcomes" | tee "$RUNNER_TEMP/log"
+              verify NativeAOT
+              ;;
+          esac
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
