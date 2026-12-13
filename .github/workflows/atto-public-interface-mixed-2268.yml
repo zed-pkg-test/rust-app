@@ -1,0 +1,57 @@
+name: Public interface-slot mixed linkage
+on:
+  push:
+    branches: ['ci/atto-public-interface-mixed-2268-20261213']
+    paths: ['.github/workflows/atto-public-interface-mixed-2268.yml']
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          set -euo pipefail
+          printf '%s\n' 'int main(void){return 0;}' > "$RUNNER_TEMP/probe.c"
+          cc -Wall -Wextra -Werror "$RUNNER_TEMP/probe.c" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+  mixed:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SOURCE_HEAD: 2f1b763a41774bc97ea9819939c72866d5c6552e
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git config gc.auto 0
+          git config maintenance.auto false
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/atto_interface_mixed_linkage.sh)" = d38cc0209bb4cc8e4ea79c7190b413f8e1cc69a8
+      - name: Build actual compiler and auditor
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 llvm-19 llvm-19-dev cmake ninja-build libzstd-dev
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          rustc --edition=2021 -D warnings scripts/audit_no_gc_ir.rs -o "$RUNNER_TEMP/build/oreslang-no-gc-ir-audit"
+      - name: Execute interface-slot mixed linkage
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          export ORESLANG_LLVMC="$RUNNER_TEMP/build/oreslang-llvmc" ORES_NO_GC_IR_AUDIT="$RUNNER_TEMP/build/oreslang-no-gc-ir-audit" CLANG=/usr/bin/clang-19
+          bash -n tests/atto_interface_mixed_linkage.sh
+          bash tests/atto_interface_mixed_linkage.sh | tee "$RUNNER_TEMP/receipts"
+          for opt in 0 2; do
+            grep -Fx "ATTO_INTERFACE_MIXED_PASS|O$opt|native=42/43/43|stable=4|adapter=NO|provider_sources=ABSENT" "$RUNNER_TEMP/receipts"
+          done
+          git diff --exit-code HEAD --
