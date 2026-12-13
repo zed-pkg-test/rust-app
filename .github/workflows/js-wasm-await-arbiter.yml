@@ -1,0 +1,48 @@
+name: JS and Wasm host await arbitration parity
+on:
+  push:
+    branches: ['ci/js-wasm-await-arbiter-20261213']
+    paths: ['.github/workflows/js-wasm-await-arbiter.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.js
+            head: 6251e2284c2cd1d713e5bc66b4e53b43cc06b883
+            tree: 8ffa5aca338d28e490e8cc45a693335d0e7d413d
+          - repo: atto-source.wasm
+            head: e094fab4a8488bfe00ced47e8f14ee591250ae08
+            tree: 8a9d8024c8798ecce2b9d790f50d21f6a964470c
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify and execute exact public candidate
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          test "$(git hash-object --no-filters src/protocol-session-ledger-v1.mjs)" = d47b552c5435c3a2fdd96f5108d941658d876850
+          test "$(git hash-object --no-filters tests/protocol-await-arbiter.test.mjs)" = 70b237260b2aac12335106b6c2b5eb824bd2e3a7
+          node --version
+          node tests/protocol-session-ledger-v1.test.mjs
+          node tests/protocol-session-ledger-agent.test.mjs
+          node --jitless tests/protocol-session-ledger-agent.test.mjs
+          node tests/protocol-await-arbiter.test.mjs
+          node --jitless tests/protocol-await-arbiter.test.mjs
+          git diff --quiet
