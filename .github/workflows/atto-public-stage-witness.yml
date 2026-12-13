@@ -20,7 +20,7 @@ jobs:
           git config gc.auto 0
           git config maintenance.auto false
           export GIT_TERMINAL_PROMPT=0
-          head=b1b72ef219f7a6dd023c3755d3d11cbd6c6ba1a3
+          head=3fd37d975612c4325fa19bf5b7e1baaa3fb1cde9
           git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-cli.git "$head:refs/heads/qual"
           git -c core.hooksPath=/dev/null checkout --detach "$head"
           test "$(git rev-parse HEAD)" = "$head"
@@ -28,4 +28,6 @@ jobs:
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object tests/linkage_stage_witness_reference.py)" = e5cdb60a48d32453b0640e1bff09f6d74f9f7e67
           python3 tests/linkage_stage_witness_reference.py
+          test "$(git hash-object tests/mixed_linkage_witness_reference.py)" = 3f7bca0ad71d588446296eff1eadc0ba0298558d
+          python3 tests/mixed_linkage_witness_reference.py
           git diff --exit-code HEAD --
