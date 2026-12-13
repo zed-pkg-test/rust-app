@@ -1,0 +1,82 @@
+name: Atto public compiler effects regression
+on:
+  push:
+    branches: ['ci/atto-effects-reconciled-20261213']
+permissions: {}
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact public JS compiler tests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=1538ba48b500efa835dbccdf12adccb68b6004d5
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/suspension-effect-admission.test.mjs tests/inline-task-cli.test.mjs tests/pipeline-conditional-receivers.test.mjs tests/pipeline-match-program-v2.test.mjs tests/typed-inline-task-profile-integration.test.mjs
+          npm run check
+          npm test > "$RUNNER_TEMP/full.log" 2>&1 || { tail -n 80 "$RUNNER_TEMP/full.log"; grep -E '^not ok ' "$RUNNER_TEMP/full.log"; exit 1; }
+          tail -n 15 "$RUNNER_TEMP/full.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Build actual compiler and execute critical tests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=c7d8698cb746cc0117eb45531ddf31a94463e3ed
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq llvm-18-dev clang-18 lld-18 libzstd-dev cmake
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm -DBUILD_TESTING=ON
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc oreslang-critical-gate-test oreslang-critical-state-effects-test atto-critical-effect-row-exhaustive-test oreslang-logical-mutex-test oreslang-critical-retirement-stress-test oreslang-native-critical-capacity-handoff-test -j2
+          ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --no-tests=error -R '^(critical_suspends_native_compiler_admission|native_logical_critical_gate|native_critical_handle_state_using_contract|native_critical_effect_row_exhaustive_host_only|native_logical_mutex_fifo_and_cancellation|native_critical_gate_retirement_stress|native_critical_capacity_fifo_retire_1000_races|native_logical_mutex_scalar_copyout_failclosed)$'
+          "$RUNNER_TEMP/build/atto-critical-effect-row-exhaustive-test"
+          sha256sum "$RUNNER_TEMP/build/oreslang-llvmc"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  rank:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Replay exact public reference and formal model
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=9ce927e4efeed0d350331f497b9a706a8d15ee43
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/ranked-lock-cycle-reference.test.mjs)" = 60c10e23af8ef0fe14b9ed1f9f35e02cd7f4a7e8
+          test "$(git hash-object formal/ranked-lock-chain-induction.smt2)" = a669a93fa3f942e6a67b29f12aa9eb9b42172000
+          test "$(git hash-object formal/verify_ranked_lock_chain.py)" = 165e08669437ee6ddcc0f4a913c85425f4e33b92
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          node --test tests/ranked-lock-cycle-reference.test.mjs
+          python3 formal/verify_ranked_lock_chain.py | tee "$RUNNER_TEMP/proof.log"
+          grep -Fx 'RANK_CHAIN_INDUCTION_PASS baseline=6 mutants=2 queries=18 ABSTRACT_ONLY' "$RUNNER_TEMP/proof.log"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
