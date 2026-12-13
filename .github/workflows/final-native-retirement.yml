@@ -1,0 +1,62 @@
+name: Final merged native retirement reference
+on:
+  push:
+    branches: [ci/final-native-retirement-20261213]
+    paths: ['.github/workflows/final-native-retirement.yml']
+permissions: {}
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Execute exact public native revisions
+        run: |
+          set -euo pipefail
+          export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1
+          export UBSAN_OPTIONS=halt_on_error=1
+          for backend in llvm forge; do
+            if [[ "$backend" == llvm ]]; then
+              head=55db6b0041c54caf9db3b6337ef94d64486d90f1
+              tree=6f8c87c8ab48e865d02fcf2e46fd1d4c839442d5
+              root=src/main/cpp/oreslang/runtime
+              tests=tests
+            else
+              head=4249a66de90597583c2510b982b5364ff28a4c6c
+              tree=fb1b8907dfe2e40c4540d896b5f4c29e58707950
+              root=runtime
+              tests=verification
+            fi
+            mkdir "$RUNNER_TEMP/$backend"
+            cd "$RUNNER_TEMP/$backend"
+            git init -q
+            GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$head"
+            git -c core.autocrlf=false checkout --detach FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "$head"
+            test "$(git rev-parse 'HEAD^{tree}')" = "$tree"
+            git fsck --full --no-dangling
+            git log -1 --format='SOURCE_HEAD_TREE %H %T'
+            test "$(git hash-object --no-filters "$root/PoolRetirementRegistryV1.hpp")" = 807a2c8b176dc68595cc3f551e70f387054b335d
+            test "$(git hash-object --no-filters "$root/ActorPooledIoV1.hpp")" = f375756dfd8fe64a3003e8c2d24090f698abd507
+            test "$(git hash-object --no-filters "$root/ActorRetirementLedgerV1.hpp")" = bfed9aeef3de795750674cbe5762e7d07b080a01
+            test "$(git hash-object --no-filters "$tests/pool_multi_lease_test.cpp")" = 0ca00fadf4c0c262219f4d2d6a8554d3c1de1576
+            test "$(git hash-object --no-filters "$tests/pool_receipt_product_test.cpp")" = 2761d154aaabf5ad125f5c344743cfbafc64fe46
+            test "$(git hash-object --no-filters "$tests/physical_receipt_tail_test.cpp")" = ca047e559748de979ae92dc3ed8a988b40875d1e
+            test "$(git hash-object --no-filters "$tests/pool_retirement_registry_v1_test.cpp")" = 554529b7d29fdd1d5cda81ac9381f4ece450aca2
+            for cxx in g++ clang++; do
+              "$cxx" --version
+              for test in pool_receipt_product_test pool_multi_lease_test physical_receipt_tail_test pool_retirement_registry_v1_test; do
+                "$cxx" -std=c++17 -O2 -pthread -Wall -Wextra -Wpedantic -Werror -I"$root" "$tests/$test.cpp" -o "$RUNNER_TEMP/test"
+                timeout 90 "$RUNNER_TEMP/test" | tee "$RUNNER_TEMP/$test.log"
+              done
+              grep -Fx 'NATIVE_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' "$RUNNER_TEMP/pool_receipt_product_test.log"
+              grep -Fx 'MULTI_LEASE_PASS cases=384 settlements=1536 abandoned=64' "$RUNNER_TEMP/pool_multi_lease_test.log"
+              grep -Fx 'NATIVE_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128 seal_races=128' "$RUNNER_TEMP/physical_receipt_tail_test.log"
+            done
+            clang++ -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -I"$root" "$tests/pool_receipt_product_test.cpp" -o "$RUNNER_TEMP/test-san"
+            timeout 90 "$RUNNER_TEMP/test-san" | tee "$RUNNER_TEMP/san.log"
+            grep -Fx 'NATIVE_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' "$RUNNER_TEMP/san.log"
+            clang++ -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -I"$root" "$tests/pool_retirement_registry_v1_test.cpp" -o "$RUNNER_TEMP/registry-san"
+            timeout 90 "$RUNNER_TEMP/registry-san"
+            git diff --exit-code HEAD --
+            echo "NATIVE_RECEIPT_PRODUCT_ALL_EXECUTED backend=$backend"
+          done
