@@ -60,3 +60,5 @@ jobs:
             git diff --exit-code HEAD --
             echo "NATIVE_RECEIPT_PRODUCT_ALL_EXECUTED backend=$backend"
           done
+
+# Run exact final merged source revisions, including changed registry regression.
