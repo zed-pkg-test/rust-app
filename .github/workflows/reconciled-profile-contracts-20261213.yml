@@ -1,0 +1,55 @@
+name: Atto explicit guest profile regressions
+on:
+  push:
+    branches: [qualify/reconciled-profile-contracts-20261213]
+permissions:
+  contents: read
+jobs:
+  profiles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact source and build library
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git c0519ed65694580676ee193e1cacc02609e5e738
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = c0519ed65694580676ee193e1cacc02609e5e738
+          test "$(git hash-object src/wasm.rs)" = faf71441ca28895c655977cd1136ca873718d0b5
+          test "$(git hash-object src/js_scalar.rs)" = 3400f04abf78bbc5812b5693022ed9bbe937287f
+          test "$(git hash-object src/lib.rs)" = f64e214a38a760cbad97b26120f801cd12b9abf0
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo build --lib --locked --offline
+      - name: Execute original unregistered integration tests with exact library
+        working-directory: source
+        run: |
+          set -euo pipefail
+          fail=0
+          for t in host_backed_task_v1 named_integer_remainder named_integer_remainder_guest task_abi_v1 namespace_completion_v2 typed_scalar_frame_events; do
+            if rustc --edition=2021 --test "tests/$t.rs" --extern atto_compiler=target/debug/libatto_compiler.rlib -L dependency=target/debug/deps -o "$RUNNER_TEMP/$t" && "$RUNNER_TEMP/$t" --nocapture; then
+              echo "PROFILE_PASS $t"
+            else
+              echo "PROFILE_FAIL $t"
+              fail=1
+            fi
+          done
+          exit "$fail"
+      - name: Ensure JS tasks fail closed
+        if: success() || failure()
+        working-directory: source
+        run: |
+          cat > "$RUNNER_TEMP/js-deny.rs" <<'RS'
+          fn main(){
+            let s="pub susp fnc main(): int { val n = 40; await sleeper(1ms); return n + 2; }";
+            assert!(atto_compiler::compile(s).is_ok(),"positive Wasm admission premise");
+            assert!(atto_compiler::compile_js(s).is_err(),"JS must deny unsupported suspension");
+          }
+          RS
+          rustc --edition=2021 "$RUNNER_TEMP/js-deny.rs" --extern atto_compiler=target/debug/libatto_compiler.rlib -L dependency=target/debug/deps -o "$RUNNER_TEMP/js-deny"
+          "$RUNNER_TEMP/js-deny"
+      - name: Recheck library regressions
+        if: success() || failure()
+        working-directory: source
+        run: cargo test --locked --offline --lib
