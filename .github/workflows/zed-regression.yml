@@ -1,7 +1,7 @@
 name: Public Zed locked regression baseline
 on:
   push:
-    branches: [ci/public-zed-combined-flags-20261213]
+    branches: [ci/public-zed-combined-flags-format-20261213]
 permissions:
   contents: read
 jobs:
@@ -14,10 +14,10 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q "$RUNNER_TEMP/cli"
-          git -C "$RUNNER_TEMP/cli" -c credential.helper= fetch --no-tags --depth=1 https://github.com/zed-pkg/zed-cli.git 1d05e624ef2020710420e51e3fd37589fa775a96
+          git -C "$RUNNER_TEMP/cli" -c credential.helper= fetch --no-tags --depth=1 https://github.com/zed-pkg/zed-cli.git 78d98b68c93257cba5c27af89a971368d0947f3d
           git -C "$RUNNER_TEMP/cli" checkout --detach FETCH_HEAD
           cd "$RUNNER_TEMP/cli"
-          test "$(git rev-parse HEAD)" = "1d05e624ef2020710420e51e3fd37589fa775a96"
+          test "$(git rev-parse HEAD)" = "78d98b68c93257cba5c27af89a971368d0947f3d"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object 'Cargo.toml')" = "af432105cad3ad1e144473b1ab4a82d583072e5d"
           test "$(git hash-object 'Cargo.lock')" = "b61ded66574245826377e38ae56d157b38f0acc8"
@@ -28,7 +28,7 @@ jobs:
           test "$(git hash-object 'src/oci_command.rs')" = "ba116e15a453ab19d16af1b54563c3f223447eeb"
           cargo fmt --all -- --check
           test "$(git hash-object .cli-flags.toml)" = "dda3ba5706bb46b5d28823e5046b066bebfa5439"
-          test "$(git hash-object src/cli.rs)" = "386d6c5b1cee79da9cf50e1ea55221d99de5e731"
+          test "$(git hash-object src/cli.rs)" = "6ae831c27871355f789828e7f8fa0dd86317f485"
           cargo test --locked --test cli_flags_canonical_types --test cli_flags_contract_parity
           cargo test --locked --lib
           cargo build --locked --bin zed
