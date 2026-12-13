@@ -1,0 +1,96 @@
+name: Public recovery, coordinator and NET incremental qualification
+on:
+  push:
+    branches: ['ci/atto-public-recovery-coordinator-net-20261213']
+    paths: ['.github/workflows/atto-public-recovery-coordinator-net.yml']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            head: d463df04f814074eb532e757c0ee33b1a1353943
+          - repo: atto-cli
+            head: a362014e824d43c7f90d39494eede3605e21c01d
+          - repo: atto-source.net
+            head: f2c4997707eb3e7d936a46ce3eda9272b083b050
+    env:
+      SOURCE_REPO: ${{ matrix.repo }}
+      SOURCE_HEAD: ${{ matrix.head }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Source-free capacity
+        run: rustc --version && cargo --version
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.repo == 'atto-source.net'
+        with:
+          dotnet-version: '10.0.405'
+      - name: Verify public source
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git config gc.auto 0
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$SOURCE_REPO.git" "$SOURCE_HEAD:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute scoped qualification
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          case "$SOURCE_REPO" in
+            atto-source.rs)
+              test "$(git hash-object Cargo.toml)" = a91810b8431c8127f4119058b16d783789f56bb8
+              test "$(git hash-object tests/incremental_build.rs)" = abfb0a640506c583373352ec6eae7f09c95f6533
+              cargo test --locked --lib
+              cargo test --locked --test incremental_build -- --nocapture
+              ;;
+            atto-cli)
+              cargo test --locked -p oreslang-cli --test build_recipe_preview --test zed_closure_preview --test build_input_snapshot_preview --test build_local_worker_preview --test build_scheduler_preview --test build_worker_retry_preview --test build_store_preview --test build_multi_output_fs_preview --test build_multi_output_model --test build_shared_retention_model -- --nocapture
+              ;;
+            atto-source.net)
+              test "$(git hash-object verification/Ores.Net.Tests/FrozenDependencyGraphSelfTest.cs)" = 2e1b8be416e6866e9c2966da5aa8a52c92435291
+              work="$RUNNER_TEMP/net"
+              mkdir -p "$work"
+              dotnet new console --framework net10.0 --no-restore --output "$work/emitter"
+              dotnet add "$work/emitter" reference "$PWD/compiler/Ores.Net.Compiler.Core/Ores.Net.Compiler.Core.csproj"
+              cp verification/Ores.Net.Tests/FrozenDependencyGraphSelfTest.cs "$work/emitter/"
+              printf '%s\n' 'FrozenDependencyGraphSelfTest.EmitCilCacheGuests(args[0]);' > "$work/emitter/Program.cs"
+              dotnet run --project "$work/emitter" -c Release -- "$work/guests"
+              cmp "$work/guests/cold.dll" "$work/guests/warm.dll"
+              if cmp -s "$work/guests/cold.dll" "$work/guests/edit.dll"; then exit 1; fi
+              for lane in cold warm edit; do
+                root="$work/$lane"
+                mkdir -p "$root/host"
+                cp "$work/guests/$lane.dll" "$root/OresGenerated.dll"
+                cat > "$root/host/FrozenGuest.csproj" <<'EOF'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net10.0</TargetFramework>
+              <PublishAot>true</PublishAot>
+              <InvariantGlobalization>true</InvariantGlobalization>
+            </PropertyGroup>
+            <ItemGroup>
+              <Reference Include="OresGenerated"><HintPath>../OresGenerated.dll</HintPath></Reference>
+            </ItemGroup>
+          </Project>
+          EOF
+                printf '%s\n' 'System.Console.WriteLine(Oreslang.Generated.OresProgram.Run());' > "$root/host/Program.cs"
+                dotnet publish "$root/host/FrozenGuest.csproj" -c Release -r linux-x64 -o "$root/native"
+                file "$root/native/FrozenGuest"
+                expected=42
+                if test "$lane" = edit; then expected=43; fi
+                test "$("$root/native/FrozenGuest")" = "$expected"
+                echo "NET_CIL_CACHE_NATIVEAOT_PASS|$lane|$expected"
+              done
+              ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code HEAD --
