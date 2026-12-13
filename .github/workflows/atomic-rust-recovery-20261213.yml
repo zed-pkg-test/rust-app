@@ -1,0 +1,53 @@
+name: Atto atomic recovery qualification
+on:
+  push:
+    branches: [qualify/atomic-rust-recovery-20261213]
+permissions:
+  contents: read
+jobs:
+  integrated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact integrated public source
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 807a26c3de2c31642970b1d64bea91c7061b5fb3
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 807a26c3de2c31642970b1d64bea91c7061b5fb3
+          test "$(git rev-parse HEAD^{tree})" = 2934ec49d7656a76aee229d069cc7ec17b48d43c
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --version
+          node --version
+          ls tests
+      - name: Run integrated library tests
+        working-directory: source
+        run: cargo test --locked --offline --lib
+      - name: Execute frame graph and targeted compiler guest integration
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline --test typed_scalar_frame_events
+          python3 - <<'PY'
+          import pathlib,subprocess
+          names=[p.stem for p in pathlib.Path('tests').glob('*.rs') if any(s in p.stem for s in ('sequence_index','growing_heap','task_wake','task_runtime','named_remainder','namespace_file','mixed_numeric','mobile_counter','project_import','project_diagnostic'))]
+          print('Selected integration targets:',names,flush=True)
+          assert names, 'No targeted regression suites found'
+          failed=[]
+          for name in sorted(names):
+              if subprocess.call(['cargo','test','--locked','--offline','--test',name])!=0: failed.append(name)
+          print('TARGETED_GUEST_FAILURES',failed,flush=True)
+          assert not failed
+          PY
+      - name: Run independent scalar slot reference
+        if: success() || failure()
+        working-directory: source
+        run: |
+          rustc --edition=2021 tests/scalar_slot_reference.rs -o "$RUNNER_TEMP/scalar-slot"
+          "$RUNNER_TEMP/scalar-slot" "$RUNNER_TEMP/scalar-slot-results"
+      - name: Check all targets without suppressing failures
+        if: success() || failure()
+        working-directory: source
+        run: cargo check --locked --offline --all-targets
