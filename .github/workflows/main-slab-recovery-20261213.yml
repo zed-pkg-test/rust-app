@@ -1,0 +1,52 @@
+name: Atto main slab recovery
+on:
+  push:
+    branches: [qualify/main-slab-recovery-20261213]
+permissions:
+  contents: read
+jobs:
+  heap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact source heap and temporal regression execution
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git f49f2999c78f2cce40903912c32e2a5db6c1c4d6
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = f49f2999c78f2cce40903912c32e2a5db6c1c4d6
+          test "$(git hash-object src/actor_slab_heap.rs)" = b634a9165ff9d8467bd3941cc9305a51057bed1b
+          test "$(git hash-object src/actor_slab_temporal_heap.rs)" = 3aa6cd9cc5d310c9ab12a164faf4c1052fff6b6e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          printf '%s\n' '#[path="actor_slab_heap.rs"] mod actor_slab_heap;' '#[path="actor_slab_temporal_heap.rs"] mod actor_slab_temporal_heap;' > src/standalone_heap_test.rs
+          for opt in 0 3; do
+            rustc --edition=2021 --test -C opt-level="$opt" -C overflow-checks=yes src/standalone_heap_test.rs -o "$RUNNER_TEMP/heap"
+            "$RUNNER_TEMP/heap"
+          done
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact source and check library
+        run: |
+          set -euo pipefail
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git f49f2999c78f2cce40903912c32e2a5db6c1c4d6
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = f49f2999c78f2cce40903912c32e2a5db6c1c4d6
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          set +e
+          cargo check --lib --locked --offline --message-format=json > "$RUNNER_TEMP/diagnostics.jsonl" 2> "$RUNNER_TEMP/compiler.stderr"
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/compiler.stderr"
+          python3 - "$RUNNER_TEMP/diagnostics.jsonl" <<'PY'
+          import json,sys
+          errors=[x['message'] for x in map(json.loads,open(sys.argv[1])) if x.get('reason')=='compiler-message' and x['message']['level']=='error']
+          for x in errors: print(x.get('rendered') or x['message'])
+          print('COMPILER_ERROR_DIAGNOSTICS',len(errors))
+          PY
+          exit "$rc"
