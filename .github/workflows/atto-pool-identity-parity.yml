@@ -1,0 +1,72 @@
+name: Exact pool identity parity
+on:
+  push:
+    branches: [ci/atto-pool-identity-parity-20261213]
+permissions:
+  contents: read
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Compile and exercise actual pool and ledger
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 6a0d683853b80317ebfc4a4e175c00d9efbf90e0
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6a0d683853b80317ebfc4a4e175c00d9efbf90e0
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for cxx in g++ clang++; do
+            for test in actor_pooled_io_v1_test actor_pooled_composition_test actor_pooled_io_release_v1_test; do
+              "$cxx" -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -Isrc/main/cpp/oreslang/runtime tests/"$test.cpp" -o "$RUNNER_TEMP/test"
+              timeout 90 "$RUNNER_TEMP/test"
+            done
+          done
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1
+    steps:
+      - name: Compile and exercise actual pool and ledger
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git e5571410e141d49705a50449d2cffdbc6ad78eaa
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = e5571410e141d49705a50449d2cffdbc6ad78eaa
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for cxx in g++ clang++; do
+            for test in actor_pooled_io_v1_test actor_pooled_composition_test actor_pooled_io_release_v1_test; do
+              "$cxx" -std=c++17 -O1 -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -Iruntime verification/"$test.cpp" -o "$RUNNER_TEMP/test"
+              timeout 90 "$RUNNER_TEMP/test"
+            done
+          done
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Compile and execute actual Java association tests
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git fetch --depth=1 https://github.com/atto-lang/atto-source.java.git d93049d9623224ab29978faf03be87dfa9e513cd
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d93049d9623224ab29978faf03be87dfa9e513cd
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/pooled"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/pooled" src/main/java/dev/oreslang/runtime/ActorRetirementLedgerV1.java src/main/java/dev/oreslang/runtime/ActorPooledIoV1.java tests/ActorPooledIoV1Smoke.java tests/ActorPooledCompositionSmoke.java tests/ActorPooledAssociationSmoke.java
+          timeout 90 java -cp "$RUNNER_TEMP/pooled" dev.oreslang.runtime.ActorPooledIoV1Smoke
+          timeout 90 java -cp "$RUNNER_TEMP/pooled" dev.oreslang.runtime.ActorPooledCompositionSmoke
+          timeout 90 java -cp "$RUNNER_TEMP/pooled" dev.oreslang.runtime.ActorPooledAssociationSmoke
+          timeout 90 java -Xint -cp "$RUNNER_TEMP/pooled" dev.oreslang.runtime.ActorPooledAssociationSmoke
