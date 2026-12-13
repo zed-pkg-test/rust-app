@@ -1,0 +1,59 @@
+name: Protocol await arbiter parity
+on:
+  push:
+    branches: ['ci/protocol-await-arbiter-20261213']
+    paths: ['.github/workflows/protocol-await-arbiter.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            head: 917b34bddde55993959d1fdea493d8b2919591fd
+            tree: 7a0c419d001ef5bb2c5e64400ca5de53db377612
+          - repo: atto-source.cranelift
+            head: 72bfd54ddb0a1e9d4d0afb4f7d32fb98e19787ef
+            tree: d267fbd102a85187472e87c33a33e0fa3712ef46
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public candidate
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          test "$(git hash-object --no-filters src/protocol_session_ledger_v1.rs)" = d0622415da4beae3fcf7a13c09b4284624bb801a
+          test "$(git hash-object --no-filters verification/loom-ledger/tests/protocol_session.rs)" = 42933b9e7e254cf23ceea6d293f3b8ce4ba21861
+      - name: Actual host tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          rustc --edition 2021 --test -D warnings tests/protocol_session_ledger_v1.rs -o /tmp/ledger
+          /tmp/ledger --nocapture
+      - name: Model check actual ledger mutex
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test protocol_session -- --test-threads=1 --nocapture
+      - name: Rust source CFG and settlement regression
+        if: matrix.repo == 'atto-source.rs'
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters tests/protocol_cfg_ledger_failure.rs)" = 89512e6858baf457fca239a04fbfc2d39f705a36
+          cargo test --locked --test protocol_settlement_ir_v1 --test protocol_cfg_ledger_failure --test protocol_unary_cfg_v1 --test protocol_unary_plan_v1 --test actor_protocol_typestate_source --test protocol_source_plan_ledger -- --nocapture
+      - name: Verify unchanged checkout
+        working-directory: source
+        run: git diff --quiet
