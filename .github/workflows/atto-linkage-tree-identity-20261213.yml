@@ -1,0 +1,24 @@
+name: Verify tested linkage successor tree identity
+on:
+  push:
+    branches: ['ci/atto-linkage-tree-identity-20261213']
+permissions: {}
+jobs:
+  identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check public tested tree and successor
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          cd "$(mktemp -d)"
+          git init -q
+          old=87c06dfc36ada36e04277a346ca71b06cd4d44d9
+          new=30438f63eefb7cb08090f0ce28d9f8b815cffa50
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$old" "$new"
+          git fsck --full --no-dangling
+          test "$(git rev-parse "$old^{tree}")" = 434c1d71526fc1a4f6c14182b3cf48442ada829d
+          git diff --exit-code "$old" "$new" --
+          test "$(git rev-parse "$old^{tree}")" = "$(git rev-parse "$new^{tree}")"
+          echo "TESTED_TREE_IDENTITY_PASS $old $new $(git rev-parse "$new^{tree}")"
