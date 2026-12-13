@@ -1,0 +1,60 @@
+name: Public Atto real linkage scaling benchmark
+on:
+  push:
+    branches: ['ci/atto-public-linkage-scaling-2264-20261213']
+    paths: ['.github/workflows/atto-public-linkage-scaling.yml']
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          set -euo pipefail
+          printf '%s\n' 'int main(){return 0;}' > "$RUNNER_TEMP/probe.c"
+          cc -Wall -Wextra -Werror "$RUNNER_TEMP/probe.c" -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+  benchmark:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SOURCE_HEAD: 87c06dfc36ada36e04277a346ca71b06cd4d44d9
+      GIT_TERMINAL_PROMPT: '0'
+      LLVM_DIR: /usr/lib/llvm-18/lib/cmake/llvm
+    steps:
+      - name: Fetch exact public source
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init source
+          cd source
+          git config gc.auto 0
+          git config maintenance.auto false
+          git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$SOURCE_HEAD:refs/heads/qual"
+          git -c core.hooksPath=/dev/null checkout --detach "$SOURCE_HEAD"
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object tests/atto_linkage_update_benchmark.py)" = 64764ffb50be21a58433584b6324accf8cd070cb
+      - name: Build real compiler
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq llvm-18-dev clang-18 lld-18 libzstd-dev cmake file jq
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR="$LLVM_DIR"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc -j2
+      - name: Measure native provider-only update
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          lscpu | grep -E 'Architecture:|Model name:|^CPU\(s\):'
+          /usr/bin/clang-18 --version
+          for n in 1 8 32 128; do
+            for jobs in 1 4; do
+              python3 tests/atto_linkage_update_benchmark.py --compiler "$RUNNER_TEMP/build/oreslang-llvmc" --clang /usr/bin/clang-18 --consumers "$n" --jobs "$jobs" --rounds 5
+            done
+          done
+          git diff --exit-code HEAD --
