@@ -1,0 +1,38 @@
+name: Observed .NET registry histories
+on:
+  push:
+    branches: [ci/atto-net-admission-history-20261213]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Check actual pinned registry histories
+        run: |
+          set -euo pipefail
+          for pair in common-source:f55bc3ba5ffe9204cb613b6aaf4a66735df3924c source.net:446a73eff67668963df7dbcb6bc44cab4cc75779; do
+            repo="${pair%%:*}"
+            sha="${pair#*:}"
+            git init "$repo"
+            git -C "$repo" fetch --depth=1 "https://github.com/atto-lang/atto-$repo.git" "$sha"
+            git -C "$repo" checkout --detach FETCH_HEAD
+            test "$(git -C "$repo" rev-parse HEAD)" = "$sha"
+            git -C "$repo" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          done
+          node common-source/formal/registry-admission-history-v1.mjs --self-test
+          p=common-source/verification/NetRegistryAdmissionHistoryV1/NetRegistryAdmissionHistoryV1.csproj
+          src="$PWD/source.net/runtime/Ores.Net.Runtime/PoolRetirementRegistryV1.cs"
+          for config in Debug Release; do
+            echo "PROFILE $config"
+            timeout 120 dotnet run --project "$p" -c "$config" -p:RegistrySource="$src" -- "$RUNNER_TEMP/history.jsonl"
+            node common-source/formal/registry-admission-history-v1.mjs "$RUNNER_TEMP/history.jsonl"
+          done
+          dotnet publish "$p" -c Release -r linux-x64 --self-contained true -p:RegistrySource="$src" -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/NetRegistryAdmissionHistoryV1" | grep -F 'ELF 64-bit'
+          timeout 90 "$RUNNER_TEMP/native/NetRegistryAdmissionHistoryV1" "$RUNNER_TEMP/history.jsonl"
+          node common-source/formal/registry-admission-history-v1.mjs "$RUNNER_TEMP/history.jsonl"
