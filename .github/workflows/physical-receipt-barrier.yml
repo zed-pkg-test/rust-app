@@ -1,7 +1,7 @@
 name: Java physical receipt barrier exact public source
 on:
   push:
-    branches: ['ci/java-physical-receipt-barrier-retest-20261213']
+    branches: ['ci/java-receipt-differential-20261213']
 permissions:
   contents: read
 jobs:
@@ -16,9 +16,9 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
           git init "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
-          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git a63b32ea9ecceebe52d43779c394bd548ff162a2
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.java.git aa2b29afaef829d951ee34ff0ba60c3c6597b365
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = a63b32ea9ecceebe52d43779c394bd548ff162a2
+          test "$(git rev-parse HEAD)" = aa2b29afaef829d951ee34ff0ba60c3c6597b365
           git fsck --full
           test -z "$(git status --porcelain)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
@@ -26,11 +26,12 @@ jobs:
           test "$(git hash-object src/main/java/dev/oreslang/runtime/ActorPhysicalRetirementRegistry.java)" = 15513be17976255f01886b383919ce325061d7d9
           test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalRetirementRegistryTest.java)" = df653da63654da816c00c9983e45019b39e1ebfa
           test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorCleanRetirementClaimTest.java)" = e3f203f111e548361c518d4da2b238f4549835f2
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/ActorPhysicalRetirementDifferentialTest.java)" = 37b2172884c98887a52b5f9e1aa2b7dc92b5db48
           export JAVA_HOME="${JAVA_HOME_25_X64:?JDK 25 required}"
           export PATH="$JAVA_HOME/bin:$PATH"
           java -version
-          mvn -B -ntp -Dores.runtime.carriers=native -Dtest=ActorPhysicalRetirementRegistryTest,ActorCleanRetirementClaimTest -DfailIfNoTests=true test
-          for pair in ActorPhysicalRetirementRegistryTest:3 ActorCleanRetirementClaimTest:5; do
+          mvn -B -ntp -Dores.runtime.carriers=native -Dtest=ActorPhysicalRetirementDifferentialTest,ActorPhysicalRetirementRegistryTest,ActorCleanRetirementClaimTest -DfailIfNoTests=true test
+          for pair in ActorPhysicalRetirementDifferentialTest:1 ActorPhysicalRetirementRegistryTest:3 ActorCleanRetirementClaimTest:5; do
             name="${pair%:*}"; count="${pair#*:}"
             report="target/surefire-reports/TEST-dev.oreslang.runtime.$name.xml"
             test -s "$report"
