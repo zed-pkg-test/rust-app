@@ -16,7 +16,7 @@ jobs:
       - name: Verify blobs and execute actual Rust tests
         run: |
           set -euo pipefail
-          test "$(git hash-object parity-rs/src/protocol_session_ledger_v1.rs)" = c916d7b91a91122a49dd9285ec9e40a4eeb059d4
+          test "$(git hash-object parity-rs/src/protocol_session_ledger_v1.rs)" = dfdced48cc558a18f3c97df69057dcf1c34cab04
           test "$(git hash-object parity-rs/tests/protocol_session_ledger_v1.rs)" = d8ed09fd49cd47df3519c70fba1a1823fbfb5119
           rustc --version
           rustc --edition=2021 --test -D warnings parity-rs/tests/protocol_session_ledger_v1.rs -o /tmp/protocol-ledger
