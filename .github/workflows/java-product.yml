@@ -1,0 +1,42 @@
+name: Public Java receipt product and Native Image
+on:
+  push:
+    branches: [ci/public-java-receipt-product-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: graalvm
+      - name: Verify source identities and run exact shared receipt corpus
+        run: |
+          set -euo pipefail
+          test "$(git hash-object 'src/main/java/dev/oreslang/runtime/ActorRetirementLedgerV1.java')" = "3058736ce9fa6ab002faff0b2c7aa2312629bcb8"
+          test "$(git hash-object 'src/main/java/dev/oreslang/runtime/ActorPooledIoV1.java')" = "f5c562e0fbf1c50905114897e57549f661901e81"
+          test "$(git hash-object 'src/main/java/dev/oreslang/runtime/PoolRetirementRegistryV1.java')" = "68fadb2e0d66db9aba13c64c3a4bc5bc1b6eb980"
+          test "$(git hash-object 'tests/PoolReceiptProductV1Smoke.java')" = "aa9ae060fad736cddabd3082ebcf494ef72cb86e"
+          test "$(git hash-object 'tests/PoolPhysicalTailV1Smoke.java')" = "7b3b057afcc9c1af42ecd6362de8904091966f5a"
+          java -version
+          native-image --version
+          root=src/main/java/dev/oreslang/runtime
+          mkdir -p "$RUNNER_TEMP/classes"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" "$root"/{ActorRetirementLedgerV1,ActorPooledIoV1,PoolRetirementRegistryV1}.java tests/{PoolReceiptProductV1Smoke,PoolPhysicalTailV1Smoke}.java
+          timeout 120 java -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.PoolReceiptProductV1Smoke | tee "$RUNNER_TEMP/jvm.log"
+          timeout 120 java -Xint -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.PoolReceiptProductV1Smoke | tee "$RUNNER_TEMP/int.log"
+          native-image --no-fallback -cp "$RUNNER_TEMP/classes" -o "$RUNNER_TEMP/receipt-product" dev.oreslang.runtime.PoolReceiptProductV1Smoke
+          file "$RUNNER_TEMP/receipt-product" | grep -F 'ELF 64-bit'
+          sha256sum "$RUNNER_TEMP/receipt-product"
+          timeout 120 "$RUNNER_TEMP/receipt-product" | tee "$RUNNER_TEMP/native.log"
+          for mode in jvm int native; do
+            grep -Fx 'JAVA_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64 fatal_callback=2' "$RUNNER_TEMP/$mode.log"
+            grep -Fx 'JAVA_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128 seal_races=128' "$RUNNER_TEMP/$mode.log"
+          done
+          git diff --exit-code HEAD --
