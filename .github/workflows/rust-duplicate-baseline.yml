@@ -1,0 +1,39 @@
+name: Rust duplicate exporter diagnostic delta
+on:
+  push:
+    branches: ['ci/rust-1990-duplicate-baseline']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact before and after compiler check
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          for entry in before:b37ffd1f7cc2e602da4f1196b2ab7aa249d5a500 after:c6a2a67ff85af7198ac815986ad34262dcc7523b; do
+            phase="${entry%:*}"
+            sha="${entry#*:}"
+            mkdir "$RUNNER_TEMP/$phase"
+            cd "$RUNNER_TEMP/$phase"
+            git init
+            git -c fetch.fsckObjects=true fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$sha"
+            git checkout --detach FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "$sha"
+            git fsck --full
+            set +e
+            cargo check --locked --lib > "$RUNNER_TEMP/$phase.log" 2>&1
+            code=$?
+            set -e
+            echo "CHECK_STATUS $phase $code"
+            cat "$RUNNER_TEMP/$phase.log"
+            if [ "$phase" = after ]; then
+              test "$(git hash-object src/loan_binding_census.rs)" = 8d4833b23d8070422f571853056e13e1c56ba554
+              test "$(grep -c '^pub(crate) fn export_shared_class_wire(' src/loan_binding_census.rs)" = 1
+            fi
+          done
+          grep -F 'the name `export_shared_class_wire` is defined multiple times' "$RUNNER_TEMP/before.log"
+          if grep -F 'the name `export_shared_class_wire` is defined multiple times' "$RUNNER_TEMP/after.log"; then exit 1; fi
+          echo 'DUPLICATE_DIAGNOSTIC_REMOVED (not full compiler pass)'
