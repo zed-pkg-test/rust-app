@@ -1,0 +1,37 @@
+name: Atto worker nonstart rollback exact source
+on:
+  push:
+    branches: ['ci/atto-worker-nonstart-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch public exact revision without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git a3cec3b504f4b9f763dc144a77a47d2cc1736252
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = a3cec3b504f4b9f763dc144a77a47d2cc1736252
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object --no-filters src/protocol_physical_bridge_v1.rs)" = 058bf9491ce67f47aa172e775f52b625e2ce6f9a
+          test "$(git hash-object --no-filters src/protocol_session_ledger_v1.rs)" = b9ef5552e3ed064e25b45271a00cdbbb1e0d484c
+          test "$(git hash-object --no-filters src/physical_receipt_registry_v1.rs)" = fe7cf10a181f432eaa154a7f2820127075246e01
+          test "$(git hash-object --no-filters tests/protocol_physical_bridge_v1.rs)" = 63c6445e5e526ac79e37437b94adddd80d62925f
+          test "$(git hash-object --no-filters verification/loom-ledger/tests/protocol_physical_bridge.rs)" = a8ec7e92f6092b123185d6471c23c0c39ac3b3ae
+          test "$(git hash-object --no-filters verification/loom-ledger/Cargo.toml)" = 215474eb15117e7796d329cfc213842ac0a9ada2
+          test "$(git hash-object --no-filters verification/loom-ledger/Cargo.lock)" = 2b4a4cc3548b5d85134dddfff19655f81b779622
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" tests/protocol_physical_bridge_v1.rs -o "$RUNNER_TEMP/bridge"
+            timeout 120 "$RUNNER_TEMP/bridge" --nocapture --test-threads=1 | tee "$RUNNER_TEMP/bridge-$opt.log"
+            grep -F 'OWNED_WORKER_NONSTART_PASS cases=2 injected=yes' "$RUNNER_TEMP/bridge-$opt.log"
+          done
+          timeout 300 cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test protocol_physical_bridge -- --test-threads=1 --nocapture
+          git diff --exit-code HEAD --
