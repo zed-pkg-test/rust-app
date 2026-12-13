@@ -1,7 +1,7 @@
-name: Public Atto Rust compiler recovery
+name: Public Atto Rust checked-wake recovery
 on:
   push:
-    branches: [ci/atto-rs-recovery-8a33182-20261213]
+    branches: [ci/atto-rs-checked-wakes-f937c03-20261213]
 permissions: {}
 jobs:
   build:
@@ -10,8 +10,8 @@ jobs:
       matrix:
         include:
           - lane: recovery
-            commit: 8a33182ab82b94b4aeac19e1117fc08a5419c3a4
-            tree: d750a135828243f6173d61873aff90e4652b2fba
+            commit: f937c03ba659328854a6e7864f52f6bd1deeab94
+            tree: b39c737defa308f92d3481309b44ec2c0ee79b1c
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -38,6 +38,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/atto"
           cargo test --locked --lib
+          cargo test --locked --test task_checked_wake_epoch --test task_abi_v1 --test host_backed_task_v1
           cargo test --locked --test struct_with_members_target --test struct_with_js_target
           cargo build --locked --bin attoc
           ATTOC=./target/debug/attoc node tests/struct_with_value_guest.mjs
