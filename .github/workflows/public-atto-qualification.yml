@@ -1,7 +1,7 @@
-name: Public Atto Java admission qualification
+name: Public Atto Java Option Result baseline
 on:
   push:
-    branches: [ci/atto-java-admission-requal-20261213]
+    branches: [ci/atto-java-option-result-baseline-20261213]
 permissions: {}
 jobs:
   junit:
@@ -9,14 +9,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: effects
-            commit: dfd00459ad665d62d3f6f0e0b4571f88b776dc15
-            tree: 79c2cd1d7741d757e94c6caf2b85e9c6fb2149ed
-            tests: AnnotationRegistryTest,ParserAnnotationRetentionGateTest
           - lane: result
-            commit: db57296a60fccd35fb78884f0b908f652775119c
-            tree: 8365eab6fd182e21c470e85567939d5b6c2b3ca1
-            tests: DirectResultDispositionTest,ResultVoidSemanticsTest,TrapResultSemanticsTest,OptionResultSemanticsTest,AnnotationRegistryTest,ParserAnnotationRetentionGateTest
+            commit: b20388a592c59f789e190df4a1ad0d999df3bcea
+            tree: 79c2cd1d7741d757e94c6caf2b85e9c6fb2149ed
+            tests: ResultVoidSemanticsTest,TrapResultSemanticsTest,OptionResultSemanticsTest
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
