@@ -1,7 +1,7 @@
 name: Public Atto Rust compiler recovery
 on:
   push:
-    branches: [ci/atto-rs-recovery-4cd3fc1-20261213]
+    branches: [ci/atto-rs-recovery-8a33182-20261213]
 permissions: {}
 jobs:
   build:
@@ -10,8 +10,8 @@ jobs:
       matrix:
         include:
           - lane: recovery
-            commit: 4cd3fc1ac90f8b983e3985346ce2f9b0878e6b0a
-            tree: 01131720cdc9c6066e40992fb08f7f77ee22b071
+            commit: 8a33182ab82b94b4aeac19e1117fc08a5419c3a4
+            tree: d750a135828243f6173d61873aff90e4652b2fba
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
