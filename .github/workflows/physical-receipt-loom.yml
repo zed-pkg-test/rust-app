@@ -1,0 +1,65 @@
+name: Concrete physical receipt Loom exact public source
+on:
+  push:
+    branches: ['ci/concrete-physical-receipt-loom-20261213']
+permissions:
+  contents: read
+jobs:
+  rs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact source and model actual mutex
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git db7fa5725942e5eec829b45da0cad418626b980a
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = db7fa5725942e5eec829b45da0cad418626b980a
+          git fsck --full
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/physical_receipt_registry_v1.rs)" = fe7cf10a181f432eaa154a7f2820127075246e01
+          test "$(git hash-object verification/loom-ledger/tests/physical_receipt.rs)" = 00c2950516adb605f5ac2e0a4fe93816441ef0ca
+          test "$(git hash-object verification/loom-ledger/Cargo.toml)" = 215474eb15117e7796d329cfc213842ac0a9ada2
+          test "$(git hash-object verification/loom-ledger/Cargo.lock)" = 2b4a4cc3548b5d85134dddfff19655f81b779622
+          test "$(git hash-object .github/workflows/physical-receipt-loom.yml)" = 7f61c48eb2702daad31c7693ebf7414e3a63c269
+          rustc --version
+          timeout 420 cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test physical_receipt -- --test-threads=1 --nocapture | tee "$RUNNER_TEMP/loom.log"
+          grep -F 'test result: ok. 4 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/loom.log"
+          rustc --edition=2024 --test -D warnings -C overflow-checks=yes src/physical_receipt_registry_v1.rs -o "$RUNNER_TEMP/receipt"
+          timeout 90 "$RUNNER_TEMP/receipt" --test-threads=1 | tee "$RUNNER_TEMP/native.log"
+          grep -F 'test result: ok. 3 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/native.log"
+          git diff --exit-code HEAD --
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify exact source and model actual mutex
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 6b6bdf50bb29ae2e10458e5ce36c73e50f253765
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6b6bdf50bb29ae2e10458e5ce36c73e50f253765
+          git fsck --full
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/physical_receipt_registry_v1.rs)" = fe7cf10a181f432eaa154a7f2820127075246e01
+          test "$(git hash-object verification/loom-ledger/tests/physical_receipt.rs)" = 00c2950516adb605f5ac2e0a4fe93816441ef0ca
+          test "$(git hash-object verification/loom-ledger/Cargo.toml)" = 215474eb15117e7796d329cfc213842ac0a9ada2
+          test "$(git hash-object verification/loom-ledger/Cargo.lock)" = 2b4a4cc3548b5d85134dddfff19655f81b779622
+          test "$(git hash-object .github/workflows/physical-receipt-loom.yml)" = 7f61c48eb2702daad31c7693ebf7414e3a63c269
+          rustc --version
+          timeout 420 cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test physical_receipt -- --test-threads=1 --nocapture | tee "$RUNNER_TEMP/loom.log"
+          grep -F 'test result: ok. 4 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/loom.log"
+          rustc --edition=2024 --test -D warnings -C overflow-checks=yes src/physical_receipt_registry_v1.rs -o "$RUNNER_TEMP/receipt"
+          timeout 90 "$RUNNER_TEMP/receipt" --test-threads=1 | tee "$RUNNER_TEMP/native.log"
+          grep -F 'test result: ok. 3 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/native.log"
+          git diff --exit-code HEAD --
