@@ -1,0 +1,44 @@
+name: Exact public Rust multi-lease qualification
+on:
+  push:
+    branches: [ci/rust-multi-lease-1969-994-20261213]
+    paths: ['.github/workflows/rust-multi-lease-1969-994.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Run exact public source and test blobs with checked arithmetic
+        run: |
+          set -euo pipefail
+          rustc --version
+          for backend in rs cranelift; do
+            if [[ "$backend" == rs ]]; then
+              head=585e7cbcd26d0de3a52157821538cb0b634c0ac3
+            else
+              head=61cb3ef16bac79e12355e88f489a75c95a11e6fd
+            fi
+            mkdir "$RUNNER_TEMP/$backend"
+            cd "$RUNNER_TEMP/$backend"
+            git init -q
+            GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 "https://github.com/atto-lang/atto-source.$backend.git" "$head"
+            git -c core.autocrlf=false checkout --detach FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "$head"
+            git fsck --full --no-dangling
+            git log -1 --format='SOURCE_HEAD_TREE %H %T'
+            test "$(git hash-object --no-filters src/pool_retirement_registry_v1.rs)" = c3c4591546d212608931b896601c42265a3cee26
+            test "$(git hash-object --no-filters tests/pool_multi_lease_v1.rs)" = 9e5c8ecc97f2f4c640217539cc88fe1826cc0a69
+            for opt in 0 3; do
+              rustc --edition=2021 --test -D warnings -C opt-level="$opt" -C overflow-checks=yes tests/pool_multi_lease_v1.rs -o "$RUNNER_TEMP/test"
+              if ! timeout 120 "$RUNNER_TEMP/test" --nocapture --test-threads=1 > "$RUNNER_TEMP/result" 2> "$RUNNER_TEMP/panic.log"; then
+                tail -100 "$RUNNER_TEMP/result"; tail -100 "$RUNNER_TEMP/panic.log"; exit 1
+              fi
+              cat "$RUNNER_TEMP/result"
+              grep -F 'RUST_MULTI_LEASE_PASS cases=6144 settlements=24576' "$RUNNER_TEMP/result"
+              grep -F 'RUST_MULTI_LEASE_QUARANTINE_PASS cases=64' "$RUNNER_TEMP/result"
+            done
+            git diff --exit-code HEAD --
+            echo "RUST_MULTI_LEASE_ALL_EXECUTED backend=$backend"
+          done
