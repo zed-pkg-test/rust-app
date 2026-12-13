@@ -1,0 +1,70 @@
+name: Atto framing proof and merged NET shutdown replay
+on:
+  push:
+    branches: ['ci/atto-framing-and-net-20261213']
+permissions: {}
+jobs:
+  framing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - name: Execute exact public spec candidate
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=b9e0279f11ccd9d5c78bf7ef1c1dd3c093e45e8f
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-spec.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/scalar-interface-codec-v1.test.mjs)" = 9dd33f7e5c3167c04e9babd2df02e3ba231484ca
+          test "$(git hash-object tests/scalar-interface-framing-v1.smt2)" = 2ee29f992a3283af11768292b6034aa2b3c6d758
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          node --test tests/scalar-interface-codec-v1.test.mjs | tee "$RUNNER_TEMP/codec.log"
+          grep -F 'SCALAR_FRAME_BOUNDARIES_PASS roundtrips=3328 prefixes=156800 suffixes=3328 headers=97920' "$RUNNER_TEMP/codec.log"
+          grep -F 'SCALAR_NAME_ALPHABET_PASS cases=16384 accepted=4022 rejected=12362' "$RUNNER_TEMP/codec.log"
+          z3 tests/scalar-interface-framing-v1.smt2 > "$RUNNER_TEMP/framing.actual"
+          printf '%s\n' unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/framing.expected"
+          diff -u "$RUNNER_TEMP/framing.expected" "$RUNNER_TEMP/framing.actual"
+          cat "$RUNNER_TEMP/framing.actual"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Replay exact merged public NET shutdown revision
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          head=da27afdb735fa512d2bc1ec3407ac37beead82f1
+          cd "$(mktemp -d)"
+          git init -q
+          git -c credential.helper= -c http.extraHeader= -c fetch.fsckObjects=true fetch --depth=1 https://github.com/atto-lang/atto-source.net.git "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          git fsck --full --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/Ores.Net.Tests/ActorAwaitSourceTests.cs)" = a51b56535b8eafc585543c7c8a654561b35fa5f1
+          project=verification/Ores.Net.ActorAwaitProbe/Ores.Net.ActorAwaitProbe.csproj
+          dotnet publish "$project" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/Ores.Net.ActorAwaitProbe" | grep -F 'ELF 64-bit'
+          timeout 180 "$RUNNER_TEMP/native/Ores.Net.ActorAwaitProbe" | tee "$RUNNER_TEMP/result"
+          for marker in NET_EXTERNAL_TCP_COMPILED_ACTOR_TERMINAL_PASS NET_COMPILED_TCP_PIN_ACCOUNTING_PASS NET_COMPILED_TCP_HELD_READY_STOP_PASS NET_VM_QUIESCING_EXTERNAL_DEBT_PASS NET_VM_SHUTDOWN_DEBT_SNAPSHOT_PASS NET_VM_DURABLE_SHUTDOWN_DEBT_PASS; do
+            grep -Fx "$marker" "$RUNNER_TEMP/result"
+          done
+          grep -Fx 'NET_VM_COHERENT_DURABLE_ACCOUNTING_PASS samples=4096' "$RUNNER_TEMP/result"
+          grep -Fx 'NET_VM_SAME_ACTOR_TWO_TCP_PASS cases=8 reads=16' "$RUNNER_TEMP/result"
+          grep -Fx 'NET_VM_MAIL_GENERATION_DEBT_PASS cycles=128' "$RUNNER_TEMP/result"
+          git diff --exit-code HEAD --
+          git log -1 --format='EXECUTED_SOURCE_HEAD_TREE %H %T'
