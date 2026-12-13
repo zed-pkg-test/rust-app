@@ -19,7 +19,7 @@ jobs:
           cd "$RUNNER_TEMP/source"
           git config gc.auto 0
           git config maintenance.auto false
-          head=73a9edf49ca98769fbb86ba7dcc4feabbc19d0b3
+          head=ca214a536a692d66c5f087624cbb8f3ab5948f7d
           git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git "$head:refs/heads/qual"
           git -c core.hooksPath=/dev/null checkout --detach "$head"
           test "$(git rev-parse HEAD)" = "$head"
@@ -36,7 +36,7 @@ jobs:
           cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DATTO_TEST_INTERFACE_CONSUMER=ON -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
           cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
           python3 tests/checked_scalar_interface_artifact.py --compiler "$RUNNER_TEMP/build/oreslang-llvmc"
-          test "$(git hash-object tests/checked_interface_file_roundtrip.py)" = 8781e7fde62224aac54c8a4831087559c2cc4416
+          test "$(git hash-object tests/checked_interface_file_roundtrip.py)" = cedba593c9db4742687d56d788048d97cd3a74fc
           python3 tests/checked_interface_file_roundtrip.py --compiler "$RUNNER_TEMP/build/oreslang-llvmc" --clang /usr/bin/clang-19
           rustc --edition=2021 -D warnings scripts/audit_no_gc_ir.rs -o "$RUNNER_TEMP/build/oreslang-no-gc-ir-audit"
           export ORESLANG_LLVMC="$RUNNER_TEMP/build/oreslang-llvmc" ORES_NO_GC_IR_AUDIT="$RUNNER_TEMP/build/oreslang-no-gc-ir-audit" CLANG=/usr/bin/clang-19
