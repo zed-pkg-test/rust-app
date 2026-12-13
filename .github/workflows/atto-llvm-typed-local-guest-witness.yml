@@ -1,0 +1,98 @@
+name: LLVM shared typed local loan guest witness
+on:
+  push:
+    branches: [ci/public-llvm-typed-borrow-337de4f0-20261213]
+    paths: ['.github/workflows/atto-llvm-typed-local-guest-witness.yml']
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public compiler and shared corpus
+        run: |
+          set -euo pipefail
+          fetch_exact() {
+            local repo="$1" sha="$2" tree="$3" dir="$4"
+            mkdir "$dir"
+            git -C "$dir" init -q
+            GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/$repo.git" "$sha"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" rev-parse HEAD^{tree})" = "$tree"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-lang/atto-source.llvm 337de4f029dbcd2dc65c964c7353f22a21b1b599 4dd42a4a250584c58d6cba317d6c83306ee2a84b "$RUNNER_TEMP/llvm"
+          fetch_exact atto-lang/atto-platform-conformance fabb235fdef2629463993d3cf316a3f4838c28a5 d97b79db512151e56e5d417ed1d348c203fa0833 "$RUNNER_TEMP/corpus"
+      - name: Prepare native compiler toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential cmake clang lld llvm llvm-dev
+          clang --version
+      - name: Build exact public LLVM compiler
+        run: |
+          set -euo pipefail
+          cmake -S "$RUNNER_TEMP/llvm" -B "$RUNNER_TEMP/llvm-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build "$RUNNER_TEMP/llvm-build" --target oreslang-llvmc --parallel 2
+          test -x "$RUNNER_TEMP/llvm-build/oreslang-llvmc"
+      - name: Execute unchanged shared corpus and classify actual outcomes
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, pathlib, subprocess, tempfile, json, re
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          compiler = root / 'llvm-build/oreslang-llvmc'
+          corpus = root / 'corpus/fixtures/typed-local-borrow-v1'
+          cases = [
+              ('pass/canonical.atto', None), ('pass/legacy.atto', None),
+              ('fail/owned-return.atto', r'borrow|loan|ownership|lifetime|owned|move'),
+              ('fail/wrong-referent.atto', r'type mismatch|incompatible|cannot assign|expected.*(loanitem|otheritem)|nominal|initializer.*type'),
+              ('fail/shared-write.atto', r'borrow|loan|immutable|read.only|mutability'),
+          ]
+          results = []
+          for rel, expected in cases:
+              with tempfile.TemporaryDirectory(dir=root) as work:
+                  p = pathlib.Path(work)
+                  source = corpus / rel
+                  assert source.is_file()
+                  cmd = [str(compiler), '--target=host', str(source)]
+                  build = subprocess.run(cmd, cwd=p, capture_output=True, timeout=60)
+                  diagnostic = build.stderr.decode('utf-8', 'replace')
+                  row = dict(fixture=rel, compile_status=build.returncode, diagnostic=diagnostic[:4000], emitted_bytes=len(build.stdout))
+                  if expected is not None:
+                      unrelated = re.search(r'unsupported|not implemented|unexpected token|parse error|unknown type|unknown identifier|unrecognized', diagnostic, re.I)
+                      # No syntax errors, unsupported-profile rejections or nonempty IR count as ownership evidence.
+                      semantic = re.search(expected, diagnostic, re.I) and not unrelated and re.search(r'error|reject|mismatch|cannot|expected|immutable|outlive', diagnostic, re.I)
+                      row['passed'] = bool(build.returncode > 0 and not build.stdout and semantic and not any(p.iterdir()))
+                      row['qualification'] = 'SEMANTIC_CANDIDATE' if row['passed'] else 'NOT_QUALIFIED'
+                  elif build.returncode == 0 and build.stdout:
+                      ir = p / 'guest.ll'
+                      ir.write_bytes(build.stdout)
+                      exe = p / 'guest'
+                      link = subprocess.run(['clang++',str(ir),'-o',str(exe)],capture_output=True,timeout=60)
+                      row['link_status'] = link.returncode
+                      row['link_diagnostic'] = link.stderr.decode('utf-8','replace')[:4000]
+                      if link.returncode == 0:
+                          guest = subprocess.run([str(exe)],capture_output=True,timeout=10)
+                          row['guest_exit'] = guest.returncode
+                          row['guest_stdout'] = guest.stdout.decode('utf-8','replace')
+                          row['guest_stderr'] = guest.stderr.decode('utf-8','replace')
+                          row['passed'] = guest.returncode == 42 and not guest.stdout
+                          row['qualification'] = 'ACTUAL_GUEST' if row['passed'] else 'NOT_QUALIFIED'
+                  row.setdefault('passed', False)
+                  row.setdefault('qualification', 'NOT_QUALIFIED')
+                  print(json.dumps(row), flush=True)
+                  results.append(row)
+          print('RESULT',sum(row['passed'] for row in results),'/',len(results),flush=True)
+          if not all(row['passed'] for row in results):
+              raise SystemExit(1)
+          PY
+      - name: Preserve source identity on failure too
+        if: always()
+        run: |
+          set -euo pipefail
+          test -z "$(git -C "$RUNNER_TEMP/llvm" status --porcelain)"
+          test -z "$(git -C "$RUNNER_TEMP/corpus" status --porcelain)"
+          git -C "$RUNNER_TEMP/llvm" log -1 --format='COMPILER_HEAD_TREE_AFTER %H %T'
