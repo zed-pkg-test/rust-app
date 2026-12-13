@@ -1,0 +1,49 @@
+name: Compiler recovery and CLI model qualification
+on:
+  push:
+    branches: ['ci/atto-rs-2005-cli-proof-20261213']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            head: 9de7d01d710dd9065cc9c5d37732f2761a077060
+          - repo: atto-cli
+            head: c811f7371198d8787d31c451007dff193691cff4
+    steps:
+      - env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fsck --no-dangling
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if [[ "$REPO" == atto-cli ]]; then
+            test "$(git hash-object formal/cli-component-route-v1.smt2)" = 966eede6205e5378597926b4ab4dff8266926dcb
+            test "$(git hash-object formal/cli-component-route-v1.expected)" = 14457be1b8e45c92240fcf1ff4594a6671d481a7
+            sudo apt-get update -qq
+            sudo apt-get install -y z3
+            z3 --version
+            timeout 60 z3 -smt2 formal/cli-component-route-v1.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/stderr"
+            test ! -s "$RUNNER_TEMP/stderr"
+            diff -u formal/cli-component-route-v1.expected "$RUNNER_TEMP/actual"
+            cat "$RUNNER_TEMP/actual"
+          else
+            rustc --version
+            cargo check --locked --offline --lib
+            cargo test --locked --offline --lib
+            cargo build --locked --offline --bin attoc
+            target/debug/attoc --help
+          fi
+          git diff --exit-code HEAD --
