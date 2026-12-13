@@ -1,0 +1,56 @@
+name: Public scalar wire reference and symbolic proof
+on:
+  push:
+    branches: ['ci/atto-public-scalar-wire-20261213']
+    paths: ['.github/workflows/atto-public-scalar-wire.yml']
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Source-free runner probe
+        run: node -e 'require("node:assert/strict").equal(20+22,42)'
+  qualification:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Fetch immutable public source revisions
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          for entry in 'atto-source.js 8c71940815b0766be24016407ac105a42484bdde' 'atto-spec 7e230a3a99de7192c87203f87770a7a5f5fa9cf8'; do
+            read -r repo head <<< "$entry"
+            git init "$repo"
+            cd "$repo"
+            git config gc.auto 0
+            git config maintenance.auto false
+            git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$repo.git" "$head:refs/heads/qual"
+            git -c core.hooksPath=/dev/null checkout --detach "$head"
+            test "$(git rev-parse HEAD)" = "$head"
+            git fsck --no-dangling
+            git log -1 --format='SOURCE_HEAD_TREE %H %T'
+            test -z "$(git status --porcelain)"
+            cd ..
+          done
+      - name: Execute exact Node reference and Z3 model
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atto-source.js"
+          test "$(git hash-object tests/scalar-wire-v1.test.mjs)" = 0750bb535f49115415d071bf0033ede70589a9e9
+          node --version
+          node --test tests/scalar-wire-v1.test.mjs
+          git diff --exit-code HEAD --
+          cd "$RUNNER_TEMP/atto-spec"
+          test "$(git hash-object tests/scalar-wire-v1.smt2)" = c226a6256107161c58cc244b3a270cd393f2c32e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq z3
+          z3 --version
+          z3 -smt2 tests/scalar-wire-v1.smt2 | tee "$RUNNER_TEMP/solver.log"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/expected"
+          grep -Ex 'unsat|sat|unknown' "$RUNNER_TEMP/solver.log" > "$RUNNER_TEMP/observed"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/observed"
+          git diff --exit-code HEAD --
