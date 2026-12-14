@@ -1,0 +1,78 @@
+name: Public exact-pin proof replay
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: reset
+            repo: atto-lang/atto-platform-conformance
+            head: 590dc952af228efc983699c3a7b53062b4a14868
+            tree: b2b20e0d3a5aa550f01ab0ed91b3ef2de59def50
+          - lane: lifecycle
+            repo: atto-lang/atto-platform-conformance
+            head: 479274e852e4f0598a25aaf1abf4faa67f76b064
+            tree: 1df691a12efc46341113e26399ca409ce22999a8
+          - lane: q31
+            repo: atto-lang/atto-source.js
+            head: 493d7bc20d072e80f3555a55b74a3bd2afe62600
+            tree: beb75e4ea362623d1e2afe9ea5c32c6abcf5f787
+    steps:
+      - name: Verify immutable source and replay proof
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+          LANE: ${{ matrix.lane }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" fetch --depth=1 --no-tags "https://github.com/$REPO.git" "$HEAD_SHA"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          case "$LANE" in
+            reset)
+              test "$(git hash-object formal/CreditResetIncarnationV1.smt2)" = 3d5a68904d8833a79a20d2c2f4fbe68e93fece78
+              node formal/cpu_execution_credit_model.mjs > "$RUNNER_TEMP/broker.json"
+              node --input-type=module - "$RUNNER_TEMP/broker.json" <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          assert.deepEqual([r.states,r.edges,r.denied],[12872,1004016,930154]);
+          assert.deepEqual(Object.keys(r.mutants).sort(),['early_release','ignore_control','stale_receipt','unquiesced']);
+          assert(Object.values(r.mutants).every(m=>m.witness.length>0));
+          console.log('CREDIT_MODEL_PASS states=12872 edges=1004016 denied=930154');
+          JS
+              timeout 60s z3 -smt2 formal/CpuExecutionCredit64.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+              test ! -s "$RUNNER_TEMP/proof.err"
+              printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof.out"
+              timeout 60s z3 -smt2 formal/CreditLaneInductionV1.smt2 > "$RUNNER_TEMP/induction.out" 2> "$RUNNER_TEMP/induction.err"
+              test ! -s "$RUNNER_TEMP/induction.err"
+              diff -u formal/CreditLaneInductionV1.expected "$RUNNER_TEMP/induction.out"
+              rustc --edition=2021 -D warnings formal/credit-reset-incarnation-v1.rs -o "$RUNNER_TEMP/reset"
+              "$RUNNER_TEMP/reset"
+              ;;
+            lifecycle)
+              bash formal/pool-admission-retirement-lifecycle-v1.sh formal/pool-admission-retirement-lifecycle-v1.smt2
+              ;;
+            q31)
+              test "$(git hash-object formal/q31-three-way-associativity.smt2)" = 6f3b36eb5faca3f4b98a6cb9b3f8bc54f5b182a7
+              timeout 45s z3 -smt2 formal/q31-three-way-associativity.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+              test ! -s "$RUNNER_TEMP/proof.err"
+              cat "$RUNNER_TEMP/proof.out"
+              printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof.out"
+              ;;
+            *) exit 1 ;;
+          esac
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
