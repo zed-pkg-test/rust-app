@@ -1,0 +1,29 @@
+name: JS scalar copy exact source
+on:
+  push:
+    branches: [ci/public-js-mut-int-copy-b2dc2d6a]
+permissions:
+  contents: read
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact public source, run regressions and entire JS suite
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/js"
+          mkdir "$dir"
+          git -C "$dir" init -q
+          GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git b2dc2d6a6972b759c3d31bc79e28b8abe0b98808
+          git -C "$dir" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = b2dc2d6a6972b759c3d31bc79e28b8abe0b98808
+          test "$(git -C "$dir" rev-parse HEAD^{tree})" = 418357eb25dd78500a58f2a71cb2f443cf515e0a
+          cd "$dir"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/implicit-local-scalar-copy-v1.test.mjs
+          npm test
+          git diff --exit-code HEAD --
