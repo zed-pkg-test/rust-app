@@ -17,10 +17,10 @@ jobs:
           mkdir "$RUNNER_TEMP/atto-loan"
           cd "$RUNNER_TEMP/atto-loan"
           git init -q
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git f3619bd081959fde4f08ff5533c532a82a205783
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git d0cacd453a1193cdbcc20054cbc0aa3df4d82934
           git checkout -q --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = f3619bd081959fde4f08ff5533c532a82a205783
-          test "$(git rev-parse HEAD^{tree})" = 611c84b3c65c1e5ec9132b1160f625beaa74299f
+          test "$(git rev-parse HEAD)" = d0cacd453a1193cdbcc20054cbc0aa3df4d82934
+          test "$(git rev-parse HEAD^{tree})" = 0e86c239a859a2c8a2c4f6e0c0034422c47bf226
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object formal/typed-local-loan-cleanup-bounded-v1.js)" = 04ecfaa58f4cca5b9daa1c3c2cedff10e87864cd
           test "$(git hash-object formal/projected-reborrow-bounded-v1.js)" = 8dbb1cc39b595ad1b1aa5096673a4c1a6b893171
