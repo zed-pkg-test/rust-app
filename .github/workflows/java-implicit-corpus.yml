@@ -1,0 +1,38 @@
+name: Java merged implicit profile corpus
+on:
+  push:
+    branches: [ci/public-java-implicit-corpus-5f726561]
+permissions:
+  contents: read
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public trees
+        run: |
+          set -euo pipefail
+          fetch_exact() {
+            local repo="$1" sha="$2" tree="$3" dir="$4"
+            mkdir "$dir"
+            git -C "$dir" init -q
+            GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/$repo.git" "$sha"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" rev-parse HEAD^{tree})" = "$tree"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-lang/atto-source.java d4f04bb4a874acaafe6bf37cca510df7e4d963e9 f85a04b5befbf76360fcce160251d82a871f6139 "$RUNNER_TEMP/java"
+          fetch_exact atto-lang/atto-platform-conformance 5f7265619e6b07edf1ada84c56d51b91e2b1aff1 4b8894d44bb820d1fc0e7f0fa8a5ffbfa5ecb105 "$RUNNER_TEMP/corpus"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Execute all canonical fixtures and merged regressions
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/java"
+          cp "$RUNNER_TEMP/corpus/adapters/java/ImplicitLocalLoanProfileCorpusTest.java" src/test/java/dev/oreslang/
+          mvn -B -ntp -Dtest=ImplicitLocalLoanProfileCorpusTest,ImplicitFixedLocalLoanProfileTest,FixedConstExplicitBorrowTest -Datto.local.loan.corpus="$RUNNER_TEMP/corpus/fixtures/implicit-local-borrow-v1" test
+          git diff --exit-code HEAD --
+          git -C "$RUNNER_TEMP/corpus" diff --exit-code HEAD --
