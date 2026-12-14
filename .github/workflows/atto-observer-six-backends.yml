@@ -1,0 +1,103 @@
+name: Actual retirement observer six-backend parity
+on:
+  push:
+    branches: [ci/atto-observer-six-backends-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        source:
+          - {repo: atto-source.llvm, head: 95eca1272cc7c8319c520efda12d8539a621afea, tree: 9a222a74071cc84096d50b2aa12be3f46065a08f}
+          - {repo: atto-source.forge, head: 67e56df8986615a54f5be4e6f1931d0e32c44e24, tree: d16dfabe2cb3a42d29323be3de26826c41e2fa8d}
+          - {repo: atto-source.js, head: 661af5c8064e80fc40ca34357f8c94d89616642f, tree: 5e3ebd8ee43b9e8edae25a9daaa6b48778f376d6}
+          - {repo: atto-source.wasm, head: 57204a7e625c6eae8ca317270b2b18b7682e0340, tree: 73ccc2e3089c1943380ab0123489f93a9fbb9eca}
+          - {repo: atto-source.java, head: e44d9bcd3f2f52d9001dabe27979233001072923, tree: 2f7e075e0ce81518d59c5c514bef38e6ddd44f1a}
+          - {repo: atto-source.net, head: 668d2d66b18c63e176e948e66d678c728195cb6a, tree: 03862573f65253fecd9b9da6f8d11faf5671376e}
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.source.repo == 'atto-source.net'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute immutable public source and actual host tests
+        env:
+          REPO: ${{ matrix.source.repo }}
+          HEAD_SHA: ${{ matrix.source.head }}
+          TREE_SHA: ${{ matrix.source.tree }}
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          case "$REPO" in
+            atto-source.llvm|atto-source.forge)
+              if [[ "$REPO" == atto-source.llvm ]]; then
+                inc=src/main/cpp/oreslang/runtime
+                testfile=tests/physical_receipt_race_product_test.cpp
+              else
+                inc=runtime
+                testfile=verification/physical_receipt_race_product_test.cpp
+              fi
+              for cxx in g++ clang++; do
+                "$cxx" --version
+                "$cxx" -std=c++17 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I"$inc" "$testfile" -o "$root/race"
+                timeout 120 "$root/race" | tee "$root/result"
+                grep -Fx 'RETIREMENT_OBSERVER_PASS callback=128 terminal=256' "$root/result"
+                grep -Fx 'PHYSICAL_RACE_PRODUCT_PASS races=256 stale=256 peer=256' "$root/result"
+              done
+              ;;
+            atto-source.js|atto-source.wasm)
+              node --version
+              for mode in normal jitless; do
+                opts=()
+                if [[ "$mode" == jitless ]]; then opts=(--jitless); fi
+                timeout 90 node "${opts[@]}" --test tests/physical-receipt-serial-product.test.mjs | tee "$root/result"
+                grep -F 'RETIREMENT_OBSERVER_CALLBACK_PASS histories=128' "$root/result"
+                grep -F 'RETIREMENT_OBSERVER_TERMINAL_PASS histories=256' "$root/result"
+                grep -F 'PHYSICAL_SERIAL_PRODUCT_PASS histories=384' "$root/result"
+              done
+              ;;
+            atto-source.java)
+              export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+              export PATH="$JAVA_HOME/bin:$PATH"
+              java -version
+              mkdir -p "$root/classes"
+              javac -Xlint:all -Werror -d "$root/classes" src/main/java/dev/oreslang/runtime/{ActorRetirementLedgerV1,ActorPooledIoV1,PoolRetirementRegistryV1}.java tests/PhysicalReceiptRaceProductSmoke.java
+              for mode in normal interpreted; do
+                opts=()
+                if [[ "$mode" == interpreted ]]; then opts=(-Xint); fi
+                timeout 90 java "${opts[@]}" -cp "$root/classes" dev.oreslang.runtime.PhysicalReceiptRaceProductSmoke | tee "$root/result"
+                grep -Fx 'RETIREMENT_OBSERVER_PASS callback=128 terminal=256' "$root/result"
+                grep -Fx 'PHYSICAL_RACE_PRODUCT_PASS races=256 stale=256 peer=256' "$root/result"
+              done
+              ;;
+            atto-source.net)
+              dotnet --version
+              p=verification/PhysicalReceiptRaceProduct/PhysicalReceiptRaceProduct.csproj
+              for config in Debug Release; do
+                timeout 120 dotnet run --project "$p" -c "$config" | tee "$root/result"
+                grep -Fx 'RETIREMENT_OBSERVER_PASS callback=128 terminal=256' "$root/result"
+                grep -Fx 'PHYSICAL_RACE_PRODUCT_PASS races=256 stale=256 peer=256' "$root/result"
+              done
+              dotnet publish "$p" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$root/native"
+              file "$root/native/PhysicalReceiptRaceProduct" | grep -F 'ELF 64-bit'
+              timeout 90 "$root/native/PhysicalReceiptRaceProduct" | tee "$root/result"
+              grep -Fx 'RETIREMENT_OBSERVER_PASS callback=128 terminal=256' "$root/result"
+              grep -Fx 'PHYSICAL_RACE_PRODUCT_PASS races=256 stale=256 peer=256' "$root/result"
+              ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code HEAD --
+          echo "SIX_BACKEND_OBSERVER_PASS $REPO"
