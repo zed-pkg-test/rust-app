@@ -1,0 +1,77 @@
+name: Fixed const explicit loan and strict corpus
+on:
+  push:
+    branches: [ci/public-fixed-const-loan-35ed98c1-20261213]
+permissions:
+  contents: read
+jobs:
+  compiler-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public Java compiler candidate
+        run: |
+          set -euo pipefail
+          fetch_exact() {
+            local repo="$1" sha="$2" tree="$3" dir="$4"
+            mkdir "$dir"
+            git -C "$dir" init -q
+            GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/$repo.git" "$sha"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" rev-parse HEAD^{tree})" = "$tree"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-lang/atto-source.java 35ed98c14d3bb22720496aa7bce4086890e6da21 608740d690ffd0af399ef6556dabe85bcc46e0ce "$RUNNER_TEMP/java"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Execute actual focused compiler and JVM guest regression
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/java"
+          mvn -B -ntp -Dtest=FixedConstExplicitBorrowTest,PrimitiveBorrowCopyTest,BorrowedProjectionOwnedEscapeTest,CanonicalReborrowParityTest,BorrowControlFlowHardeningTest,CallArgumentBorrowExclusivityTest,BorrowParameterBindingDistinctionTest test
+          git diff --exit-code HEAD --
+          git log -1 --format='COMPILER_HEAD_TREE_AFTER %H %T'
+  strict-corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public compiler and hardened corpus
+        run: |
+          set -euo pipefail
+          fetch_exact() {
+            local repo="$1" sha="$2" tree="$3" dir="$4"
+            mkdir "$dir"
+            git -C "$dir" init -q
+            GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/$repo.git" "$sha"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" rev-parse HEAD^{tree})" = "$tree"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-lang/atto-source.java 35ed98c14d3bb22720496aa7bce4086890e6da21 608740d690ffd0af399ef6556dabe85bcc46e0ce "$RUNNER_TEMP/java"
+          fetch_exact atto-lang/atto-platform-conformance 22bc95139906866ffcd6dbecc683fea27797cc8a da044471c883af42873c61095a50b5ac7cc47da4 "$RUNNER_TEMP/corpus"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Run strict adapter controls and actual guest matrix
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/java"
+          adapter=src/test/java/dev/oreslang/ImplicitLocalBorrowCorpusWitnessTest.java
+          test ! -e "$adapter"
+          cp "$RUNNER_TEMP/corpus/adapters/java/ImplicitLocalBorrowCorpusWitnessTest.java" "$adapter"
+          cmp "$adapter" "$RUNNER_TEMP/corpus/adapters/java/ImplicitLocalBorrowCorpusWitnessTest.java"
+          echo "WITNESS_ADAPTER_BLOB=$(git hash-object "$adapter")"
+          mvn -B -ntp -Dtest=ImplicitLocalBorrowCorpusWitnessTest#diagnosticControls test
+          set +e
+          mvn -B -ntp -Dtest=ImplicitLocalBorrowCorpusWitnessTest -Datto.local.loan.corpus="$RUNNER_TEMP/corpus/fixtures/implicit-local-borrow-v1" test
+          result=$?
+          set -e
+          git diff --exit-code HEAD --
+          test "$(git -C "$RUNNER_TEMP/corpus" status --porcelain)" = ""
+          git log -1 --format='COMPILER_HEAD_TREE_AFTER %H %T'
+          exit "$result"
