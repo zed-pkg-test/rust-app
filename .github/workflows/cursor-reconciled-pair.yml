@@ -1,7 +1,7 @@
-name: Cranelift local-budget cursor qualification
+name: Reconciled LLVM and Cranelift cursor qualification
 on:
   push:
-    branches: [ci/public-philox-cranelift-local16-20261213]
+    branches: [ci/public-philox-cursor-reconciled-pair-20261213]
 permissions:
   contents: read
 jobs:
@@ -12,9 +12,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - backend: llvm
+            head: b29b3cce6d6fb2d8ce544cace24e7ff886e2a5d6
+            tree: d6118871be6e962c0b2ceec44247fe61cf239eec
           - backend: cranelift
-            head: 0765804c54eae77fd7769f73569734d7261a10ec
-            tree: 937ce079be30edea7a9c2090c859f36fa4e0e7a5
+            head: b213a2f235057f7c44bfc88eb178200ef8960181
+            tree: e45ac91b2b201c390c7e580f40d6e85c73ad62ba
     steps:
       - name: Fetch exact public compiler head and tree
         env:
