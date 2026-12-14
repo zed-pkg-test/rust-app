@@ -1,0 +1,43 @@
+name: LLVM Rust collection layout admission exact source
+on:
+  push:
+    branches: [ci/public-llvm-collection-layout-f41bfc0b-20261213]
+    paths: ['.github/workflows/atto-llvm-collection-admission-rust-witness.yml']
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/llvm"
+          cd "$RUNNER_TEMP/llvm"
+          git init -q
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git f41bfc0bd4a0b3d76a406eb0fb6e048895ca66d6
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f41bfc0bd4a0b3d76a406eb0fb6e048895ca66d6
+          test "$(git rev-parse HEAD^{tree})" = 1c2ec11b3a96055028bb6d55847d12e3c444b382
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Prepare compiler toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential cmake clang lld llvm llvm-dev
+          rustc --version
+      - name: Build native compiler and registered Rust admission witness
+        run: |
+          set -euo pipefail
+          cmake -S "$RUNNER_TEMP/llvm" -B "$RUNNER_TEMP/llvm-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build "$RUNNER_TEMP/llvm-build" --target oreslang-llvmc atto-native-typed-collection-admission-build --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/llvm-build" -R '^native_typed_collection_field_admission$' --no-tests=error --output-on-failure -V
+      - name: Verify candidate adds no Python and source unchanged
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/llvm"
+          git diff --exit-code HEAD --
+          test ! -e tests/native_typed_collection_field_admission.py
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
+          echo 'ADMISSION_ONLY; LIST_VECTOR_GUEST_LOWERING_NOT_IMPLEMENTED'
