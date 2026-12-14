@@ -1,0 +1,40 @@
+name: Exact public RNG formal core
+on:
+  push:
+    branches: [ci/public-rng-formal-core-20261213]
+permissions:
+  contents: read
+jobs:
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public proof source and run tests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git b370f2880a64d5a45feacb590c250eb6eb7c62a1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = b370f2880a64d5a45feacb590c250eb6eb7c62a1
+          test "$(git rev-parse 'HEAD^{tree}')" = cef37426d122c02e6f5cb322eaf65a8daf85fdc7
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          set -euo pipefail
+          for pair in formal/random_binary_remainder_step.smt2:32d0cc39ddbf3c0e7ad161906962ff8d947108c8 formal/random_range_arithmetic_bounds.smt2:6da8ccdcd60dd8076d92b7eeb78af65dc8cf6877 models/random_stream_ownership_bounded_v1.mjs:4cc4c4d09d84bd66ea17a2dbd011b51879d8e06b models/random_stream_ownership_bounded_v2.mjs:929c3041a782b472843495855425401be9171d94 models/random_stream_transfer_replay_v3.mjs:fe6549d3f8a069a9d2e8eb36af5bdf0051263f28 models/random_stream_multi_ticket_v4.mjs:9c32dc6d06f3f3618fb57af76b9f9e7807629ce5; do
+            test "$(git hash-object "${pair%:*}")" = "${pair##*:}"
+          done
+          z3 -version
+          z3 -smt2 formal/random_binary_remainder_step.smt2 | tee "$RUNNER_TEMP/remainder.actual"
+          printf '%s\n' unsat unsat unsat sat sat > "$RUNNER_TEMP/remainder.expected"
+          diff -u "$RUNNER_TEMP/remainder.expected" "$RUNNER_TEMP/remainder.actual"
+          z3 -smt2 formal/random_range_arithmetic_bounds.smt2 | tee "$RUNNER_TEMP/range.actual"
+          printf '%s\n' unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/range.expected"
+          diff -u "$RUNNER_TEMP/range.expected" "$RUNNER_TEMP/range.actual"
+          node models/random_stream_ownership_bounded_v1.mjs
+          node models/random_stream_ownership_bounded_v2.mjs
+          node models/random_stream_transfer_replay_v3.mjs
+          node models/random_stream_multi_ticket_v4.mjs
+          git diff --exit-code HEAD --
+          echo RNG_FORMAL_CORE_PASS_HOST_ONLY
