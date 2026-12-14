@@ -1,0 +1,84 @@
+name: Exact public Atto left-right five-head qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-left-right-five-heads.yml']
+permissions: {}
+jobs:
+  native:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.llvm, sha: '141e8e721e64cf9f91bf86dc5a822bafe50b3147', dir: src/main/cpp/oreslang/runtime, os: ubuntu-24.04, arch: x86_64}
+          - {repo: atto-source.forge, sha: 'fdb3eb0b2f9d221d00b3ac97f6f290e6072dd3dc', dir: runtime, os: ubuntu-24.04, arch: x86_64}
+          - {repo: atto-source.llvm, sha: '141e8e721e64cf9f91bf86dc5a822bafe50b3147', dir: src/main/cpp/oreslang/runtime, os: ubuntu-24.04-arm, arch: aarch64}
+          - {repo: atto-source.forge, sha: 'fdb3eb0b2f9d221d00b3ac97f6f290e6072dd3dc', dir: runtime, os: ubuntu-24.04-arm, arch: aarch64}
+    steps:
+      - name: Fetch public pinned source anonymously and run original benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          export TSAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=halt_on_error=1
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object ${{ matrix.dir }}/LeftRightSnapshotV1.h)" = 20e99a80afcb6678dde66ec0cd7250fd0b6c18fb
+          test "$(git hash-object ${{ matrix.dir }}/VersionedLeftRightSnapshotV1.h)" = 30afc4064948afe2ce83814ada82af3805f8bba5
+          test "$(git hash-object ${{ matrix.dir }}/OwnedVersionedLeftRightSnapshotV1.h)" = de6794092da4bd828bad25041d0a17859d14cfa9
+          test "$(git hash-object tests/left_right_comparison.cpp)" = ef4ac27270d44fe4872b2b8390d114a6c57c1a10
+          for compiler in g++ clang++; do
+            for mode in opt san; do
+              flags=(-O2)
+              if [[ "$mode" == san ]]; then flags=(-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie); fi
+              "$compiler" -std=c++17 -pthread -Wall -Wextra -Werror "${flags[@]}" -I "${{ matrix.dir }}" tests/left_right_comparison.cpp -o /tmp/lr
+              timeout 120 /tmp/lr > /tmp/lr.csv
+              test "$(wc -l < /tmp/lr.csv)" -eq 73
+              cat /tmp/lr.csv
+            done
+          done
+          if [[ "$(uname -m)" == x86_64 ]]; then
+            g++ -std=c++17 -pthread -Wall -Wextra -Werror -O1 -g -fsanitize=thread -fno-omit-frame-pointer -no-pie -I "${{ matrix.dir }}" tests/left_right_comparison.cpp -o /tmp/lr-tsan
+            timeout 120 /tmp/lr-tsan > /tmp/lr-tsan.csv
+            test "$(wc -l < /tmp/lr-tsan.csv)" -eq 73
+          fi
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
+  model-and-workers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-platform-conformance, sha: 'cd84395c650ed1fcb10466fa1526622cf741b157', file: formal/left_right_ticket_scan_model.mjs, blob: '939000a692c28e5783a3742190740263d29a1c62', kind: model}
+          - {repo: atto-source.js, sha: 'a07a7c8dfb77678f4175a691f9edfb5f8bea895a', file: experiments/left_right_metadata_probe.mjs, blob: 'f3e9031bc3b5b5248e32c1584cbf528e6b51e319', kind: js}
+          - {repo: atto-source.wasm, sha: '55b1d81eea38d4f71e1f93630b08d125b3d17143', file: experiments/left_right_metadata_probe.mjs, blob: '20d824f7c51b5c569621146ad9ed9c758ad69ade', kind: wasm}
+    steps:
+      - name: Fetch public pinned source anonymously and execute original gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          test "$(git hash-object "${{ matrix.file }}")" = "${{ matrix.blob }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if [[ "${{ matrix.kind }}" == wasm ]]; then
+            test "$(git hash-object experiments/left_right_metadata_probe.c)" = 93f3969cff7e67a2b6c65eeff7606f7b771f4a21
+            for opt in 0 2; do
+              clang --target=wasm32 -O"$opt" -Wall -Wextra -Werror -matomics -mbulk-memory -nostdlib -Wl,--no-entry,--import-memory,--shared-memory,--initial-memory=262144,--max-memory=262144,--export=__stack_pointer,--export=init,--export=read_snapshot,--export=read_revision,--export=read_value,--export=publish,--export=step experiments/left_right_metadata_probe.c -o "/tmp/probe-O$opt.wasm"
+              timeout 30s node "${{ matrix.file }}" "/tmp/probe-O$opt.wasm"
+            done
+          else
+            timeout 30s node "${{ matrix.file }}"
+          fi
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
