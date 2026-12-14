@@ -1,0 +1,41 @@
+name: Atto exact Rust task cleanup and division regression census
+on:
+  push:
+    branches: [qualify/rs-task-division-recovery-20261213]
+permissions: {}
+jobs:
+  regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact immutable public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 12c31542a326c5e38cec3365def998b3f63442fd
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 12c31542a326c5e38cec3365def998b3f63442fd
+          test "$(git rev-parse HEAD^{tree})" = 801ef7b78758e08102702f6d7833ea904fa0b4f1
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustup toolchain install 1.85.1 --profile minimal
+      - name: Independently execute fourteen named regression targets
+        working-directory: source
+        run: |
+          set -euo pipefail
+          failures=0
+          for target in safe_signed_division dead_guard_division task_abi_v1 host_backed_task_v1 task_cleanup_interleavings task_cleanup_live_successors task_cleanup_three_frames task_checked_wake_epoch task_future_control_failclosed task_sync_admission task_terminal_generation_isolation namespace_completion_v2 typed_scalar_frame_events core_future_ownership; do
+            echo "BEGIN_TARGET $target"
+            test -f "tests/$target.rs" || exit 1
+            if cargo +1.85.1 test --locked --offline --test "$target" -- --nocapture; then
+              echo "TARGET_PASS $target"
+            else
+              echo "TARGET_FAIL $target"
+              failures=$((failures+1))
+            fi
+          done
+          git diff --exit-code
+          echo "FAILED_TARGET_COUNT $failures"
+          test "$failures" -eq 0
