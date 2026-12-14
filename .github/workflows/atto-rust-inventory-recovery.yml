@@ -16,11 +16,11 @@ jobs:
           dir="$(mktemp -d)"
           trap 'rm -rf "$dir"' EXIT
           git init -q "$dir"
-          git -C "$dir" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git cc2e078e3e48f13218b97c8619553179bbf2423f
+          git -C "$dir" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 048cb40eb6f57c77832add907e9552e344964d9b
           git -C "$dir" checkout --detach -q FETCH_HEAD
-          test "$(git -C "$dir" rev-parse HEAD)" = cc2e078e3e48f13218b97c8619553179bbf2423f
-          test "$(git -C "$dir" rev-parse HEAD^{tree})" = 0b2b6907a8d92dde39115977e15f3793f001333e
-          test "$(git -C "$dir" hash-object --no-filters scripts/verify-browser-cargo-tests.mjs)" = b0673e6e58a8da78a48d4bb28e11e1cf3c584592
+          test "$(git -C "$dir" rev-parse HEAD)" = 048cb40eb6f57c77832add907e9552e344964d9b
+          test "$(git -C "$dir" rev-parse HEAD^{tree})" = 1826074041d98d95ac05911c84f7f9f815443b02
+          test "$(git -C "$dir" hash-object --no-filters scripts/verify-browser-cargo-tests.mjs)" = bf8f63ec74414c1067fe612c44dd16deb7a36078
           cd "$dir"
           rc=0
           node scripts/verify-browser-cargo-tests.mjs > "$RUNNER_TEMP/inventory.out" 2> "$RUNNER_TEMP/inventory.err" || rc=$?
@@ -33,13 +33,14 @@ jobs:
           import fs from 'node:fs';
           const x=JSON.parse(fs.readFileSync(process.argv[2],'utf8').trim());
           assert.equal(x.scope,'INVENTORY_ONLY');
-          assert.equal(x.nativeRoot,7);
+          assert.equal(x.nativeRoot,1);
           assert.equal(x.nativeRelocated,31);
           assert.equal(x.rootTests,x.registered+x.nativeRoot+x.missing.length);
           assert.equal(x.unexpected.length,0);
           assert.ok(x.missing.length>0);
           assert.ok(!x.missing.includes('list_pattern_guest'));
           assert.ok(!x.missing.includes('typed_seq_fragment_admission'));
+          for (const name of ['actor_arena_contract','aosoa_checked_addressing','layout_plan','layout_trace','owner_arena','trace_sites']) assert.ok(!x.missing.includes(name));
           console.log('INVENTORY_NEGATIVE_DIAGNOSTIC_PASS; completeness still fails');
           JS
           test -z "$(git status --porcelain --untracked-files=all)"
