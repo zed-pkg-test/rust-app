@@ -1,0 +1,59 @@
+name: Atto exact parking and mailbox host parity
+on:
+  push:
+    branches: [qualify/atto-parking-mailbox-parity-20261213]
+permissions: {}
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: js
+            head: 43edb9ebe8db9d10d1edeb65153fc7829527115b
+            tree: c5477cc460402958f7dc8e3ec8798943d7292a64
+            gate: parking
+          - backend: wasm
+            head: 7886aa1ab129e689fa04bb61a4205213717e114c
+            tree: 9fe7bd6898b3b67408aa472a28372233c63f35fd
+            gate: parking
+          - backend: js
+            head: 5a59eda3d4e8e4505c4c029272bad15cfcccaff1
+            tree: 8fae7bc4c33afde0b2c1ed220b6c580edc985700
+            gate: mailbox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --version
+      - name: Actual parking module exhaustive verification
+        if: ${{ matrix.gate == 'parking' }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --test tests/runtime-parking-effects.test.mjs | tee "$RUNNER_TEMP/test.log"
+          grep -F 'ok 4 - exhaustive three-callable graphs match independent transitive closure' "$RUNNER_TEMP/test.log" || grep -E '^ok [0-9]+ - exhaustive three-callable graphs match independent transitive closure' "$RUNNER_TEMP/test.log"
+          git diff --exit-code HEAD --
+      - name: Actual mailbox mutation regression
+        if: ${{ matrix.gate == 'mailbox' }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --test tests/actor-adt-mailbox*.test.mjs | tee "$RUNNER_TEMP/test.log"
+          grep -E '^ok [0-9]+ - descriptor traps cannot mutate scoped mailbox during validation' "$RUNNER_TEMP/test.log"
+          git diff --exit-code HEAD --
