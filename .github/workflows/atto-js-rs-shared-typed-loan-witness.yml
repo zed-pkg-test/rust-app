@@ -1,0 +1,102 @@
+name: JavaScript and Rust exact shared typed loan witness
+on:
+  push:
+    branches: [ci/public-js-rs-typed-borrow-20261213]
+    paths: ['.github/workflows/atto-js-rs-shared-typed-loan-witness.yml']
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: js
+            repository: atto-lang/atto-source.js
+            source: d2a3810259165f0f3773ffce22f7ff9535364beb
+            tree: 8c4cc0a31479366da68f65324009e2b3a629a499
+          - backend: rs
+            repository: atto-lang/atto-source.rs
+            source: f5c0b240b228beb0684a20c01960cbadc60586c6
+            tree: 67bd1c5b72dfe12f7db195bf01b213dec59c41e1
+    steps:
+      - name: Fetch exact public compiler and corpus
+        env:
+          SOURCE_REPO: ${{ matrix.repository }}
+          SOURCE_SHA: ${{ matrix.source }}
+          SOURCE_TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          fetch_exact() {
+            local repo="$1" sha="$2" tree="$3" dir="$4"
+            mkdir "$dir"
+            git -C "$dir" init -q
+            GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/$repo.git" "$sha"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" rev-parse HEAD^{tree})" = "$tree"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact "$SOURCE_REPO" "$SOURCE_SHA" "$SOURCE_TREE" "$RUNNER_TEMP/compiler"
+          fetch_exact atto-lang/atto-platform-conformance fabb235fdef2629463993d3cf316a3f4838c28a5 d97b79db512151e56e5d417ed1d348c203fa0833 "$RUNNER_TEMP/corpus"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Build Rust compiler if applicable
+        if: matrix.backend == 'rs'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/compiler"
+          cargo build --locked --bin attoc
+      - name: Execute shared corpus and emit per-case results
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'JS'
+          import {mkdtempSync,existsSync,rmSync,writeFileSync,readFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {spawnSync} from 'node:child_process';
+          const root=process.env.RUNNER_TEMP,backend=process.env.BACKEND;
+          const compiler=backend==='js'?[process.execPath,join(root,'compiler/bin/oreslang-jsc.mjs'),'--program-v2']:[join(root,'compiler/target/debug/attoc')];
+          const cases=[['pass/canonical.atto',null],['pass/legacy.atto',null],['fail/owned-return.atto',/\bE_(?:BORROW|OWNERSHIP|LIFETIME|MOVED|MOVE_UNPROVEN)\b/],['fail/wrong-referent.atto',/\bE_(?:TYPE_MISMATCH|NOMINAL_TYPE|TYPE)\b/],['fail/shared-write.atto',/\bE_(?:MUTABILITY|BORROW|IMMUTABLE)\b/]];
+          let passed=0;
+          for(const [file,expected] of cases){
+            const dir=mkdtempSync(join(root,'case-')),source=join(root,'corpus/fixtures/typed-local-borrow-v1',file);
+            const artifact=join(dir,backend==='js'?'guest.mjs':'guest.wasm');
+            try{
+              const [cmd,...args]=compiler;
+              const build=spawnSync(cmd,[...args,source,...(backend==='js'?['--out='+artifact]:['-o',artifact])],{cwd:dir,encoding:'utf8',timeout:60000});
+              const diagnostic=String(build.stderr??'').replace(/\[file:[^\]\r\n]*\]/g,'').split(source).join('[source]');
+              const row={file,compile:build.status,signal:build.signal,diagnostic:diagnostic.slice(0,4000),artifact:existsSync(artifact),passed:false};
+              if(expected){
+                const unrelated=/unsupported|not implemented|parse error|syntax error|unexpected token|expected .* at byte|expected non-keyword identifier|unknown type|unknown identifier|unrecognized/i.test(diagnostic);
+                // Conservative: an explicit category is only candidate
+                // semantic evidence, still requires diagnostic review.
+                row.passed=build.status===1&&!build.signal&&!build.error&&!row.artifact&&!build.stdout&&expected.test(diagnostic)&&!unrelated;
+                row.evidence=row.passed?'SEMANTIC_CANDIDATE':'NOT_QUALIFIED';
+              }else if(build.status===0&&row.artifact){
+                const wrapper=join(dir,'execute.mjs');
+                const script=backend==='js'?"import {main} from './guest.mjs'; const value=await main(); if(value!==42n&&value!==42) throw Error('wrong result'); process.exit(42);":"import {readFileSync} from 'node:fs'; const {instance}=await WebAssembly.instantiate(readFileSync(new URL('./guest.wasm',import.meta.url)),{}); const value=instance.exports.main(); if(value!==42&&value!==42n) throw Error('wrong result'); process.exit(42);";
+                writeFileSync(wrapper,script);
+                const guest=spawnSync(process.execPath,[wrapper],{cwd:dir,encoding:'utf8',timeout:10000});
+                row.guestExit=guest.status;row.guestStdout=guest.stdout;row.guestStderr=guest.stderr;
+                row.passed=guest.status===42&&!guest.signal&&!guest.error&&!guest.stdout&&!guest.stderr;
+                row.evidence=row.passed?'ACTUAL_GUEST':'NOT_QUALIFIED';
+              }
+              console.log(JSON.stringify(row));
+              if(row.passed)passed++;
+            }finally{rmSync(dir,{recursive:true,force:true});}
+          }
+          console.log('RESULT',backend,passed,'/',cases.length);
+          if(passed!==cases.length)process.exitCode=1;
+          JS
+      - name: Verify unchanged source trees
+        if: always()
+        run: |
+          set -euo pipefail
+          test -z "$(git -C "$RUNNER_TEMP/compiler" status --porcelain --untracked-files=no)"
+          test -z "$(git -C "$RUNNER_TEMP/corpus" status --porcelain)"
+          git -C "$RUNNER_TEMP/compiler" log -1 --format='COMPILER_HEAD_TREE_AFTER %H %T'
