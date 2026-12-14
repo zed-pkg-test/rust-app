@@ -1,0 +1,49 @@
+name: Three backend evidence parity and SMT
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-evidence-three.yml']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.rs, sha: 2032f2d01b22312b6533549fc457aedf68fad2cb}
+          - {repo: atto-source.js, sha: 4a735ddc5d9415cf04863daed471778fddd93dc1}
+          - {repo: atto-source.wasm, sha: 889b5c9699f52cf80dfd7a44b6dd74552a40eaeb}
+    steps:
+      - name: Exact public source and harness qualification
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/borrow-admission-output-v1.mjs)" = 380264e49a0dc82c945e47a3bdd6cbf4d96184ca
+          test "$(git hash-object tests/borrow-admission-output-v1.test.mjs)" = 3b95c09a1593fca12eb525db0422bc16c031cb6b
+          test "$(git hash-object tests/borrow-admission-executable-v1.mjs)" = 187a48f8ee8ee4b8a56db8bdf56c77a44682e89e
+          test "$(git hash-object tests/borrow-admission-harness-output.test.mjs)" = 026dc6e6c2a33e430ec6db9105495852c09a05cb
+          test "$(git hash-object formal/BorrowReceiptScope.smt2)" = 5b479954854cce776c8ed4ef3f3570d1bdd43f7a
+          test "$(git hash-object .github/workflows/borrow-admission-output-contract.yml)" = 86c5040042bb4110753ffffd7db0dda68d4f5269
+          node tests/borrow-admission-executable-v1.mjs --self-test
+          timeout 180 node --test tests/borrow-admission-output-v1.test.mjs tests/borrow-admission-harness-output.test.mjs
+          if [ "${{ matrix.repo }}" = atto-source.wasm ]; then
+            test "$(git hash-object tests/borrow-admission-wasm-explicit-legacy.mjs)" = 87a1756a411b562da299855383d93b7294ef6310
+            grep -F "assert.equal(gitBlob(corpus),'187a48f8ee8ee4b8a56db8bdf56c77a44682e89e');" tests/borrow-admission-wasm-explicit-legacy.mjs
+            node --check tests/borrow-admission-wasm-explicit-legacy.mjs
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60 z3 -smt2 formal/BorrowReceiptScope.smt2 > /tmp/scope.out 2>/tmp/scope.err
+          test ! -s /tmp/scope.err
+          cat /tmp/scope.out
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat unsat unsat unsat unsat unsat sat sat sat | diff -u - /tmp/scope.out
+          echo SMT_SCOPE_PASS
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
