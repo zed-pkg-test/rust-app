@@ -1,0 +1,89 @@
+name: Exact public Atto native budget and reader retirement
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-native-budget-retirement.yml']
+permissions: {}
+jobs:
+  native:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.llvm, sha: 62ed403c4061d4ddbbf18560909b1053e86bc847, dir: src/main/cpp/oreslang/runtime, os: ubuntu-24.04, arch: x86_64}
+          - {repo: atto-source.forge, sha: 52fa131fdfab2087f0d9cd8dd822177357d89d83, dir: runtime, os: ubuntu-24.04, arch: x86_64}
+          - {repo: atto-source.llvm, sha: 62ed403c4061d4ddbbf18560909b1053e86bc847, dir: src/main/cpp/oreslang/runtime, os: ubuntu-24.04-arm, arch: aarch64}
+          - {repo: atto-source.forge, sha: 52fa131fdfab2087f0d9cd8dd822177357d89d83, dir: runtime, os: ubuntu-24.04-arm, arch: aarch64}
+    steps:
+      - name: Execute native actual headers and repair regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          export TSAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=halt_on_error=1
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object ${{ matrix.dir }}/LeftRightSnapshotV1.h)" = 2a5255944da922ff704746706400f5c9cae31a11
+          test "$(git hash-object ${{ matrix.dir }}/VersionedLeftRightSnapshotV1.h)" = fb3ecafa60dd1d39040243bf886fe612ab2f0d76
+          test "$(git hash-object ${{ matrix.dir }}/OwnedVersionedLeftRightSnapshotV1.h)" = edb5f8c9aa26ad043f13e75b76edd42b8c737cbc
+          test "$(git hash-object tests/left_right_budget_repair.cpp)" = 14c5447ba5b0af50e92230f9d43f71c925778442
+          for compiler in g++ clang++; do
+            for mode in opt san; do
+              flags=(-O2)
+              if [[ "$mode" == san ]]; then flags=(-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie); fi
+              "$compiler" -std=c++17 -pthread -Wall -Wextra -Werror "${flags[@]}" -I "${{ matrix.dir }}" tests/left_right_budget_repair.cpp -o /tmp/repair
+              timeout 90 /tmp/repair | tee /tmp/repair.log
+              grep -F 'NATIVE_BUDGET_REPAIR_PASS publications=10000 slots=4' /tmp/repair.log
+            done
+          done
+          if [[ "$(uname -m)" == x86_64 ]]; then
+            g++ -std=c++17 -pthread -Wall -Wextra -Werror -O1 -g -fsanitize=thread -fno-omit-frame-pointer -no-pie -I "${{ matrix.dir }}" tests/left_right_budget_repair.cpp -o /tmp/repair-tsan
+            timeout 90 /tmp/repair-tsan | tee /tmp/repair-tsan.log
+            grep -F NATIVE_BUDGET_REPAIR_PASS /tmp/repair-tsan.log
+          fi
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
+  rust-and-formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.rs, sha: d8318eb77a28ce8643795d183da95815f6d7378c, file: src/left_right_metadata.rs, blob: 004155ab50538f3b76370d16d83d90e6d546a061, kind: rust}
+          - {repo: atto-source.cranelift, sha: c0e9663feb626aa27b46ed344cde4f8d6f5ed0ef, file: src/left_right_metadata.rs, blob: 004155ab50538f3b76370d16d83d90e6d546a061, kind: rust}
+          - {repo: atto-source.llvm, sha: 5a468f4e945a74c68e4b99f7b146e1b83f92e954, file: src/left_right_metadata.rs, blob: 004155ab50538f3b76370d16d83d90e6d546a061, kind: rust}
+          - {repo: atto-platform-conformance, sha: 562dc1a81dfd5d47475cf29eb17dba95a2aa9090, file: formal/reader_retirement_migration.mjs, blob: cd1c305873f085db9ac2478564ed500155f80714, kind: model}
+    steps:
+      - name: Verify and execute exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object "${{ matrix.file }}")" = "${{ matrix.blob }}"
+          if [[ "${{ matrix.kind }}" == rust ]]; then
+            for opt in 0 3; do
+              rustc --edition=2021 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" "${{ matrix.file }}" -o /tmp/repair
+              timeout 90 /tmp/repair --nocapture | tee /tmp/repair.log
+              grep -F 'READ_ADMISSION_HELPER_PASS publications=10000' /tmp/repair.log
+              grep -F '5 passed; 0 failed' /tmp/repair.log
+              if [[ "${{ matrix.repo }}" != atto-source.llvm ]]; then
+                rustc --edition=2021 -D warnings -C overflow-checks=yes -C opt-level="$opt" experiments/left_right_metadata_probe.rs -o /tmp/probe
+                timeout 60 /tmp/probe
+              fi
+            done
+          else
+            node "${{ matrix.file }}"
+          fi
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
