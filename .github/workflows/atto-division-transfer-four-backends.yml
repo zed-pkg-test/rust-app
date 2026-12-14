@@ -1,0 +1,64 @@
+name: Atto exact four-backend division transfer reference proofs
+on:
+  push:
+    branches: [qualify/atto-division-transfer-four-backends-20261213]
+permissions: {}
+jobs:
+  reference:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: java
+            head: 8336ecc9c5a54935e8a97270853c9b2be6008a76
+            tree: 7abf39fdc243c982f987d2e6fca102db2f98502e
+          - backend: net
+            head: 21cc270298a8b3f5ff6f3ae55d8c5cf1e36032d4
+            tree: 72c3c043321058d249b8e43410d50812067e9a23
+          - backend: forge
+            head: 1945f2bd45294460247693d847246351665cbdec
+            tree: fb64d87fc1318f829fdf9f5924778ccad8508362
+          - backend: wasm
+            head: 8270a0981ed87220215bccf5e61e52f57996287e
+            tree: 4a0ea791a0f2b2b2bf44e3a648d437fa50ec9fa9
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public tree and both proof blobs
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          test "$(git hash-object formal/checked_division_phi.smt2)" = 6f21c6c34c7ab3afd7fac0ecbabcec0481fba7f8
+          test "$(git hash-object formal/checked_division_invalidation.smt2)" = 45e133f19c1561d334100d60b8be99ec02437ec8
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Run Z3 reference obligations and counterexamples
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          printf '%s\n' unsat unsat unsat sat sat sat sat sat sat > "$scratch/phi.expected"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat sat sat sat > "$scratch/transfer.expected"
+          timeout 60s z3 -smt2 formal/checked_division_phi.smt2 > "$scratch/phi" 2> "$scratch/err"
+          test ! -s "$scratch/err"
+          diff -u "$scratch/phi.expected" "$scratch/phi"
+          timeout 60s z3 -smt2 formal/checked_division_invalidation.smt2 > "$scratch/transfer" 2> "$scratch/err"
+          test ! -s "$scratch/err"
+          diff -u "$scratch/transfer.expected" "$scratch/transfer"
+          cat "$scratch/phi" "$scratch/transfer"
+          test -z "$(git status --porcelain)"
+          echo CHECKED_DIVISION_TRANSFER_REFERENCE_PASS
