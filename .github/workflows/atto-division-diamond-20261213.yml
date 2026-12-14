@@ -1,0 +1,47 @@
+name: Atto exact public division diamond proof gates
+on:
+  push:
+    branches: [ci/atto-division-diamond-20261213]
+    paths: ['.github/workflows/atto-division-diamond-20261213.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install solver
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+      - name: Replay five exact public snapshots
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' unsat unsat unsat sat sat sat sat sat sat >"$tmp/expected"
+          while read -r repo sha tree; do
+            work="$tmp/$repo"
+            git init -q "$work"
+            git -C "$work" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$repo.git" "$sha"
+            git -C "$work" checkout --detach FETCH_HEAD
+            test "$(git -C "$work" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$work" rev-parse 'HEAD^{tree}')" = "$tree"
+            test "$(git -C "$work" hash-object formal/checked_division_phi.smt2)" = 6f21c6c34c7ab3afd7fac0ecbabcec0481fba7f8
+            test "$(git -C "$work" hash-object .github/workflows/checked-division-phi.yml)" = e2848f4799370821f2f4c1f4d636def4cbde984d
+            timeout 120s z3 -smt2 "$work/formal/checked_division_phi.smt2" >"$tmp/out" 2>"$tmp/err"
+            test ! -s "$tmp/err"
+            diff -u "$tmp/expected" "$tmp/out"
+            cat "$tmp/out"
+            git -C "$work" diff --exit-code HEAD --
+            echo "DIVISION_DIAMOND_REFERENCE_PASS $repo $sha $tree"
+          done <<'SNAPSHOTS'
+          atto-platform-conformance c03f38b34b6ea6d52531326c31d9544ab05c68ca 36297b1b1eee40b397f62a6f4438c45ddd8c4e3f
+          atto-source.rs 261629240a003f060a4b5113e2b897deb9298bbd 44610ba9a189eb9b837746edb2f839203ec37c83
+          atto-source.llvm 046c54d1aafc5cb8ca05a077be6f4a6d02359e7a e91d441f119e5fc301b5d7f8fe957d49d04f0013
+          atto-source.cranelift d915ce359f541f6cacd52c068a2770888c987011 b118de1bd342f09a7596bc8ac17af853bc36580a
+          atto-source.js baf45deb239983e135d896e7d0c41827b3db1bf3 d5ad9123970bac75e6f7a90bf3348b929e8e4b0a
+          SNAPSHOTS
