@@ -28,7 +28,10 @@ jobs:
           set -euo pipefail
           cargo +1.85.1 build --locked --offline --bin attoc
           cargo +1.85.1 test --locked --offline --test dead_guard_division --test safe_signed_division
-          ATTOC="$PWD/target/debug/attoc" node tests/dead_guard_division_guest.mjs
+          rustup target add wasm32-unknown-unknown --toolchain 1.85.1
+          cargo +1.85.1 build --locked --offline --release --bin attoc
+          cargo +1.85.1 build --locked --offline --release --lib --target wasm32-unknown-unknown
+          node tests/dead_guard_division_guest.mjs
           git diff --exit-code
       - name: Library regression
         if: ${{ success() || failure() }}
