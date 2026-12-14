@@ -1,0 +1,47 @@
+name: Exact public Atto Loom replay and merged scheduler
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-loom-metered-merged.yml']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.rs, sha: 228d9f7422cafd1e6c0f05cb09e8dcaf8ab5eacd, kind: loom}
+          - {repo: atto-source.forge, sha: a5587d7d103329113df4190f21ae9f154a0a7037, kind: scheduler}
+    steps:
+      - name: Verify and execute exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if [[ "${{ matrix.kind }}" == loom ]]; then
+            p=verification/loom-park-handshake/tests/metadata_ticket.rs
+            git ls-tree HEAD "$p"
+            actual="$(git rev-parse "HEAD:$p")"
+            raw="$(git hash-object --no-filters "$p")"
+            printf 'COMMITTED_BLOB %s WORKTREE_BLOB %s\n' "$actual" "$raw"
+            test "$actual" = d04611e30d6c448b6fa20b738de1b5b2bf9ba2df
+            test "$raw" = "$actual"
+            cargo test --manifest-path verification/loom-park-handshake/Cargo.toml --test metadata_ticket -- --nocapture | tee /tmp/loom.log
+            grep -F '2 passed; 0 failed' /tmp/loom.log
+          else
+            test "$(git hash-object runtime/ActorStackDomain.hpp)" = 99fd82349e24cf9fa8558644ed922286e3092e75
+            test "$(git hash-object verification/actor_cooperative_scheduler_test.cpp)" = f9625ca691811920cbfa6bb17f273134d896dea9
+            test "$(git hash-object runtime/OwnedVersionedLeftRightSnapshotV1.h)" = 06828cc89ccd80c78a04ecd4d490756110259bfe
+            cmake -S . -B /tmp/forge-build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Debug
+            cmake --build /tmp/forge-build --target oresforge_cooperative_actor_scheduler --parallel 2
+            ctest --test-dir /tmp/forge-build -R '^forge_cooperative_actor_scheduler_host_v1$' --no-tests=error -V | tee /tmp/scheduler.log
+            grep -F FORGE_METERED_REPAIR_PASS /tmp/scheduler.log
+          fi
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
