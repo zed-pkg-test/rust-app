@@ -1,0 +1,30 @@
+name: Reconciled Rust affine history exact public pin
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch immutable public source and execute actual ledger
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          HEAD_SHA: 20b6620e1a0fd9c8d36dcca6e4ec1066f88c150b
+          TREE_SHA: c6b7ba8a2beb663e89928efc95acde9d27d13884
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$HEAD_SHA"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test "$(git hash-object src/physical_reservation_ledger_v1.rs)" = 2ff60bf1c09ea4de0e1c1811fd2aacb7206e75e0
+          test "$(git hash-object verification/standalone/physical_ledger_issued_history.rs)" = b5aec1c67b36c4fd4ad958aa0730772f9701499b
+          for opt in 0 2; do
+            rustc --edition=2021 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" verification/standalone/physical_ledger_issued_history.rs -o "$RUNNER_TEMP/history"
+            "$RUNNER_TEMP/history" --nocapture
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
