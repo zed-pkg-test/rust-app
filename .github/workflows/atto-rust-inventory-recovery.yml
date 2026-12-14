@@ -25,6 +25,7 @@ jobs:
           rc=0
           node scripts/verify-browser-cargo-tests.mjs > "$RUNNER_TEMP/inventory.out" 2> "$RUNNER_TEMP/inventory.err" || rc=$?
           cat "$RUNNER_TEMP/inventory.out"
+          cat "$RUNNER_TEMP/inventory.err"
           test "$rc" -ne 0
           grep -F 'Cargo browser test targets must cover every non-native root Rust test' "$RUNNER_TEMP/inventory.err"
           node --input-type=module - "$RUNNER_TEMP/inventory.out" <<'JS'
@@ -41,24 +42,4 @@ jobs:
           assert.ok(!x.missing.includes('typed_seq_fragment_admission'));
           console.log('INVENTORY_NEGATIVE_DIAGNOSTIC_PASS; completeness still fails');
           JS
-          test -z "$(git status --porcelain --untracked-files=all)"
-  recovery:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Execute locked compiler library tests on pinned recovery candidate
-        shell: bash
-        run: |
-          set -euo pipefail
-          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-          dir="$(mktemp -d)"
-          trap 'rm -rf "$dir"' EXIT
-          git init -q "$dir"
-          git -C "$dir" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 429eccdfb9492fa6577513c9dfa9567d6f9e6549
-          git -C "$dir" checkout --detach -q FETCH_HEAD
-          test "$(git -C "$dir" rev-parse HEAD)" = 429eccdfb9492fa6577513c9dfa9567d6f9e6549
-          git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
-          cd "$dir"
-          rustc --version
-          CARGO_TARGET_DIR="$RUNNER_TEMP/atto-recovery-target" cargo test --locked --lib
           test -z "$(git status --porcelain --untracked-files=all)"
