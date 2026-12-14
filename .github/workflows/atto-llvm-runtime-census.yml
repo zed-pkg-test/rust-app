@@ -1,0 +1,61 @@
+name: Public LLVM runtime and shared declaration reference qualification
+on:
+  push:
+    branches: ['ci/atto-llvm-runtime-census-20261213']
+permissions: {}
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Execute mainline native runtime tests with GCC and Clang sanitizers
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 6fa5e66e50586b81a1be13f4dba32694272b6e56
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 6fa5e66e50586b81a1be13f4dba32694272b6e56
+          test "$(git rev-parse HEAD^{tree})" = 873630d76eb7a0d31e6b7faba108168910360369
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/main/cpp/oreslang/runtime/NativeSelectableI64Channel.hpp)" = 72070a1760ba78c250f9be751292bbd8f506749f
+          test "$(git hash-object tests/native_selectable_channel_batch_test.cpp)" = a548575a4ef1c1a7542ed4558010b2ec33211343
+          test "$(git hash-object tests/native_selectable_channel_lifetime_test.cpp)" = 7726554401495d0245e95f95120ce5c3980fd80f
+          test "$(git hash-object tests/native_selectable_channel_order_test.cpp)" = 7ad6e63afcacc084f0595690b35f556f0548ce75
+          for cc in g++ clang++; do
+            "$cc" --version
+            for test in native_selectable_channel_batch_test native_selectable_channel_lifetime_test native_selectable_channel_order_test native_selectable_i64_channel_test; do
+              "$cc" -std=c++17 -O1 -g -Wall -Wextra -Wpedantic -Werror -UNDEBUG -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -pthread -I src/main/cpp "tests/$test.cpp" -o "$root/check"
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 timeout 120 "$root/check"
+              echo "RUNTIME_TEST_PASS $cc $test"
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Execute exact Unicode declaration census
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 024e02cc8e3cfe73e1bd5eeca1bd10ba867a6d6c
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 024e02cc8e3cfe73e1bd5eeca1bd10ba867a6d6c
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/identity_unicode_census.rs)" = ea3db64ff21384cae2114f57a00e2a834a44be18
+          for opt in 0 3; do
+            rustc --edition=2021 --test -C opt-level="$opt" tests/identity_unicode_census.rs -o "$root/check"
+            timeout 180 "$root/check" --nocapture | tee "$root/result"
+            grep -Fx 'DECL_ID_UNICODE accepted=1112031 controls=33 invalid_scalars=2048 widths=[95, 1920, 61440, 1048576]' "$root/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
