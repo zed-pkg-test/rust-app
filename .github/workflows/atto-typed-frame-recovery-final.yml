@@ -1,0 +1,41 @@
+name: Exact typed frame recovery
+on:
+  push:
+    branches: [ci/atto-typed-frame-recovery-final-2104]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 84ca57ff22641f80b529ce6542ce6da66c1f0086
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 84ca57ff22641f80b529ce6542ce6da66c1f0086
+          test "$(git rev-parse HEAD^{tree})" = 8da52d88b2af0f9f41998cf98c2a2d62abce7177
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export RUSTFLAGS="-C overflow-checks=yes"
+          mkdir -p "$RUNNER_TEMP/frame/$(dirname 'tests/closure_frame_cross_language.cpp')"
+          curl -fsSL https://raw.githubusercontent.com/atto-lang/atto-common-source/e0874e8d7f2fa08226237d50540f2a40e26942a1/tests/closure_frame_cross_language.cpp -o "$RUNNER_TEMP/frame/tests/closure_frame_cross_language.cpp"
+          test "$(git hash-object "$RUNNER_TEMP/frame/tests/closure_frame_cross_language.cpp")" = 64b32da4c6602dbd8f22ff52bcaa0e95ed765ccf
+          mkdir -p "$RUNNER_TEMP/frame/$(dirname 'reference/closure_frame_certificate_producer.hpp')"
+          curl -fsSL https://raw.githubusercontent.com/atto-lang/atto-common-source/e0874e8d7f2fa08226237d50540f2a40e26942a1/reference/closure_frame_certificate_producer.hpp -o "$RUNNER_TEMP/frame/reference/closure_frame_certificate_producer.hpp"
+          test "$(git hash-object "$RUNNER_TEMP/frame/reference/closure_frame_certificate_producer.hpp")" = b05fe9e66da5411a9f481ab78971f88f511aa1b1
+          mkdir -p "$RUNNER_TEMP/frame/$(dirname 'reference/closure_frame_planner.hpp')"
+          curl -fsSL https://raw.githubusercontent.com/atto-lang/atto-common-source/e0874e8d7f2fa08226237d50540f2a40e26942a1/reference/closure_frame_planner.hpp -o "$RUNNER_TEMP/frame/reference/closure_frame_planner.hpp"
+          test "$(git hash-object "$RUNNER_TEMP/frame/reference/closure_frame_planner.hpp")" = 148c34bdfa5ce6cc025ae183043e2be472d54ce1
+          mkdir -p "$RUNNER_TEMP/frame/$(dirname 'reference/closure_frame_pair_certificate.hpp')"
+          curl -fsSL https://raw.githubusercontent.com/atto-lang/atto-common-source/e0874e8d7f2fa08226237d50540f2a40e26942a1/reference/closure_frame_pair_certificate.hpp -o "$RUNNER_TEMP/frame/reference/closure_frame_pair_certificate.hpp"
+          test "$(git hash-object "$RUNNER_TEMP/frame/reference/closure_frame_pair_certificate.hpp")" = ed65f54fa6da079b55c682170b3efea1bdee2f33
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror "$RUNNER_TEMP/frame/tests/closure_frame_cross_language.cpp" -o "$RUNNER_TEMP/frame/native"
+          cargo test --locked --test typed_scalar_frame_events
+          ATTO_FRAME_NATIVE="$RUNNER_TEMP/frame/native" cargo test --locked --test typed_scalar_frame_events -- --ignored --nocapture
+          cargo test --locked --test task_abi_v1 ready_integer_await_is_a_real_cooperative_turn_and_preserves_value -- --exact --nocapture
+          git diff --exit-code HEAD --
+          echo TYPED_FRAME_RECOVERY_PASS
