@@ -1,0 +1,55 @@
+name: Actual retirement source mutation matrix
+on:
+  push:
+    branches: [ci/atto-retirement-mutations-reconciled-20261213]
+permissions:
+  contents: read
+jobs:
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        source:
+          - {repo: atto-source.js, profile: js, head: edd9a1910c52b13412c894ebebeedc636d0c648d, tree: d0a33f13776a5328b494cc9ca2c469d6df389753}
+          - {repo: atto-source.wasm, profile: js, head: 29866075a879ab8bf6b25139c50c95ac2b9046c0, tree: 421c3491f3c592a427ffa50a35c45e78ba06e472}
+          - {repo: atto-source.llvm, profile: llvm, head: 2f3294d69b3d478b9ef4f08092bbe6ddf88f8195, tree: 2f9cc36f0bcddb92b07dd1d3109d043fa53127e5}
+          - {repo: atto-source.forge, profile: forge, head: 08d8f096263402d83257a9d7a2ce4fd44db65e7d, tree: 1be847c99b3b3f87e9ddcee7015e3b7aef797756}
+          - {repo: atto-source.java, profile: java, head: 3c91fd9bf9b2d949060ee43e49e62f36b093b0fc, tree: 2d28f561e1cc3c0584bc7860dcc563ba14c68d36}
+          - {repo: atto-source.net, profile: net, head: 8b7b69e54a8ee0f233a1aa2aba4634cdcf83e6fd, tree: 85d58325ada9e5defcf7e8b930603ffaa5197b00}
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.source.profile == 'net'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Qualify actual immutable public source mutations
+        env:
+          REPO: ${{ matrix.source.repo }}
+          PROFILE: ${{ matrix.source.profile }}
+          HEAD_SHA: ${{ matrix.source.head }}
+          TREE_SHA: ${{ matrix.source.tree }}
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/retirement-observer-mutations.mjs)" = 8f305cc670433e8d7c50582ee85a56828f538913
+          if [[ "$PROFILE" == java ]]; then
+            export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+            export PATH="$JAVA_HOME/bin:$PATH"
+          fi
+          node verification/retirement-observer-mutations.mjs "$PROFILE" | tee "$root/result"
+          for mutation in cancel-refund ignore-live-receipt ignore-callback-debt; do
+            grep -Fx "MUTATION_DETECTED $mutation" "$root/result"
+          done
+          grep -Fx "ACTUAL_REGISTRY_MUTATIONS_PASS profile=$PROFILE controls=3" "$root/result"
+          git diff --exit-code HEAD --
+          echo "EXACT_MUTATIONS_PASS $REPO"
