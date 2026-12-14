@@ -1,0 +1,58 @@
+name: Rust recovery exact three-way conflict analysis
+on:
+  push:
+    branches: ['ci/atto-rust-recovery-threeway-20261213']
+permissions: {}
+jobs:
+  reconcile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Three-way compiler source reconciliation
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          cd "$root/src"
+          main=4eb6ff220674e8d756205eb3c644a07ba62d21d8
+          donor=1d23d7208301e61694951b4e7a16cb181e45b87c
+          base=35a2ef95ea46d782b129e977e18bcf3762805405
+          for sha in "$main" "$donor" "$base"; do
+            git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$sha"
+            test "$(git rev-parse FETCH_HEAD)" = "$sha"
+            git log -1 --format='SOURCE_HEAD_TREE %H %T' "$sha"
+          done
+          git checkout --detach -q "$main"
+          conflicts=0
+          while IFS= read -r -d '' path; do
+            old="$(git rev-parse "$base:$path" 2>/dev/null || true)"
+            current="$(git rev-parse "$main:$path" 2>/dev/null || true)"
+            next="$(git rev-parse "$donor:$path" 2>/dev/null || true)"
+            if [[ "$current" == "$next" ]]; then continue; fi
+            if [[ "$current" == "$old" ]]; then
+              git checkout "$donor" -- "$path"
+              echo "CLEAN_DONOR $path"
+              continue
+            fi
+            git show "$main:$path" > "$root/main"
+            git show "$base:$path" > "$root/base"
+            git show "$donor:$path" > "$root/donor"
+            rc=0
+            git merge-file --diff3 -L MAIN -L BASE -L RECOVERY "$root/main" "$root/base" "$root/donor" || rc=$?
+            cp "$root/main" "$path"
+            if (( rc == 0 )); then
+              echo "CLEAN_THREEWAY $path $(git hash-object "$path")"
+            else
+              echo "CONFLICT $path $rc"
+              awk '/^<<<<<<< MAIN/{p=1} p{print} /^>>>>>>> RECOVERY/{p=0}' "$path"
+              conflicts=$((conflicts+rc))
+            fi
+          done < <(git diff --name-only -z "$base" "$donor")
+          echo "CONFLICT_COUNT=$conflicts"
+          if (( conflicts != 0 )); then exit 1; fi
+          git add -A
+          echo "CANDIDATE_TREE $(git write-tree)"
+          CARGO_TARGET_DIR="$root/target" cargo test --locked --lib
