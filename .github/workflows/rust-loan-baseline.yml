@@ -1,0 +1,59 @@
+name: Rust exact ownership baseline
+on:
+  push:
+    branches: [ci/public-rust-set-0bda732b]
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify public source trees
+        run: |
+          set -euo pipefail
+          fetch_exact() {
+            local repo="$1" sha="$2" tree="$3" dir="$4"
+            mkdir "$dir"
+            git -C "$dir" init -q
+            GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/$repo.git" "$sha"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" rev-parse HEAD^{tree})" = "$tree"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-lang/atto-source.rs 0bda732b28430075736415fdf7df1978b187bfe2 9d2819c67ba46860cedd7f3d094cbd25ef8d51f3 "$RUNNER_TEMP/rs"
+          fetch_exact atto-lang/atto-platform-conformance 22bc95139906866ffcd6dbecc683fea27797cc8a da044471c883af42873c61095a50b5ac7cc47da4 "$RUNNER_TEMP/corpus"
+      - name: Build real Rust compiler
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rs"
+          rustc --version
+          cargo build --locked --bin attoc
+          sha256sum target/debug/attoc
+      - name: Run compiler tests and exact shared scalar guest controls
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rs"
+          cargo test --locked --test attoc_cli
+          for name in scalar-copy scalar-independent; do
+            out="$RUNNER_TEMP/$name.wasm"
+            test ! -e "$out"
+            target/debug/attoc "$RUNNER_TEMP/corpus/fixtures/implicit-local-borrow-v1/pass/$name.atto" -o "$out"
+            node --input-type=module - "$out" <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const mod=new WebAssembly.Module(readFileSync(process.argv[2]));
+          const imports=Object.create(null);
+          const allowed=new Set(['print_i64','print_bool','print_f64','print_str','print_newline','actor_spawn','actor_send','state_register','state_enter','state_leave']);
+          for(const i of WebAssembly.Module.imports(mod)){
+            assert.equal(i.module,'atto'); assert.equal(i.kind,'function'); assert.ok(allowed.has(i.name));
+            imports.atto??=Object.create(null); imports.atto[i.name]=()=>{throw Error('unexpected host effect');};
+          }
+          const guest=new WebAssembly.Instance(mod,imports);
+          assert.equal(guest.exports.main(),42n);
+          assert.equal(guest.exports.panic_code?.value,0);
+          console.log('ACTUAL_GUEST_PASS',process.argv[2],42);
+          JS
+          done
+          git diff --exit-code HEAD --
