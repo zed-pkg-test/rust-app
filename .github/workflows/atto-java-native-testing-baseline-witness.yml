@@ -1,0 +1,39 @@
+name: Java main baseline native testing exact source witness
+on:
+  push:
+    branches: [ci/public-java-native-testing-baseline-cc4e94f5-20261213]
+    paths: ['.github/workflows/atto-java-native-testing-baseline-witness.yml']
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact public candidate
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/java"
+          cd "$RUNNER_TEMP/java"
+          git init -q
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git cc4e94f5c1a7a79d11857343f32224f539a4f576
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = cc4e94f5c1a7a79d11857343f32224f539a4f576
+          test "$(git rev-parse HEAD^{tree})" = 0b0dc1420fb3040459c8f979cc00f377bfbc4d52
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Execute native testing and focused ownership regression suites
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/java"
+          mvn -B -ntp -Dtest=NativeTestingFrameworkTest,ConcurrencyTestCommandTest,OwnershipBangAliasesTest,BorrowParameterBindingDistinctionTest,BorrowedProjectionOwnedEscapeTest,HeapContainerBorrowParityTest,CallableSemanticsTest,ProperTailCallTest,AsyncAwaitLanguageTest,FutureCompositionLanguageTest,DirectCallableAwaitGuestTest,BorrowedOperandSuspensionAuditTest test
+      - name: Verify source tree remained intact
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/java"
+          git diff --exit-code HEAD --
+          git log -1 --format='SOURCE_HEAD_TREE_AFTER %H %T'
