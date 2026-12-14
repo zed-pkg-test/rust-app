@@ -1,0 +1,37 @@
+name: Atto exact angle return target scanner recovery
+on:
+  push:
+    branches: [qualify/rs-angle-scanner-2080-20261213]
+permissions: {}
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 4ec11d0b719605b28ebdc01b54c55e455d177134
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 4ec11d0b719605b28ebdc01b54c55e455d177134
+          test "$(git rev-parse HEAD^{tree})" = c6bdfa469c66ae3128a256bc4bd862d19e80a479
+          test "$(git hash-object src/target_syntax.rs)" = fae595c5a57646f4c01754f99d46ccf42a125319
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustup toolchain install 1.85.1 --profile minimal
+      - name: Execute parser scanner refinement and compiled guests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo +1.85.1 test --locked --offline --test return_first_callable_syntax --test llvm_aot_frontend_ownership --test architecture_metadata_v1 --test callable_metadata_closed_guest_v1
+          cargo +1.85.1 test --locked --offline --test callable_metadata_closed_guest_v1 -- --ignored --nocapture
+      - name: Library regression and source integrity
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo +1.85.1 test --locked --offline --lib
+          git diff --exit-code HEAD --
