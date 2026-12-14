@@ -1,0 +1,43 @@
+name: Atto combined export and nonzero mailbox tests
+on:
+  push:
+    branches: [ci/atto-export-mailbox-nonzero-20261213]
+permissions:
+  contents: read
+jobs:
+  combined:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git fetch --depth=1 origin 24dcf6f71e239a8adb2f805a6ce80312f2d84584
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 24dcf6f71e239a8adb2f805a6ce80312f2d84584
+          test "$(git rev-parse 'HEAD^{tree}')" = ff86bb059f27ae464e64411c59a5f64e8e35b21a
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Run standalone host tests with required nonzero census
+        working-directory: source
+        run: |
+          set -euo pipefail
+          for opt in 0 2; do
+            rustc --edition=2021 --test -C opt-level=$opt -C overflow-checks=yes tests/actor_adt_mailbox_host_v1.rs -o "$RUNNER_TEMP/mailbox-$opt"
+            "$RUNNER_TEMP/mailbox-$opt" --nocapture | tee "$RUNNER_TEMP/mailbox-$opt.log"
+            for case in both_legal_mailbox_orders_use_actual_dispatch mismatch_is_sticky_and_preserves_all_mailboxes incomplete_or_overlong_trace_cannot_pass; do
+              grep -Fq "test actor_adt_mailbox_v1::schedule_gate_tests::$case ... ok" "$RUNNER_TEMP/mailbox-$opt.log"
+            done
+          done
+      - name: Run combined compiler tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test incremental_build --test preview_visibility --test buffered_stdio_terminal_drain
+          cargo test --locked --lib
+          git diff --exit-code HEAD
