@@ -1,0 +1,59 @@
+name: Atto combined task admission reference and real guests
+on:
+  push:
+    branches: [ci/atto-task-admission-reference-20261213]
+    paths: ['.github/workflows/atto-task-admission-reference-20261213.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: '1.99.1'
+      - name: Verify exact integrated snapshot
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 8d5bddafe3f7b05b91754f338359e21ef8dd85ad
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = 8d5bddafe3f7b05b91754f338359e21ef8dd85ad
+          test "$(git rev-parse 'HEAD^{tree}')" = bcfc2bcf2a50fb9468db0755dca8c8ecf48df106
+          test "$(git hash-object .github/workflows/task-request-state-proof.yml)" = 59cab6b096d780763be94daf63a564bf9690e894
+      - name: Verify exact solver transcript for all three references
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          verify() {
+            local file="$1" pin="$2"
+            shift 2
+            test "$(git hash-object "$file")" = "$pin"
+            timeout 60s z3 -smt2 "$file" >"$scratch/out" 2>"$scratch/err"
+            test ! -s "$scratch/err"
+            printf '%s\n' "$@" >"$scratch/expected"
+            diff -u "$scratch/expected" "$scratch/out"
+            cat "$scratch/out"
+          }
+          verify formal/TaskRequestState.smt2 34271abd0a1c3b003c6a273d0c1747e27d136c3f unsat unsat unsat unsat unsat unsat unsat sat sat sat sat
+          verify verification/formal/downward-task-checked-wake.smt2 6965329bf552682d9077933596899891def7fc10 unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat
+          verify verification/formal/task-admission-atomic.smt2 61331c177c5f2ae33fb0a4b636a51c53bb0b25c5 unsat unsat unsat unsat unsat sat sat sat sat sat
+          echo TASK_ADMISSION_REFERENCE_PASS
+      - name: Execute combined compiler and generated guest regression
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test task_abi_v1 --test host_backed_task_v1 --test bitwise_ops --test class_field_visibility --test trait_required_methods --test dependency_lock --test dependency_lock_graph_oracle --test target_syntax
+          cargo test --locked --lib
+          cargo build --locked --bin attoc
+          node tests/bitwise_guest.mjs
+          git diff --exit-code HEAD --
+          echo COMBINED_REAL_GUEST_PASS
