@@ -1,0 +1,47 @@
+name: Atto exact static import target metadata recovery
+on:
+  push:
+    branches: [qualify/rs-import-metadata-2082-20261213]
+permissions: {}
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git c359a4450b95e6111160f0fe7b89ee6fa236371a
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = c359a4450b95e6111160f0fe7b89ee6fa236371a
+          test "$(git rev-parse HEAD^{tree})" = 62525ab8335ff110c497ca27f3b0d4b960d7845a
+          test "$(git hash-object src/target_syntax.rs)" = 530b31a9a70bb28c0482e8c45a2e34051a4d0be0
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustup toolchain install 1.85.1 --profile minimal
+      - name: Execute existing import and header regression targets
+        working-directory: source
+        run: |
+          set -euo pipefail
+          failures=0
+          for target in layout_plan import_tree registry_namespace static_import_graph static_imports_v2 unified_imports constant_import_syntax relative_file_imports const_import_link package_resolver package_cli namespace_storefront shared_nominal_matrix return_first_callable_syntax llvm_aot_frontend_ownership; do
+            if cargo +1.85.1 test --locked --offline --test "$target" -- --nocapture; then echo "TARGET_PASS $target"; else echo "TARGET_FAIL $target"; failures=$((failures+1)); fi
+          done
+          test "$failures" -eq 0
+      - name: Actual library guests
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo +1.85.1 build --locked --offline --bin attoc
+          node tests/atto_libraries.mjs target/debug/attoc
+      - name: Full library regression and clean tree
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo +1.85.1 test --locked --offline --lib
+          git diff --exit-code HEAD --
