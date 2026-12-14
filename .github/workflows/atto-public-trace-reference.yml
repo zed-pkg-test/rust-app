@@ -16,12 +16,13 @@ jobs:
           root="$(mktemp -d)"
           trap 'rm -rf "$root"' EXIT
           rustc --version
-          for head in 22744bcf7a70c7c8f296f3661b57b95c2508bca0 fd3945326744a6269544cc9bf5086262df7297f6; do
+          for head in 9556704c1167906ab92c427be52e366565e99973; do
             dir="$root/$head"
             git init -q "$dir"
             git -C "$dir" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$head"
             git -C "$dir" checkout --detach -q FETCH_HEAD
             test "$(git -C "$dir" rev-parse HEAD)" = "$head"
+            test "$(git -C "$dir" rev-parse HEAD^{tree})" = 19f035bd4a31669ca5bfef236fb55debd2ddb56b
             echo "SOURCE_HEAD_TREE $head $(git -C "$dir" rev-parse HEAD^{tree})"
             test "$(git -C "$dir" hash-object --no-filters tests/actor_trace_evidence_model.rs)" = 2cdb72e90a57bbc4369d91b93d6ebec47896b7ae
             test "$(git -C "$dir" hash-object --no-filters tests/actor_trace_typed_lifecycle_model.rs)" = 58ddc0efa54b10813390d4ffad23e3e4a4e4d25c
@@ -32,6 +33,8 @@ jobs:
                 timeout 120s "$root/test" --nocapture
               done
             done
+            CARGO_TARGET_DIR="$root/cargo-target" cargo test --locked --manifest-path "$dir/tools/actor-trace-v2/Cargo.toml" -- --nocapture
+            CARGO_TARGET_DIR="$root/cargo-target" cargo test --release --locked --manifest-path "$dir/tools/actor-trace-v2/Cargo.toml" -- --nocapture
             test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
           done
           echo PUBLIC_TRACE_REFERENCE_ONLY_PASS
