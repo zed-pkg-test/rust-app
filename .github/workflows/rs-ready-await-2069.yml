@@ -1,0 +1,54 @@
+name: Atto exact cumulative Rust ready await recovery
+on:
+  push:
+    branches: [qualify/rs-ready-await-2069-20261213]
+permissions: {}
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public tree
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 566b3eab156d355e856f7008dd2469396ed96d5c
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 566b3eab156d355e856f7008dd2469396ed96d5c
+          test "$(git rev-parse HEAD^{tree})" = 1221f2b7a0a60c2c9a055ff816c30eae0ec1f2d3
+          test "$(git hash-object src/check.rs)" = 60b46ab1252f090f54f9c2b164a66ac1fecb6f79
+          test "$(git hash-object src/parser.rs)" = 733bc66334edecd854213dcdfea6a3bd47823e4a
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustup toolchain install 1.85.1 --profile minimal
+      - name: Execute all fourteen regression targets
+        working-directory: source
+        run: |
+          set -euo pipefail
+          failed=0
+          for target in safe_signed_division dead_guard_division task_abi_v1 host_backed_task_v1 task_cleanup_interleavings task_cleanup_live_successors task_cleanup_three_frames task_checked_wake_epoch task_future_control_failclosed task_sync_admission task_terminal_generation_isolation namespace_completion_v2 typed_scalar_frame_events core_future_ownership; do
+            if cargo +1.85.1 test --locked --offline --test "$target" -- --nocapture; then echo "TARGET_PASS $target"; else echo "TARGET_FAIL $target"; failed=1; fi
+          done
+          test "$failed" -eq 0
+      - name: Execute actual compiler guest fixtures
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo +1.85.1 build --locked --offline --bin attoc
+          export ATTOC="$PWD/target/debug/attoc"
+          failed=0
+          for test in immediate_await_guest susp_may_guest typed-switch-guest typed-braced-return-match-guest closed-int-match-guest nested-closed-int-match-guest callable-match-completion-guest; do
+            if ! node "tests/$test.mjs"; then failed=1; fi
+          done
+          test "$failed" -eq 0
+      - name: Library regression
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: cargo +1.85.1 test --locked --offline --lib
+      - name: Verify source integrity
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: git diff --exit-code HEAD --
