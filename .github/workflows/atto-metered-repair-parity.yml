@@ -1,0 +1,91 @@
+name: Exact public Atto metered repair and admission parity
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-metered-repair-parity.yml']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.forge, sha: f1c2cbeddf5bb3316ad55bd21acc662b72a570e0, kind: scheduler, os: ubuntu-24.04}
+          - {repo: atto-source.llvm, sha: 4a098f2ad791f05d84de3b2479513f7555e6666e, kind: native, dir: src/main/cpp/oreslang/runtime, os: ubuntu-24.04}
+          - {repo: atto-source.forge, sha: f5ca4ad8000f094058c9064a69896fff4e00562a, kind: native, dir: runtime, os: ubuntu-24.04}
+          - {repo: atto-source.llvm, sha: 4a098f2ad791f05d84de3b2479513f7555e6666e, kind: native, dir: src/main/cpp/oreslang/runtime, os: ubuntu-24.04-arm}
+          - {repo: atto-source.forge, sha: f5ca4ad8000f094058c9064a69896fff4e00562a, kind: native, dir: runtime, os: ubuntu-24.04-arm}
+          - {repo: atto-source.java, sha: cf3c80e447309c5909fea90da9dd17dec6f2d84a, kind: java, os: ubuntu-24.04}
+          - {repo: atto-source.net, sha: 4f6d3dc1060b7e9c066ecb2cf8c285bcbd323b38, kind: net, os: ubuntu-24.04}
+          - {repo: atto-source.rs, sha: d0a3d984509f6bc28a422e67f54f73bc7bbb8e3f, kind: loom, os: ubuntu-24.04}
+    steps:
+      - name: Execute actual pinned source
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          export ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 TSAN_OPTIONS=halt_on_error=1
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          case "${{ matrix.kind }}" in
+            scheduler)
+              test "$(git hash-object runtime/ActorStackDomain.hpp)" = 99fd82349e24cf9fa8558644ed922286e3092e75
+              test "$(git hash-object verification/actor_cooperative_scheduler_test.cpp)" = f9625ca691811920cbfa6bb17f273134d896dea9
+              cmake -S . -B /tmp/forge-build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Debug
+              cmake --build /tmp/forge-build --target oresforge_cooperative_actor_scheduler --parallel 2
+              ctest --test-dir /tmp/forge-build -R '^forge_cooperative_actor_scheduler_host_v1$' --no-tests=error -V | tee /tmp/scheduler.log
+              grep -F FORGE_METERED_REPAIR_PASS /tmp/scheduler.log ;;
+            native)
+              dir="${{ matrix.dir }}"
+              test "$(git hash-object "$dir/LeftRightSnapshotV1.h")" = 171b2b4714cd787a8c56badae77d2c70a566b36d
+              test "$(git hash-object "$dir/VersionedLeftRightSnapshotV1.h")" = 38bb6dbabcbdf496c5565fdb5195212b4c4b0acb
+              test "$(git hash-object "$dir/OwnedVersionedLeftRightSnapshotV1.h")" = 06828cc89ccd80c78a04ecd4d490756110259bfe
+              test "$(git hash-object tests/left_right_budget_repair.cpp)" = 14993368865e126529c613f2d7d2883c810f70bd
+              uname -m
+              for compiler in g++ clang++; do
+                for mode in opt san; do
+                  flags=(-O2)
+                  if [[ "$mode" == san ]]; then flags=(-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie); fi
+                  "$compiler" -std=c++17 -pthread -Wall -Wextra -Werror "${flags[@]}" -I "$dir" tests/left_right_budget_repair.cpp -o /tmp/probe
+                  timeout 90 /tmp/probe | tee /tmp/probe.log
+                  grep -F NATIVE_READ_ADMISSION_PASS /tmp/probe.log
+                done
+              done
+              if [[ "$(uname -m)" == x86_64 ]]; then
+                g++ -std=c++17 -pthread -O1 -g -fsanitize=thread -fno-omit-frame-pointer -no-pie -I "$dir" tests/left_right_budget_repair.cpp -o /tmp/tsan
+                timeout 90 /tmp/tsan | tee /tmp/probe.log
+                grep -F NATIVE_READ_ADMISSION_PASS /tmp/probe.log
+              fi ;;
+            java)
+              test "$(git hash-object experiments/VersionedLeftRightProbe.java)" = c90b8aa7528fa54a9c0411ccdadc22f2d59f5a6b
+              mkdir /tmp/java-probe
+              javac -Xlint:all -Werror -d /tmp/java-probe experiments/VersionedLeftRightProbe.java
+              for mode in -Xint -Xmixed -Xcomp; do
+                timeout 60 java "$mode" -cp /tmp/java-probe VersionedLeftRightProbe | tee /tmp/java.log
+                grep -F JAVA_BUDGET_REPAIR_PASS /tmp/java.log
+              done ;;
+            net)
+              test "$(git hash-object experiments/OwnedLeftRightProbe/Program.cs)" = e920694aafedcf4ea8882b71c424bebe61a67e16
+              dotnet --info
+              project=experiments/OwnedLeftRightProbe/OwnedLeftRightProbe.csproj
+              for config in Debug Release; do
+                dotnet build "$project" -c "$config"
+                timeout 60 dotnet "experiments/OwnedLeftRightProbe/bin/$config/net8.0/OwnedLeftRightProbe.dll" | tee /tmp/net.log
+                grep -F NET_BUDGET_REPAIR_PASS /tmp/net.log
+              done
+              dotnet publish "$project" -c Release -r linux-x64 -p:PublishAot=true --self-contained true -o /tmp/net-native
+              file /tmp/net-native/OwnedLeftRightProbe
+              timeout 60 /tmp/net-native/OwnedLeftRightProbe | tee /tmp/net-native.log
+              grep -F NET_BUDGET_REPAIR_PASS /tmp/net-native.log ;;
+            loom)
+              test "$(git hash-object verification/loom-park-handshake/tests/metadata_ticket.rs)" = 856a52d40f9cf1087afa65765f1e9e20604d1adf
+              cargo test --manifest-path verification/loom-park-handshake/Cargo.toml --test metadata_ticket -- --nocapture | tee /tmp/loom.log
+              grep -F '2 passed; 0 failed' /tmp/loom.log ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
