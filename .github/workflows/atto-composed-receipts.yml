@@ -1,0 +1,30 @@
+name: Exact composed execution receipt scope
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-composed-receipts.yml']
+permissions: {}
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check independent abstract receipt scope model
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git "f41fd676c3574d0ccb7bd12c3900cc9705711d37"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "f41fd676c3574d0ccb7bd12c3900cc9705711d37"
+          test "$(git hash-object formal/ComposedExecutionReceiptScope.smt2)" = "c91c4792644bc8f38f17d0b452e48152bc667364"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60 z3 -smt2 formal/ComposedExecutionReceiptScope.smt2 >/tmp/scope.out 2>/tmp/scope.err
+          test ! -s /tmp/scope.err
+          cat /tmp/scope.out
+          { for i in {1..15}; do echo unsat; done; for i in {1..5}; do echo sat; done; } | diff -u - /tmp/scope.out
+          echo COMPOSED_RECEIPT_SCOPE_PASS
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
