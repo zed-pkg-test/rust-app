@@ -23,7 +23,7 @@ jobs:
             test "$(git -C "$dir" rev-parse HEAD^{tree})" = "$tree"
             git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
           }
-          fetch_exact atto-lang/atto-source.llvm 337de4f029dbcd2dc65c964c7353f22a21b1b599 4dd42a4a250584c58d6cba317d6c83306ee2a84b "$RUNNER_TEMP/llvm"
+          fetch_exact atto-lang/atto-source.llvm fe5472fbfbe054f6f0fab501ffa5579eaca374e8 da47e612f16366d7927248f92852f6509e8c030d "$RUNNER_TEMP/llvm"
           fetch_exact atto-lang/atto-platform-conformance fabb235fdef2629463993d3cf316a3f4838c28a5 d97b79db512151e56e5d417ed1d348c203fa0833 "$RUNNER_TEMP/corpus"
       - name: Prepare native compiler toolchain
         run: |
@@ -37,6 +37,10 @@ jobs:
           cmake -S "$RUNNER_TEMP/llvm" -B "$RUNNER_TEMP/llvm-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build "$RUNNER_TEMP/llvm-build" --target oreslang-llvmc --parallel 2
           test -x "$RUNNER_TEMP/llvm-build/oreslang-llvmc"
+      - name: Verify explicit unsupported collection diagnostics and native controls
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/llvm/tests/native_typed_collection_field_admission.py" "$RUNNER_TEMP/llvm-build/oreslang-llvmc" "$(command -v clang)"
       - name: Execute unchanged shared corpus and classify actual outcomes
         run: |
           set -euo pipefail
