@@ -1,0 +1,37 @@
+name: Actual incremental and visibility recovery
+on:
+  push:
+    branches: [ci/atto-incremental-export-fix-2097]
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [debug, release]
+    steps:
+      - name: Execute locked exact compiler candidate
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git fd37f77cd6106479b1c5ac334f43c0564e846404
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = fd37f77cd6106479b1c5ac334f43c0564e846404
+          test "$(git rev-parse HEAD^{tree})" = 5e660a22c2687f6876f4672b64147ed4052fb73b
+          test "$(git hash-object tests/incremental_build.rs)" = 86eb1b5b8077d172cb394e38143ba9d117206890
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export CARGO_TARGET_DIR="$root/target"
+          export RUSTFLAGS="-C overflow-checks=yes"
+          flags=()
+          if [[ "$MODE" == release ]]; then flags+=(--release); fi
+          cargo test --locked "${flags[@]}" --test incremental_build --test preview_visibility --test preview_modules --test multihop_linker -- --nocapture
+          git diff --exit-code HEAD --
+          echo "INCREMENTAL_EXPORT_RECOVERY_PASS $MODE"
