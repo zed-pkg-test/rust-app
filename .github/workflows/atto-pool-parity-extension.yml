@@ -1,0 +1,117 @@
+name: Public pooled retirement parity extension (HOST_ONLY)
+on:
+  push:
+    branches: ['ci/atto-pool-parity-extension-20261213']
+permissions: {}
+jobs:
+  rs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Execute pinned rs runtime qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 482978828b552816d94829f675e0da4f32b97de4
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 482978828b552816d94829f675e0da4f32b97de4
+          test "$(git rev-parse HEAD^{tree})" = 6d51138e3ad2e1f9888812b634856f02489f5aa5
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/pool_retirement_registry_v1.rs)" = 7920ca7d44efd161a316ac381abcc4fe1b61b077
+          for opt in 0 3; do
+            rustc --edition=2024 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" src/pool_retirement_registry_v1.rs -o "$root/check"
+            timeout 90 "$root/check" --nocapture
+          done
+          git diff --exit-code HEAD --
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Execute pinned cranelift runtime qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git b17cf17b7aa5f13e556e3b3bdb06ea720806964d
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = b17cf17b7aa5f13e556e3b3bdb06ea720806964d
+          test "$(git rev-parse HEAD^{tree})" = b118de1bd342f09a7596bc8ac17af853bc36580a
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/pool_retirement_registry_v1.rs)" = 7920ca7d44efd161a316ac381abcc4fe1b61b077
+          for opt in 0 3; do
+            rustc --edition=2024 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" src/pool_retirement_registry_v1.rs -o "$root/check"
+            timeout 90 "$root/check" --nocapture
+          done
+          git diff --exit-code HEAD --
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Execute pinned forge runtime qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 65dd1da8f7b4857bce8dfea8cff6c16394a98820
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 65dd1da8f7b4857bce8dfea8cff6c16394a98820
+          test "$(git rev-parse HEAD^{tree})" = f53c561ce1ed4fd5e8a1c6e6d62cfc90e2d8a99e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object runtime/PoolRetirementRegistryV1.hpp)" = 807a2c8b176dc68595cc3f551e70f387054b335d
+          for cc in g++ clang++; do
+            for suite in pool_retirement_registry_v1_test actor_pooled_io_release_v1_test actor_pooled_association_test actor_pooled_composition_test; do
+              "$cc" -std=c++17 -O1 -g -pthread -Wall -Wextra -Wpedantic -Werror -UNDEBUG -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -Iruntime "verification/$suite.cpp" -o "$root/check"
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 timeout 90 "$root/check"
+              echo "POOL_SUITE_PASS $cc $suite"
+            done
+          done
+          git diff --exit-code HEAD --
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute pinned net runtime qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git e636b320222dae307e740032208b0a81936f9fa1
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = e636b320222dae307e740032208b0a81936f9fa1
+          test "$(git rev-parse HEAD^{tree})" = d07bb369884ecde796169034cb47826e6a19e702
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          p=verification/PoolRetirementRegistryV1Smoke/PoolRetirementRegistryV1Smoke.csproj
+          dotnet --version
+          for mode in Debug Release; do
+            timeout 120 dotnet run --project "$p" -c "$mode" | tee "$root/$mode.log"
+            grep -Fx 'NET_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128 seal_races=128' "$root/$mode.log"
+            grep -Fx 'NET_MULTIPOOL_PASS cases=64 completions=128 admission_races=128 abandoned=1 worker_fault=1' "$root/$mode.log"
+            grep -Fx 'NET_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' "$root/$mode.log"
+          done
+          dotnet publish "$p" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$root/native"
+          file "$root/native/PoolRetirementRegistryV1Smoke" | grep -F 'ELF 64-bit'
+          timeout 120 "$root/native/PoolRetirementRegistryV1Smoke" | tee "$root/aot.log"
+          grep -Fx 'NET_PHYSICAL_TAIL_PASS cases=64 reads=128 joins=128 seal_races=128' "$root/aot.log"
+          grep -Fx 'NET_MULTIPOOL_PASS cases=64 completions=128 admission_races=128 abandoned=1 worker_fault=1' "$root/aot.log"
+          grep -Fx 'NET_RECEIPT_PRODUCT_PASS histories=11520 leases=46080 receipts=23040 quarantine=64' "$root/aot.log"
+          git diff --exit-code HEAD --
