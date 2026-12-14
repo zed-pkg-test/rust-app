@@ -16,10 +16,10 @@ jobs:
           mkdir "$RUNNER_TEMP/java"
           cd "$RUNNER_TEMP/java"
           git init -q
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git f378960c37cf7f72c75b1061641cec806e667ac3
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git ed789ad1ce50a1e9ea03dee6f09e072cee24a0da
           git checkout -q --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = f378960c37cf7f72c75b1061641cec806e667ac3
-          test "$(git rev-parse HEAD^{tree})" = 1239dd517b1d55f1da04ac4e6c3c2990f2674ec1
+          test "$(git rev-parse HEAD)" = ed789ad1ce50a1e9ea03dee6f09e072cee24a0da
+          test "$(git rev-parse HEAD^{tree})" = 4b4aaf5ee1221d8332d16464b374611937e36bf4
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
         with:
