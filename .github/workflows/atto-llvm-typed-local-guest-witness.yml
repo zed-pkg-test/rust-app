@@ -47,10 +47,28 @@ jobs:
           corpus = root / 'corpus/fixtures/typed-local-borrow-v1'
           cases = [
               ('pass/canonical.atto', None), ('pass/legacy.atto', None),
-              ('fail/owned-return.atto', r'borrow|loan|ownership|lifetime|owned|move'),
+              ('fail/owned-return.atto', r'borrow(?:ed)?|loan|ownership|lifetime|move'),
               ('fail/wrong-referent.atto', r'type mismatch|incompatible|cannot assign|expected.*(loanitem|otheritem)|nominal|initializer.*type'),
               ('fail/shared-write.atto', r'borrow|loan|immutable|read.only|mutability'),
           ]
+          def semantic_candidate(diagnostic, expected):
+              # File names and source locations are not semantic evidence.
+              messages = re.sub(r'\s*\[file:[^\]\r\n]*\]', '', diagnostic)
+              if re.search(r'unsupported|not implemented|unexpected token|parse error|syntax error|expected (?:non-keyword )?identifier|expected .* at byte|unknown type|unknown identifier|unrecognized', messages, re.I):
+                  return False
+              return bool(re.search(expected, messages, re.I) and re.search(r'error|reject|mismatch|cannot|immutable|outlive', messages, re.I))
+          controls = [
+              ('oreslang-llvmc: expected non-keyword identifier at byte 151 [file: owned-return.atto]', cases[2][1], False),
+              ('error: unrelated failure [file: shared-write-borrow.atto]', cases[4][1], False),
+              ('error: unsupported borrow lowering', cases[2][1], False),
+              ('error: cannot return borrowed value as owned', cases[2][1], True),
+              ('error: cannot mutate through immutable borrow', cases[4][1], True),
+              ('error: nominal type mismatch', cases[3][1], True),
+          ]
+          for diagnostic, expected, want in controls:
+              if semantic_candidate(diagnostic, expected) != want:
+                  raise RuntimeError('negative classifier control failed: ' + diagnostic)
+          print('DIAGNOSTIC_CLASSIFIER_CONTROLS_PASS', len(controls), flush=True)
           results = []
           for rel, expected in cases:
               with tempfile.TemporaryDirectory(dir=root) as work:
@@ -62,9 +80,7 @@ jobs:
                   diagnostic = build.stderr.decode('utf-8', 'replace')
                   row = dict(fixture=rel, compile_status=build.returncode, diagnostic=diagnostic[:4000], emitted_bytes=len(build.stdout))
                   if expected is not None:
-                      unrelated = re.search(r'unsupported|not implemented|unexpected token|parse error|unknown type|unknown identifier|unrecognized', diagnostic, re.I)
-                      # No syntax errors, unsupported-profile rejections or nonempty IR count as ownership evidence.
-                      semantic = re.search(expected, diagnostic, re.I) and not unrelated and re.search(r'error|reject|mismatch|cannot|expected|immutable|outlive', diagnostic, re.I)
+                      semantic = semantic_candidate(diagnostic, expected)
                       row['passed'] = bool(build.returncode > 0 and not build.stdout and semantic and not any(p.iterdir()))
                       row['qualification'] = 'SEMANTIC_CANDIDATE' if row['passed'] else 'NOT_QUALIFIED'
                   elif build.returncode == 0 and build.stdout:
