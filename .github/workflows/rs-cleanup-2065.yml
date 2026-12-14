@@ -1,0 +1,45 @@
+name: Atto exact Rust persistent scalar cleanup recovery
+on:
+  push:
+    branches: [qualify/rs-cleanup-2065-20261213]
+permissions: {}
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git f1bea635e69f505c611297b41a65217775242555
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = f1bea635e69f505c611297b41a65217775242555
+          test "$(git rev-parse HEAD^{tree})" = 495d9e290bb38e38ba970885e77df6218b155a75
+          test "$(git hash-object src/check.rs)" = 51e7584692c230c63ac5bfbfd8ba9ee379cd6f01
+          test "$(git hash-object src/check/task_plan.rs)" = 1856286f4dd5f900db0f31a56b2ad91b0404850e
+          test "$(git hash-object src/check/task_plan/cleanup_slots.rs)" = 96562c13fc0a297185364bf31eaac9080ff301ff
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustup toolchain install 1.85.1 --profile minimal
+      - name: Execute actual cleanup and ABI tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          failures=0
+          for target in task_cleanup_interleavings task_cleanup_live_successors task_cleanup_three_frames task_abi_v1 host_backed_task_v1 task_checked_wake_epoch task_terminal_generation_isolation task_future_control_failclosed dead_guard_division safe_signed_division; do
+            echo "BEGIN_TARGET $target"
+            test -f "tests/$target.rs" || exit 1
+            if cargo +1.85.1 test --locked --offline --test "$target" -- --nocapture; then echo "TARGET_PASS $target"; else echo "TARGET_FAIL $target"; failures=$((failures+1)); fi
+          done
+          test "$failures" -eq 0
+      - name: Execute library tests and prefix rollback census
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: cargo +1.85.1 test --locked --offline --lib -- --nocapture
+      - name: Verify clean source
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: git diff --exit-code HEAD --
