@@ -1,0 +1,67 @@
+name: LLVM exact local loan guest corpus
+on:
+  push:
+    branches: [ci/public-llvm-local-loan-d0857b92]
+permissions:
+  contents: read
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify public source trees
+        run: |
+          set -euo pipefail
+          fetch_exact() {
+            local repo="$1" sha="$2" tree="$3" dir="$4"
+            mkdir "$dir"
+            git -C "$dir" init -q
+            GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/$repo.git" "$sha"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" rev-parse HEAD^{tree})" = "$tree"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-lang/atto-source.llvm d0857b92d1ae758a457f4de08eead99095241f3d eb161a27f03ce01540470ebe6c4322eddfe3b33c "$RUNNER_TEMP/llvm"
+          fetch_exact atto-lang/atto-platform-conformance 812201b6bb0889883c376b183d4ef8810c7bc2c3 56b66b09706b2293a1a7a3f4c770647769a89c07 "$RUNNER_TEMP/corpus"
+      - name: Build native compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang llvm-dev cmake ninja-build
+          cd "$RUNNER_TEMP/llvm"
+          cmake -G Ninja -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          sha256sum "$RUNNER_TEMP/build/oreslang-llvmc"
+      - name: Execute all positives and report every negative separately
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess, tempfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          corpus=root/'corpus/fixtures/implicit-local-borrow-v1'
+          compiler=root/'build/oreslang-llvmc'
+          manifest=json.loads((corpus/'manifest.json').read_text())
+          passed=0
+          for i,c in enumerate(manifest['cases']):
+              with tempfile.TemporaryDirectory() as tmp:
+                  ir=pathlib.Path(tmp)/'guest.ll'
+                  exe=pathlib.Path(tmp)/'guest'
+                  r=subprocess.run([compiler,corpus/c['path']],capture_output=True,timeout=60)
+                  rec=dict(path=c['path'],compiler_exit=r.returncode,diagnostic=r.stderr.decode(errors='replace')[:1600],status='UNQUALIFIED')
+                  if 'exit_code' in c and r.returncode==0 and r.stdout.startswith(b'; ModuleID'):
+                      ir.write_bytes(r.stdout)
+                      rec['guest']=[]
+                      for opt in ['-O0','-O2']:
+                          b=subprocess.run(['clang','-Wno-override-module',opt,'-x','ir',ir,'-o',exe],capture_output=True,timeout=60)
+                          if b.returncode: rec['guest'].append({'opt':opt,'link_error':b.stderr.decode(errors='replace')[:800]});continue
+                          g=subprocess.run([exe],capture_output=True,timeout=10)
+                          rec['guest'].append(dict(opt=opt,exit=g.returncode,quiet=not(g.stdout or g.stderr)))
+                      if len(rec['guest'])==2 and all(g.get('exit')==c['exit_code'] and g.get('quiet') for g in rec['guest']):
+                          rec['status']='ACTUAL_GUEST_PASS';passed+=1
+                  # Negative diagnostics are inventory only until the LLVM
+                  # adapter maps exact semantic codes and proves no artifacts.
+                  print(json.dumps(rec),flush=True)
+          print(json.dumps(dict(backend='llvm',positive_guest_pass=passed,total=19)))
+          assert passed==10, 'positive matrix incomplete; negative semantic qualification separate'
+          PY
