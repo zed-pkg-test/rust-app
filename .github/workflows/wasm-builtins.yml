@@ -1,7 +1,7 @@
-name: Public compact Philox current LLVM Wasm qualification
+name: Exact public Wasm checked arithmetic and Philox
 on:
   push:
-    branches: [ci/public-rng-wasm-current-20261213]
+    branches: [ci/public-wasm-builtins-20261213]
 permissions:
   contents: read
 jobs:
@@ -13,8 +13,8 @@ jobs:
       matrix:
         include:
           - repo: atto-source.wasm
-            head: 755b413ef655850a4729200339c9a692da2a5cd5
-            tree: 31f1efb5f541944b6471707bc846647eaeeb7de9
+            head: f05fb374ac5792143bfcf845152e1276e39622e0
+            tree: c3c5576d231de9b304e4405e43fb80d18fbd419b
     steps:
       - name: Fetch exact public source
         env:
@@ -78,15 +78,19 @@ jobs:
               test "$(git -C "$work/llvm" rev-parse HEAD)" = 6e5fa3c4dfb7aa3c59c735a8012eccbdc910037c
               test "$(git -C "$work/llvm" rev-parse 'HEAD^{tree}')" = 78e62fb95f0dec906f1c4a2ea950a5b74598dc2b
               sudo apt-get update -qq
-              sudo apt-get install -y --no-install-recommends clang llvm-dev lld cmake ninja-build
+              sudo apt-get install -y --no-install-recommends clang clang-18 libclang-rt-18-dev-wasm32 llvm-dev lld cmake ninja-build
               cmake -G Ninja -S "$work/llvm" -B "$work/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config --cmakedir)"
               cmake --build "$work/build" --target oreslang-llvmc --parallel 2
               git -C "$work/llvm" diff --exit-code HEAD --
               export PHILOX_LLVM_COMPILER="$work/build/oreslang-llvmc"
               export PHILOX_LLVM_COMPILER_SHA256="$(sha256sum "$PHILOX_LLVM_COMPILER" | cut -d' ' -f1)"
+              export PHILOX_WASM_BUILTINS="$(realpath "$(clang-18 --target=wasm32 -print-libgcc-file-name)")"
+              test -f "$PHILOX_WASM_BUILTINS"
+              export PHILOX_WASM_BUILTINS_SHA256="$(sha256sum "$PHILOX_WASM_BUILTINS" | cut -d' ' -f1)"
               node --test tests/philox-literal-divisor.test.mjs | tee "$work/receipt"
               grep -Fx '# PHILOX_COMPACT_BITWISE_SCALAR_PASS cases=26 wasm32' "$work/receipt"
-              grep -Fx '# pass 1' "$work/receipt"
+              grep -Fx '# CHECKED_MULTIPLY_BOUNDARY_PASS cases=5' "$work/receipt"
+              grep -Fx '# pass 2' "$work/receipt"
               grep -Fx '# fail 0' "$work/receipt"
               grep -Fx '# skipped 0' "$work/receipt"
               ;;
