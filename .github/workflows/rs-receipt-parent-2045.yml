@@ -25,13 +25,19 @@ jobs:
         working-directory: source
         run: |
           set -euo pipefail
-          cargo +1.85.1 test --locked --offline --test escape_new_site_seed --test allocation_census --test move_origin_diagnostics --test move_origin_match_diagnostics --test move_take_equivalence
+          cargo +1.85.1 test --locked --offline --test escape_new_site_seed --test allocation_census --test move_take_equivalence
           cargo +1.85.1 build --locked --offline --bin attoc
           node tests/escape-new-seed-guest.mjs target/debug/attoc | tee "$RUNNER_TEMP/escape.log"
           grep -Fx 'ESCAPE_NEW_SEED_GUEST_PASS return=1 unknown=1 guest=42 denials=2 retain=1' "$RUNNER_TEMP/escape.log"
           node tests/allocation-census-capacity.mjs target/debug/attoc | tee "$RUNNER_TEMP/capacity.log"
           grep -F 'ALLOC_CAPACITY_PASS ' "$RUNNER_TEMP/capacity.log"
           cargo +1.85.1 test --locked --offline --release --test escape_new_site_seed
+      - name: Independently preserve move origin diagnostic failure evidence
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo +1.85.1 test --locked --offline --test move_origin_diagnostics --test move_origin_match_diagnostics
       - name: Typed certificate and actual dual compiler guests
         if: ${{ success() || failure() }}
         working-directory: source
