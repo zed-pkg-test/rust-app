@@ -16,10 +16,10 @@ jobs:
           mkdir "$RUNNER_TEMP/llvm"
           cd "$RUNNER_TEMP/llvm"
           git init -q
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git b2aba05c00f1480067c7c8b52b948633580abe38
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git d6522bcd082a73bf15706fb7f6ec02ea52e7ef56
           git checkout -q --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = b2aba05c00f1480067c7c8b52b948633580abe38
-          test "$(git rev-parse HEAD^{tree})" = a3b56027d96061a0b90c0e073e9e5f40fe554e2f
+          test "$(git rev-parse HEAD)" = d6522bcd082a73bf15706fb7f6ec02ea52e7ef56
+          test "$(git rev-parse HEAD^{tree})" = 78e62fb95f0dec906f1c4a2ea950a5b74598dc2b
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Prepare compiler toolchain
         run: |
