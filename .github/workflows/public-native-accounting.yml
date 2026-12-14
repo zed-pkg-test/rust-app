@@ -1,0 +1,82 @@
+name: Public pinned native host accounting qualification
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: rs
+            repo: atto-lang/atto-source.rs
+            head: 905b8ab8c859358e28909aaf83177f11c48c8bd2
+            tree: 271e24d36c35e8aae428375bf0e3a0af07ae85c2
+          - lane: llvm
+            repo: atto-lang/atto-source.llvm
+            head: 256f72837b7588c833c0c4146a5fe34636f2f6de
+            tree: 7a6f6c8228b8664778272168fd7e7cb299bb08aa
+          - lane: forge
+            repo: atto-lang/atto-source.forge
+            head: 70e05bf501633a89fa0f8fb2525cab564a467e35
+            tree: 842338d6d8c7a1dd908a76c4488909ea24f4503a
+    steps:
+      - name: Fetch exact public compiler repository without credentials
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" fetch --no-tags --depth=1 "https://github.com/$REPO.git" "$HEAD_SHA"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          echo "COMPILER_HEAD_TREE $HEAD_SHA $TREE_SHA"
+      - name: Rust affine ledger actual source refinement
+        if: matrix.lane == 'rs'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test "$(git hash-object src/physical_reservation_ledger_v1.rs)" = 2ff60bf1c09ea4de0e1c1811fd2aacb7206e75e0
+          test "$(git hash-object verification/standalone/physical_ledger_issued_history.rs)" = b5aec1c67b36c4fd4ad958aa0730772f9701499b
+          for opt in 0 2; do
+            rustc --edition=2021 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" verification/standalone/physical_ledger_issued_history.rs -o "$RUNNER_TEMP/history"
+            "$RUNNER_TEMP/history" --nocapture
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Native credit broker actual source with two sanitizing compilers
+        if: matrix.lane != 'rs'
+        env:
+          LANE: ${{ matrix.lane }}
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          if [ "$LANE" = llvm ]; then
+            inc=src/main/cpp/oreslang/runtime
+            testfile=tests/execution_credit_broker_v1_test.cpp
+          else
+            inc=runtime
+            testfile=verification/execution_credit_broker_v1_test.cpp
+          fi
+          test "$(git hash-object "$inc/ExecutionCreditBrokerV1.hpp")" = 35fcef9a25b7f93d627f8129e0d1cc084efd045d
+          test "$(git hash-object "$testfile")" = 79e245af0d13c3209d88d6f3c646d273458207c6
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++17 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I"$inc" "$testfile" -o "$RUNNER_TEMP/broker"
+            timeout 90 "$RUNNER_TEMP/broker"
+          done
+          test "$(git hash-object formal/LeaseRetirementAtomic.smt2)" = a1dfc755297d4129b7b65863662786ab77014be1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 formal/LeaseRetirementAtomic.smt2 > "$RUNNER_TEMP/proof"
+          cat "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof"
+          test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Confirm immutable public pin after execution
+        run: git -C "$RUNNER_TEMP/source" log -1 --format='EXECUTED_HEAD_TREE %H %T'
