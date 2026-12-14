@@ -1,0 +1,86 @@
+name: Atto Java JS credit and reply verification
+on:
+  push:
+    branches: [ci/atto-java-js-credit-registry-20261213]
+permissions:
+  contents: read
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.js.git
+          git fetch --depth=1 origin 9e35c76879b10685ee84e91140f391ff05155803
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 9e35c76879b10685ee84e91140f391ff05155803
+          test "$(git rev-parse 'HEAD^{tree}')" = 394358b1acf0de2d7f489a2ced2179f1cb399e30
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute native host regressions and proof
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --test tests/execution-credit-broker-v1.test.mjs
+          node --jitless --test tests/execution-credit-broker-v1.test.mjs
+          npm test
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(git hash-object formal/LeaseRetirementAtomic.smt2)" = a1dfc755297d4129b7b65863662786ab77014be1
+          test "$(z3 -smt2 formal/LeaseRetirementAtomic.smt2)" = "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat)"
+          git diff --exit-code HEAD
+  java-broker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.java.git
+          git fetch --depth=1 origin c8a698a87579f7a51e453ee1441c5c32939197cb
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = c8a698a87579f7a51e453ee1441c5c32939197cb
+          test "$(git rev-parse 'HEAD^{tree}')" = 1a4ecde3056bc7e627dbbe0c61c53cd7ac622b06
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute native host regressions and proof
+        working-directory: source
+        run: |
+          set -euo pipefail
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/ExecutionCreditBrokerV1.java verification/ExecutionCreditBrokerCensus.java
+          for mode in -Xint -Xmixed; do
+            timeout 90 java "$mode" -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.ExecutionCreditBrokerCensus
+          done
+          test "$(git hash-object formal/LeaseRetirementAtomic.smt2)" = a1dfc755297d4129b7b65863662786ab77014be1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          test "$(z3 -smt2 formal/LeaseRetirementAtomic.smt2)" = "$(printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat)"
+          git diff --exit-code HEAD
+  java-reply:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.java.git
+          git fetch --depth=1 origin 802aa8a3ae530981c24ff939e071191698075fd1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 802aa8a3ae530981c24ff939e071191698075fd1
+          test "$(git rev-parse 'HEAD^{tree}')" = 31aa5225ed5fe41395d76a65ed0d082d1fddbc6e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute native host regressions and proof
+        working-directory: source
+        run: |
+          set -euo pipefail
+          out=$(mktemp -d "$RUNNER_TEMP/reply.XXXXXX")
+          javac --release 21 -Xlint:all -Werror -d "$out" src/main/java/dev/oreslang/runtime/CheckedProtocolIdentity.java src/main/java/dev/oreslang/runtime/GenerationalReplyRegistry.java src/test/java/dev/oreslang/runtime/GenerationalReplyRegistryCheck.java
+          for i in 1 2 3; do timeout 90s java -cp "$out" dev.oreslang.runtime.GenerationalReplyRegistryCheck; done
+          echo ACTUAL_REPLY_REGISTRY_PASS repetitions=3
+          git diff --exit-code HEAD
