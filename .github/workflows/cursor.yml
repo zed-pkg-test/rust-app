@@ -1,7 +1,7 @@
-name: Public Philox cursor and JVM retry
+name: Exact public explicit cursor guest
 on:
   push:
-    branches: [ci/public-philox-cursor-java-20261213]
+    branches: [ci/public-philox-explicit-cursor-20261213]
 permissions:
   contents: read
 jobs:
@@ -13,11 +13,8 @@ jobs:
       matrix:
         include:
           - backend: js
-            head: 0d69630f6cc706d1158c48b4ecf6ad8286f7ce40
-            tree: 6b1fcdf26edd1cd3f01cf6d16d912483c433558a
-          - backend: java
-            head: 0993b2026563910ed2084107a705067d4da0679a
-            tree: a996354c5ae8bd3575e39474207d7eef3670d296
+            head: 782a6a2b3e65d375109796964a35684aad49aefd
+            tree: b89c5bbced708c26a36cd599d4f0a22b716c0640
     steps:
       - name: Fetch public exact source
         env:
@@ -48,9 +45,11 @@ jobs:
           case "$BACKEND" in
             js)
               test "$(git hash-object tests/fixtures/philox-local-cursor.atto)" = 5c835283e10273bd4dcd2161cd00fd188d50f594
+              test "$(git hash-object tests/fixtures/philox-local-cursor-unrolled.atto)" = a9cfdce39ba64b558943fe2656183845ca96815f
               node --test tests/philox-local-cursor.test.mjs | tee "$RUNNER_TEMP/receipt"
-              grep -Fx '# PHILOX_LOCAL_CURSOR_GUEST_PASS words=23 sequences=3' "$RUNNER_TEMP/receipt"
-              grep -Fx '# pass 1' "$RUNNER_TEMP/receipt"
+              grep -Fx '# PHILOX_EXPLICIT_CURSOR_GUEST_PASS words=23 sequences=3' "$RUNNER_TEMP/receipt"
+              grep -Fx '# PHILOX_CLOSED_LOOP_HELPER_REJECTED' "$RUNNER_TEMP/receipt"
+              grep -Fx '# pass 2' "$RUNNER_TEMP/receipt"
               grep -Fx '# fail 0' "$RUNNER_TEMP/receipt"
               grep -Fx '# skipped 0' "$RUNNER_TEMP/receipt"
               ;;
