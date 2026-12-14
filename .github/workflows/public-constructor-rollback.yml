@@ -1,0 +1,44 @@
+name: Exact public registry constructor fault injection
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: rs
+            repo: atto-lang/atto-source.rs
+            head: 9bc3e1a0659e9b4389a102d155c9afb559eb7907
+            tree: 639190aea9647f134ec48cac99622b865b59b711
+          - lane: cranelift
+            repo: atto-lang/atto-source.cranelift
+            head: 3394d9ef769f90719a0a503509fc05949c5c3e96
+            tree: 5d59b2116ae8fe49257a3299c7187cf6a6eb27dc
+    steps:
+      - name: Execute actual constructor and registration failure tests
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" fetch --depth=1 --no-tags "https://github.com/$REPO.git" "$HEAD_SHA"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          for opt in 0 2; do
+            rustc --edition=2024 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" verification/standalone/pool_allocation_rollback.rs -o "$RUNNER_TEMP/rollback"
+            timeout 90 "$RUNNER_TEMP/rollback" --nocapture --test-threads=1 | tee "$RUNNER_TEMP/result"
+            grep -Fx 'test constructor_allocation_failure_is_atomic_and_retryable ... CONSTRUCTOR_ROLLBACK_PASS metadata_failpoints=3 invalid_bounds=4 foreign_ticket_controls=9' "$RUNNER_TEMP/result"
+            grep -Fx 'test actual_partial_registration_rollback_and_retry ... RUST_POOL_ALLOC_ROLLBACK_PASS registration_failpoints=4 reclaimed_payloads=12 physical_debt_fenced=4' "$RUNNER_TEMP/result"
+            grep -F 'test result: ok. 6 passed; 0 failed;' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
