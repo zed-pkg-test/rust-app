@@ -1,0 +1,59 @@
+name: Atto export and shutdown recovery
+on:
+  push:
+    branches: [ci/atto-export-stdio-recovery-20261213]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git fetch --depth=1 origin e1dc4467aaee8118b81f9e7c1b9e3347956d316d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = e1dc4467aaee8118b81f9e7c1b9e3347956d316d
+          test "$(git rev-parse 'HEAD^{tree}')" = a3b0b72f6931dfe3bf3c6cefdcca678aad3212f3
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Execute existing regressions
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test incremental_build --test preview_visibility
+          cargo test --locked --release --test incremental_build --test preview_visibility
+          cargo test --locked --lib
+          git diff --exit-code HEAD
+  stdio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git fetch --depth=1 origin 2181430bdc71b96f5d1a18114400324f53922a19
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 2181430bdc71b96f5d1a18114400324f53922a19
+          test "$(git rev-parse 'HEAD^{tree}')" = 81cd142902f7ce734befa1bba1d6ca6ddd51d267
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Execute existing regressions
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test buffered_stdio_terminal_drain -- --nocapture
+          cargo test --locked --release --test buffered_stdio_terminal_drain -- --nocapture
+          cargo test --locked --lib buffered_stdio
+          git diff --exit-code HEAD
