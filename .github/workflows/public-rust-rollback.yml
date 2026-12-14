@@ -1,0 +1,43 @@
+name: Repaired public Rust and Cranelift pool rollback
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: rs
+            repo: atto-lang/atto-source.rs
+            head: a8dbd8b982972843e8220fb791eea01fae17f3ab
+            tree: 2be86f372ca881b1831a47ccb02d855242d18152
+          - lane: cranelift
+            repo: atto-lang/atto-source.cranelift
+            head: 52506f01c6321fe9e7336aab7a74b9e307ea0c67
+            tree: 9909f8bc252bace14238d3ed8590050d69e26ea1
+    steps:
+      - name: Verify immutable public checkout and execute actual allocator failure injection
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" fetch --depth=1 --no-tags "https://github.com/$REPO.git" "$HEAD_SHA"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test "$(git hash-object verification/standalone/pool_allocation_rollback.rs)" = 812f4da034e2e695c18ec0941357d70c99c6ee68
+          for opt in 0 2; do
+            rustc --edition=2024 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" verification/standalone/pool_allocation_rollback.rs -o "$RUNNER_TEMP/rollback"
+            timeout 90 "$RUNNER_TEMP/rollback" --nocapture --test-threads=1 | tee "$RUNNER_TEMP/result"
+            grep -Fx 'RUST_POOL_ALLOC_ROLLBACK_PASS registration_failpoints=4 reclaimed_payloads=12 physical_debt_fenced=4' "$RUNNER_TEMP/result"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
