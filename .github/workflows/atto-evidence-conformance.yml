@@ -1,0 +1,35 @@
+name: Canonical conformance evidence and eight backend parity
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-evidence-conformance.yml']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public conformance checkout and proof replay
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git "2edbf91201e42281802fec2fc24c71b08ab1e910"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "2edbf91201e42281802fec2fc24c71b08ab1e910"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/borrow-admission-output-v1.mjs)" = 380264e49a0dc82c945e47a3bdd6cbf4d96184ca
+          test "$(git hash-object tests/borrow-admission-output-v1.test.mjs)" = 3b95c09a1593fca12eb525db0422bc16c031cb6b
+          test "$(git hash-object tests/borrow-admission-executable-v1.mjs)" = 187a48f8ee8ee4b8a56db8bdf56c77a44682e89e
+          test "$(git hash-object tests/borrow-admission-harness-output.test.mjs)" = 026dc6e6c2a33e430ec6db9105495852c09a05cb
+          test "$(git hash-object formal/BorrowReceiptScope.smt2)" = 5b479954854cce776c8ed4ef3f3570d1bdd43f7a
+          node tests/borrow-admission-executable-v1.mjs --self-test
+          timeout 180 node --test tests/borrow-admission-output-v1.test.mjs tests/borrow-admission-harness-output.test.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60 z3 -smt2 formal/BorrowReceiptScope.smt2 > /tmp/scope.out 2>/tmp/scope.err
+          test ! -s /tmp/scope.err
+          cat /tmp/scope.out
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat unsat unsat unsat unsat unsat sat sat sat | diff -u - /tmp/scope.out
+          echo SMT_SCOPE_PASS
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
