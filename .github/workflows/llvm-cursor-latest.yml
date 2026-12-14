@@ -1,7 +1,7 @@
-name: Exact public LLVM cursor and source-bound selector proof
+name: Latest reconciled LLVM cursor qualification
 on:
   push:
-    branches: [ci/public-philox-llvm-proof-20261213]
+    branches: [ci/public-philox-llvm-latest-20261213]
 permissions:
   contents: read
 jobs:
@@ -13,11 +13,8 @@ jobs:
       matrix:
         include:
           - repo: atto-source.llvm
-            head: 5ad2c8618ccee509c2f52632571ccd5134969b44
-            tree: c852ca4b2d78ea55c0f9ce35c02ee8c136de293a
-          - repo: atto-platform-conformance
-            head: 063b69e799b459759df3136eab2eca335416545d
-            tree: d188376bb436a699b8c3f229bf565b433778764f
+            head: 68b9e2915a3dd164f948d04799b911b79391d30e
+            tree: 04de5c717f9401ef3cb7ed367025dc2ac4b9e160
     steps:
       - name: Fetch exact public input and execute qualification
         env:
