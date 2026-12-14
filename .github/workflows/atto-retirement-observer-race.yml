@@ -1,0 +1,55 @@
+name: Actual Rust Cranelift retirement observer race
+on:
+  push:
+    branches: [ci/atto-retirement-observer-race-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        opt: [0, 2]
+        source:
+          - {name: atto-source.rs, head: 1f3ebbff5ad5ea36160bfa33e950af49844f1479, tree: 145bca473de592bf7a9b7d3bd0bd7298c899ac9e}
+          - {name: atto-source.cranelift, head: 924048d054fbb7fe83e8655404e9664e24b32218, tree: 0a4f425ec7b42dcbdb89bd11b570ec3b9b039e33}
+    steps:
+      - name: Actual host registry execution and target discovery
+        env:
+          REPO: ${{ matrix.source.name }}
+          HEAD_SHA: ${{ matrix.source.head }}
+          TREE_SHA: ${{ matrix.source.tree }}
+          OPT: ${{ matrix.opt }}
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          test "$(git hash-object tests/physical_retirement_observer_race_v1.rs)" = 71a004a6f6a954a68b84cca4262e294917df67ea
+          test "$(git hash-object src/pool_retirement_registry_v1.rs)" = 7920ca7d44efd161a316ac381abcc4fe1b61b077
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --version
+          rustc --edition=2021 --test -C opt-level="$OPT" -C overflow-checks=yes tests/physical_retirement_observer_race_v1.rs -o "$root/test"
+          timeout 120 "$root/test" --nocapture | tee "$root/direct.log"
+          grep -F 'CALLBACK_DEBT_RACE_PASS rounds=128' "$root/direct.log"
+          grep -F 'LAST_RECEIPT_RACE_PASS rounds=256' "$root/direct.log"
+          cargo metadata --locked --no-deps --format-version=1 > "$root/meta.json"
+          node -e 'const m=require(process.argv[1]); if(!m.packages.some(p=>p.targets.some(t=>t.name==="physical_retirement_observer_race_v1"&&t.kind.includes("test"))))process.exit(1)' "$root/meta.json"
+          if [[ "$REPO" == atto-source.rs ]]; then
+            flags=()
+            if [[ "$OPT" == 2 ]]; then flags+=(--release); export CARGO_PROFILE_RELEASE_OPT_LEVEL=2; fi
+            export CARGO_TARGET_DIR="$root/target"
+            export RUSTFLAGS="-C overflow-checks=yes"
+            cargo test --locked "${flags[@]}" --test physical_retirement_observer_race_v1 -- --nocapture | tee "$root/cargo.log"
+            grep -F 'CALLBACK_DEBT_RACE_PASS rounds=128' "$root/cargo.log"
+            grep -F 'LAST_RECEIPT_RACE_PASS rounds=256' "$root/cargo.log"
+          fi
+          git diff --exit-code HEAD --
+          echo "OBSERVER_RACE_HOST_PASS $REPO O$OPT"
