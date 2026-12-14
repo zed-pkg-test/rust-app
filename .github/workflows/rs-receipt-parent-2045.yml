@@ -1,0 +1,45 @@
+name: Atto exact receipt and factory recovery
+on:
+  push:
+    branches: [qualify/rs-receipt-parent-2045-20261213]
+permissions: {}
+jobs:
+  receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 8b547bed7c6d1769b2bef0b303c426d0ffca6648
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 8b547bed7c6d1769b2bef0b303c426d0ffca6648
+          test "$(git rev-parse HEAD^{tree})" = e3aa99edef20e5005a36db57ff90235be6b207a1
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustup toolchain install 1.85.1 --profile minimal
+      - name: Checked new receipt and allocation regressions
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo +1.85.1 test --locked --offline --test escape_new_site_seed --test allocation_census --test move_origin_diagnostics --test move_origin_match_diagnostics --test move_take_equivalence
+          cargo +1.85.1 build --locked --offline --bin attoc
+          node tests/escape-new-seed-guest.mjs target/debug/attoc | tee "$RUNNER_TEMP/escape.log"
+          grep -Fx 'ESCAPE_NEW_SEED_GUEST_PASS return=1 unknown=1 guest=42 denials=2 retain=1' "$RUNNER_TEMP/escape.log"
+          node tests/allocation-census-capacity.mjs target/debug/attoc | tee "$RUNNER_TEMP/capacity.log"
+          grep -F 'ALLOC_CAPACITY_PASS ' "$RUNNER_TEMP/capacity.log"
+          cargo +1.85.1 test --locked --offline --release --test escape_new_site_seed
+      - name: Typed certificate and actual dual compiler guests
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo +1.85.1 test --locked --offline --test inline_factory --test inline_factory_certificate
+          rustup target add wasm32-unknown-unknown --toolchain 1.85.1
+          cargo +1.85.1 build --locked --offline --release --bin attoc
+          cargo +1.85.1 build --locked --offline --release --lib --target wasm32-unknown-unknown
+          node tests/inline_factory_wasm.mjs .
+          git diff --exit-code HEAD --
