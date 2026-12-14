@@ -1,0 +1,106 @@
+name: Exact public Atto observed build and metadata APIs
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-left-right-observed-builds.yml']
+permissions: {}
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.rs, sha: 'f98a04328b71b106da9f06773a3bcf15291644c4', root: src/lib.rs, root_blob: '81315b74b731e178d620dbd032ba959f2d38eafc'}
+          - {repo: atto-source.cranelift, sha: 'f12b19a987d1a7027b7701eec533f2628465e8c2', root: src/main.rs, root_blob: '04671fd382514dd29cd8b49976bb898dc03ec7f1'}
+    steps:
+      - name: Verify public pinned source and execute extracted API
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/left_right_metadata.rs)" = 4d2eb108896babb25b0bb4d5b0b0e0efb26aee7c
+          test "$(git hash-object experiments/left_right_metadata_probe.rs)" = 918b0fc070997a1581e40825dcb412670ff75e1b
+          test "$(git hash-object "${{ matrix.root }}")" = "${{ matrix.root_blob }}"
+          test "$(git hash-object .github/workflows/left-right-metadata-rust.yml)" = d8f7a02536dd4b37da168d115f7643d1842ada0a
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 -D warnings -C opt-level="$opt" experiments/left_right_metadata_probe.rs -o /tmp/lr-metadata
+            timeout 30s /tmp/lr-metadata
+          done
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Actual native object compiler session
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 9a450244769d9d101ac4c68a26de8a3ed123cff6
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 9a450244769d9d101ac4c68a26de8a3ed123cff6
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/incremental_objects.rs)" = 1837a65375f20ff2a84823c18c9d349bc1c700e6
+          test "$(git hash-object src/left_right_metadata.rs)" = 4d2eb108896babb25b0bb4d5b0b0e0efb26aee7c
+          rustc --version
+          clang --version
+          export ATTO_TEST_CLANG="$(command -v clang)"
+          cargo test --locked --bin atto-llvm incremental_objects::tests:: -- --nocapture | tee /tmp/llvm-observation.log
+          grep -F 'LLVM_LINKED_OBSERVATION_PASS guest=42/43 rejected=unchanged warm=published detached=valid' /tmp/llvm-observation.log
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Actual checked linked object session with native guests
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git a1ebe87719a3b12cfa4ae7351fb9ee3a8de93886
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = a1ebe87719a3b12cfa4ae7351fb9ee3a8de93886
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object compiler/call_native.hpp)" = 1d0ed90b5541fe5f3700f4604b6aef6e6fd3bd2e
+          test "$(git hash-object compiler/call_native.cpp)" = 029e704a54c730022edd45e8575455edb2828bc3
+          test "$(git hash-object tests/linked_object_session.cpp)" = 5195c5b028c9bd19504961f14c56eac74bf76305
+          test "$(git hash-object runtime/LeftRightSnapshotV1.h)" = 20e99a80afcb6678dde66ec0cd7250fd0b6c18fb
+          c++ --version
+          c++ -std=c++20 -O2 -pthread -I. -Iinclude compiler/call_native.cpp tests/linked_object_session.cpp -o /tmp/forge-linked-session
+          timeout 120 /tmp/forge-linked-session | tee /tmp/forge-observation.log
+          grep -F 'FORGE_LINKED_OBSERVATION_PASS guest=42/43 rejected=unchanged warm=published detached=valid' /tmp/forge-observation.log
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Actual Z3 safety and mutation replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git ea0b5a5b5b73bf1066aaf81e845c0e7f52c00774
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = ea0b5a5b5b73bf1066aaf81e845c0e7f52c00774
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/left_right_observation_induction.smt2)" = 9d5e7c3e31acd368d1007d85b528b77d0c19951e
+          sudo apt-get update
+          sudo apt-get install -y z3
+          actual="$(timeout 30 z3 -smt2 formal/left_right_observation_induction.smt2)"
+          printf '%s\n' "$actual"
+          test "$(printf '%s\n' "$actual" | paste -sd ' ' -)" = 'unsat sat sat unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
