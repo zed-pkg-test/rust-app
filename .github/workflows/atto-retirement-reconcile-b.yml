@@ -1,0 +1,82 @@
+name: Atto exact integrated retirement candidates
+on:
+  push:
+    branches: ['ci/atto-retirement-reconcile-20261213-b']
+permissions: {}
+jobs:
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Qualify exact public source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 255de9e96d52843ed3c45f8d321d6e831a898f8b
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 255de9e96d52843ed3c45f8d321d6e831a898f8b
+          test "$(git rev-parse HEAD^{tree})" = 1e2939fa584ac98771e03e1a7c81536072ecc918
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for opt in 0 3; do
+            rustc --edition=2021 --test -C opt-level="$opt" src/select_continuation_fence.rs -o "$root/fence"
+            "$root/fence" --nocapture | tee "$root/fence-$opt.log"
+            grep -F 'ticket_id_exhaustion_preserves_live_registration_and_external_credit ... ok' "$root/fence-$opt.log"
+            grep -E 'test result: ok\. [1-9][0-9]* passed; 0 failed' "$root/fence-$opt.log"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Qualify exact public source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git ea0b7c01aed42530e9fa9f5a8ffee3aba01c25a1
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = ea0b7c01aed42530e9fa9f5a8ffee3aba01c25a1
+          test "$(git rev-parse HEAD^{tree})" = b9c5d8b59f451bd683aa8796668d9608f13cf865
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for cc in g++ clang++; do
+            for opt in 1 2; do
+              "$cc" -std=c++17 -O"$opt" -g -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -I src/main/cpp tests/actor_pooled_io_release_v1_test.cpp -o "$root/pool"
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$root/pool"
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Qualify exact public source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 51f02212d88447617c07ae833c12da621ba536f9
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 51f02212d88447617c07ae833c12da621ba536f9
+          test "$(git rev-parse HEAD^{tree})" = 7a910dedcc3ce9e8f474ae4dd5a64a696c32c915
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for mode in debug release; do
+            flags=()
+            if [[ "$mode" == release ]]; then flags+=(--release); fi
+            cargo test --locked "${flags[@]}" --test dependency_lock --test dependency_lock_graph_oracle -- --nocapture | tee "$root/$mode.log"
+            grep -F 'four_node_graphs_match_independent_permutation_oracle ... ok' "$root/$mode.log"
+          done
+          cargo test --locked --lib
+          test -z "$(git status --porcelain --untracked-files=all)"
