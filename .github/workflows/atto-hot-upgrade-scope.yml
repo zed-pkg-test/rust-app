@@ -1,0 +1,65 @@
+name: Public actor-only upgrade qualification and spec baseline
+on:
+  push:
+    branches: ['ci/atto-hot-upgrade-scope-20261213']
+permissions: {}
+jobs:
+  spec:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Compare exact spec lint and execute linter tests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          for head in 57e9c0974afa1ef3f7d12c6562438c7f1e992958 982dc82b381bf82de992df8f403e0bf21dd31581; do
+            dir="$root/$head"
+            git init -q "$dir"
+            git -C "$dir" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-spec.git "$head"
+            git -C "$dir" checkout --detach -q FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$head"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+            cd "$dir"
+            export CARGO_TARGET_DIR="$root/target"
+            cargo test --locked --offline --manifest-path tools/spec-lint/Cargo.toml
+            rc=0
+            cargo run --locked --offline --quiet --manifest-path tools/spec-lint/Cargo.toml -- . > "$root/$head.out" 2>&1 || rc=$?
+            cat "$root/$head.out"
+            echo "$rc" > "$root/$head.rc"
+            test -z "$(git status --porcelain --untracked-files=all)"
+          done
+          diff -u "$root/57e9c0974afa1ef3f7d12c6562438c7f1e992958.rc" "$root/982dc82b381bf82de992df8f403e0bf21dd31581.rc"
+          diff -u "$root/57e9c0974afa1ef3f7d12c6562438c7f1e992958.out" "$root/982dc82b381bf82de992df8f403e0bf21dd31581.out"
+          echo SPEC_LINT_NO_NEW_FINDINGS
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Execute actor-only admission and lifecycle models
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 95d1a64cef4e20bc5a17b6ba985a932d53fa1c3e
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 95d1a64cef4e20bc5a17b6ba985a932d53fa1c3e
+          test "$(git rev-parse HEAD^{tree})" = 4c903baaf229bdd74ce9d84713f27468792d28d6
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/actor-only-hot-upgrade-linkage-model.test.mjs tests/actor-only-upgrade-ticket-lifecycle-model.test.mjs
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const x=JSON.parse(fs.readFileSync('contracts/actor-only-hot-upgrade-linkage-v1.json','utf8'));
+          assert.equal(x.status,'NOT_EXECUTED');
+          assert.equal(Object.keys(x.profiles).length,11);
+          assert.ok(Object.values(x.profiles).every(v=>v==='NOT_EXECUTED'));
+          assert.equal(new Set(x.cases.map(c=>c.id)).size,x.cases.length);
+          assert.ok(x.cases.every(c=>c.status==='NOT_EXECUTED'));
+          console.log('REGISTRY_MODEL_ONLY cases='+x.cases.length);
+          JS
+          test -z "$(git status --porcelain --untracked-files=all)"
