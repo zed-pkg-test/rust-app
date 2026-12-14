@@ -13,8 +13,8 @@ jobs:
       matrix:
         include:
           - repo: atto-source.wasm
-            head: f05fb374ac5792143bfcf845152e1276e39622e0
-            tree: c3c5576d231de9b304e4405e43fb80d18fbd419b
+            head: 8aa44b4f498c405382d607a13a5b9691b20671da
+            tree: dc5c533118f816283fb12397405fc2fc800b5a88
     steps:
       - name: Fetch exact public source
         env:
@@ -84,7 +84,11 @@ jobs:
               git -C "$work/llvm" diff --exit-code HEAD --
               export PHILOX_LLVM_COMPILER="$work/build/oreslang-llvmc"
               export PHILOX_LLVM_COMPILER_SHA256="$(sha256sum "$PHILOX_LLVM_COMPILER" | cut -d' ' -f1)"
-              export PHILOX_WASM_BUILTINS="$(realpath "$(clang-18 --target=wasm32 -print-libgcc-file-name)")"
+              mapfile -t builtin_candidates < <(dpkg -L libclang-rt-18-dev-wasm32 | grep -E '/libclang_rt[.]builtins-wasm32[.]a$')
+              test "${#builtin_candidates[@]}" = 1
+              export PHILOX_WASM_BUILTINS="$(realpath -e "${builtin_candidates[0]}")"
+              printf 'COMPILER_RT_ARCHIVE %s\n' "$PHILOX_WASM_BUILTINS"
+              dpkg-query -W libclang-rt-18-dev-wasm32
               test -f "$PHILOX_WASM_BUILTINS"
               export PHILOX_WASM_BUILTINS_SHA256="$(sha256sum "$PHILOX_WASM_BUILTINS" | cut -d' ' -f1)"
               node --test tests/philox-literal-divisor.test.mjs | tee "$work/receipt"
