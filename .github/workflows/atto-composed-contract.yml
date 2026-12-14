@@ -1,0 +1,38 @@
+name: Nine repository executable receipt composition
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-composed-contract.yml']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-platform-conformance, sha: 0aea8fd123f6be65556ad3324bc0753c2dc0c4f9}
+          - {repo: atto-source.llvm, sha: 3de7b35fb8cb67b79790ad3c75ece397bf9bf1e3}
+          - {repo: atto-source.forge, sha: 12f79e07573cca590dea2d4af96d444b7ea48831}
+          - {repo: atto-source.cranelift, sha: 5c611e727514672c53832f7bd13fed56f9ba6e74}
+          - {repo: atto-source.java, sha: e7a36390f051b9b4b132372c0b564374daa3107c}
+          - {repo: atto-source.net, sha: dd0b43154e96eba84fd9cb4502fa41238ee1beb7}
+          - {repo: atto-source.rs, sha: 88df4876c204e918a41846c13b4e7b61f4e1c5ef}
+          - {repo: atto-source.js, sha: 929b0d8f0dacff13bd12e8878ebc49b054183561}
+          - {repo: atto-source.wasm, sha: c243d9851505bc7ad5524db14c55950d1db3f894}
+    steps:
+      - name: Check exact public source and receipt contract
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/composed-execution-receipt-v1.mjs)" = 09b91c4593a87461456299cd12d973616204e301
+          test "$(git hash-object tests/composed-execution-receipt-v1.test.mjs)" = 9adad5241fe8bf20407368b2c7f85dc8ed07f014
+          test "$(git hash-object .github/workflows/composed-execution-receipt-contract.yml)" = d87df19d6632e74772f2a585c075c5c90d0cbdaf
+          node --test tests/composed-execution-receipt-v1.test.mjs
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
