@@ -1,0 +1,44 @@
+name: Rust and Cranelift actual registry Loom observer
+on:
+  push:
+    branches: [ci/atto-loom-retirement-observer-20261213]
+permissions:
+  contents: read
+jobs:
+  loom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        source:
+          - {repo: atto-source.rs, head: 974e74df799e20a873e1242005996bb02e5e37cb, tree: 27ae7d9cf2bab459fece31ae129e355af7ab71ad}
+          - {repo: atto-source.cranelift, head: 19965b36afc1852187ddca7ed1b1c9464df78e87, tree: 5f682ccbb394e59af9798d817296d1bbc26daebd}
+    steps:
+      - name: Actual locked Loom model exploration and physical-tail regression
+        env:
+          REPO: ${{ matrix.source.repo }}
+          HEAD_SHA: ${{ matrix.source.head }}
+          TREE_SHA: ${{ matrix.source.tree }}
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/pool_retirement_registry_v1.rs)" = 7920ca7d44efd161a316ac381abcc4fe1b61b077
+          export CARGO_TARGET_DIR="$root/target"
+          # Do not accept a run weakened by inherited preemption or permutation limits.
+          unset LOOM_MAX_PREEMPTIONS LOOM_MAX_PERMUTATIONS LOOM_MAX_DURATION LOOM_CHECKPOINT_FILE
+          timeout 600 cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test owned_physical_pool -- --test-threads=1 --nocapture | tee "$root/loom"
+          grep -F 'held_callback_blocks_observer_after_physical_return ... ok' "$root/loom"
+          grep -F 'last_receipt_or_quarantine_races_actual_observer ... ok' "$root/loom"
+          rustc --edition=2024 --test -D warnings -C overflow-checks=yes tests/pool_owned_physical_tail_v1.rs -o "$root/tail"
+          timeout 120 "$root/tail" --test-threads=1
+          git diff --exit-code HEAD --
+          echo "LOOM_OBSERVER_PASS $REPO"
