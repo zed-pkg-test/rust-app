@@ -1,0 +1,37 @@
+name: Actual incremental and visibility recovery
+on:
+  push:
+    branches: [ci/atto-linked-compiler-recovery-final-2106]
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [debug, release]
+    steps:
+      - name: Execute locked exact compiler candidate
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 27121dd3f2c4a19c99cf653be187d01919afc0d2
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 27121dd3f2c4a19c99cf653be187d01919afc0d2
+          test "$(git rev-parse HEAD^{tree})" = 7b0cebf7300ba9fe05998c37cdb26a43ef11c1ef
+          test "$(git hash-object tests/incremental_build.rs)" = 86eb1b5b8077d172cb394e38143ba9d117206890
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export CARGO_TARGET_DIR="$root/target"
+          export RUSTFLAGS="-C overflow-checks=yes"
+          flags=()
+          if [[ "$MODE" == release ]]; then flags+=(--release); fi
+          cargo test --locked "${flags[@]}" --test cross_file_linking --test const_import_link -- --nocapture
+          git diff --exit-code HEAD --
+          echo "LINKED_COMPILER_RECOVERY_PASS $MODE"
