@@ -1,0 +1,38 @@
+name: Native retirement observer actual ThreadSanitizer
+on:
+  push:
+    branches: [ci/atto-retirement-tsan-native-20261213]
+permissions:
+  contents: read
+jobs:
+  tsan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        source:
+          - {repo: atto-source.llvm, head: 364186ba5ff509d51df1244d47184c5ee0dd0154, tree: 2444aa1ffba2c85b596fda960a3d9759f71ce649}
+          - {repo: atto-source.forge, head: 81bc963706215f495a3f875eaaaaef5d6b9e1b7b, tree: 197f53c889a24c2b0a3a30935ab67b2bbcd9c7a5}
+    steps:
+      - env:
+          REPO: ${{ matrix.source.repo }}
+          HEAD_SHA: ${{ matrix.source.head }}
+          TREE_SHA: ${{ matrix.source.tree }}
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          bash verification/retirement-observer-tsan.sh | tee "$root/result"
+          for opt in 1 2; do
+            grep -Fx "RETIREMENT_TSAN_PASS opt=$opt safe_control=pass race_control=detected" "$root/result"
+          done
+          git diff --exit-code HEAD --
+          echo "EXACT_NATIVE_TSAN_PASS $REPO"
