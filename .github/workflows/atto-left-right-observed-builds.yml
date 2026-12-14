@@ -12,7 +12,7 @@ jobs:
       matrix:
         include:
           - {repo: atto-source.rs, sha: 'f98a04328b71b106da9f06773a3bcf15291644c4', root: src/lib.rs, root_blob: '81315b74b731e178d620dbd032ba959f2d38eafc'}
-          - {repo: atto-source.cranelift, sha: 'f12b19a987d1a7027b7701eec533f2628465e8c2', root: src/main.rs, root_blob: '04671fd382514dd29cd8b49976bb898dc03ec7f1'}
+          - {repo: atto-source.cranelift, sha: 'fefbf57e932591ff624831f76d2a44ed6c7fd3ce', root: src/main.rs, root_blob: '2d3c4a7d16773e438d7de013946c3761945f9114'}
     steps:
       - name: Verify public pinned source and execute extracted API
         shell: bash
