@@ -1,0 +1,81 @@
+name: Exact public Java and NativeAOT cursor guests
+on:
+  push:
+    branches: [ci/public-philox-cursor-native-20261213]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: java
+            head: 1830407ca9ee6cb81421ba27fd7ed7c2d3541273
+            tree: bc6cf3913bdf28b8dd76d06392b644c8ef174312
+          - backend: net
+            head: 24958d0a75e8fa05f5a74f248c84f772824d7aa4
+            tree: 432d4fff6f760e4d909caf1ee7118449ca345bf4
+    steps:
+      - name: Anonymous exact public checkout
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test "$(git hash-object tests/fixtures/philox-local-cursor-unrolled.atto)" = a9cfdce39ba64b558943fe2656183845ca96815f
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        if: matrix.backend == 'java'
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.backend == 'net'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute actual compiler guests
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          case "$BACKEND" in
+            java)
+              mvn -B -ntp -Dores.runtime.carriers=native -Dtest=PhiloxExplicitCursorGuestTest -DfailIfNoTests=true test
+              report=target/surefire-reports/TEST-dev.oreslang.PhiloxExplicitCursorGuestTest.xml
+              test -s "$report"
+              grep -F 'PHILOX_EXPLICIT_CURSOR_GUEST_PASS words=23 sequences=3' "$report"
+              for expected in 'tests="1"' 'errors="0"' 'failures="0"' 'skipped="0"'; do grep -F "$expected" "$report"; done
+              ;;
+            net)
+              sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+              for mode in production structured; do
+                out="artifacts/philox-guest-$mode"
+                test ! -e "$out"
+                args=()
+                if [ "$mode" = structured ]; then args+=(--structured); fi
+                bash scripts/publish-linux.sh tests/fixtures/philox-local-cursor-unrolled.atto "$out" "${args[@]}"
+                app="$out/linux-x64/oreslang-app"
+                bash verification/assert-linux-native-release.sh "$app"
+                printf '42\n' > "$RUNNER_TEMP/expected"
+                timeout 30s "$app" > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/stderr"
+                cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+                test ! -s "$RUNNER_TEMP/stderr"
+                sha256sum "$app"
+                echo "PHILOX_EXPLICIT_CURSOR_GUEST_PASS words=23 sequences=3 route=$mode"
+              done
+              ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code HEAD --
