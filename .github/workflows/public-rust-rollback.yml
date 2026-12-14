@@ -37,7 +37,7 @@ jobs:
           for opt in 0 2; do
             rustc --edition=2024 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" verification/standalone/pool_allocation_rollback.rs -o "$RUNNER_TEMP/rollback"
             timeout 90 "$RUNNER_TEMP/rollback" --nocapture --test-threads=1 | tee "$RUNNER_TEMP/result"
-            grep -Fx 'RUST_POOL_ALLOC_ROLLBACK_PASS registration_failpoints=4 reclaimed_payloads=12 physical_debt_fenced=4' "$RUNNER_TEMP/result"
+            grep -Fx 'test actual_partial_registration_rollback_and_retry ... RUST_POOL_ALLOC_ROLLBACK_PASS registration_failpoints=4 reclaimed_payloads=12 physical_debt_fenced=4' "$RUNNER_TEMP/result"
           done
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='EXECUTED_HEAD_TREE %H %T'
