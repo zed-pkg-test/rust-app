@@ -16,11 +16,11 @@ jobs:
           dir="$(mktemp -d)"
           trap 'rm -rf "$dir"' EXIT
           git init -q "$dir"
-          git -C "$dir" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 2e94509cee91342e36dedadc2fa5c913fbfbbe03
+          git -C "$dir" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git cc2e078e3e48f13218b97c8619553179bbf2423f
           git -C "$dir" checkout --detach -q FETCH_HEAD
-          test "$(git -C "$dir" rev-parse HEAD)" = 2e94509cee91342e36dedadc2fa5c913fbfbbe03
-          test "$(git -C "$dir" rev-parse HEAD^{tree})" = 83bea8f10582878a026c742c21a3c08f04ffa9af
-          test "$(git -C "$dir" hash-object --no-filters scripts/verify-browser-cargo-tests.mjs)" = cd5a77d1df82bcc5013adea0baaac5bbd65e7f4c
+          test "$(git -C "$dir" rev-parse HEAD)" = cc2e078e3e48f13218b97c8619553179bbf2423f
+          test "$(git -C "$dir" rev-parse HEAD^{tree})" = 0b2b6907a8d92dde39115977e15f3793f001333e
+          test "$(git -C "$dir" hash-object --no-filters scripts/verify-browser-cargo-tests.mjs)" = b0673e6e58a8da78a48d4bb28e11e1cf3c584592
           cd "$dir"
           rc=0
           node scripts/verify-browser-cargo-tests.mjs > "$RUNNER_TEMP/inventory.out" 2> "$RUNNER_TEMP/inventory.err" || rc=$?
