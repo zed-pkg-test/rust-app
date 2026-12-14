@@ -1,0 +1,53 @@
+; Source-free connected-peer broker admission, not an OS network proof.
+(set-logic QF_AUFLIA)
+(declare-const grant-tenant Int)
+(declare-const runtime-tenant Int)
+(declare-const target-ip Int)
+(declare-const peer-ip Int)
+(declare-const target-port Int)
+(declare-const peer-port Int)
+(declare-const target-public Bool)
+(declare-const peer-public Bool)
+(declare-const target-allowed Bool)
+(declare-const peer-allowed Bool)
+(declare-const granted-epoch Int)
+(declare-const current-epoch Int)
+(declare-const verified-boundary Bool)
+(define-fun pre () Bool
+  (and verified-boundary (= grant-tenant runtime-tenant)
+       (= granted-epoch current-epoch) target-public target-allowed
+       (<= 1 target-port) (<= target-port 65535)))
+(define-fun publish () Bool
+  (and pre peer-public peer-allowed (= target-ip peer-ip)
+       (= target-port peer-port)))
+; A publish cannot cross tenant identity, ignore revocation, or lack confinement.
+(push)
+(assert publish)
+(assert (or (not (= grant-tenant runtime-tenant))
+            (not (= granted-epoch current-epoch)) (not verified-boundary)))
+(check-sat)
+(pop)
+; No usable socket is published to a guest on target/peer mismatch.
+(push)
+(assert publish)
+(assert (or (not (= target-ip peer-ip)) (not (= target-port peer-port))))
+(check-sat)
+(pop)
+; No usable socket is published to an unapproved or nonpublic endpoint.
+(push)
+(assert publish)
+(assert (or (not target-public) (not target-allowed)
+            (not peer-public) (not peer-allowed)))
+(check-sat)
+(pop)
+; Non-vacuity: an authenticated exact-peer connection is admissible.
+(push)
+(assert publish)
+(check-sat)
+(pop)
+; Mutation: using pre-connect checks alone admits a mismatched peer.
+(push)
+(assert pre)
+(assert (not (= target-ip peer-ip)))
+(check-sat)
+(pop)

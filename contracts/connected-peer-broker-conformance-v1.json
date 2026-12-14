@@ -1,0 +1,143 @@
+{
+  "schema": "atto.connected-peer-broker-conformance.v1",
+  "status": "TARGET_NOT_EXECUTED",
+  "extends": "contracts/tenant-socket-isolation-v1.json",
+  "abstract_model": {
+    "path": "formal/connected-peer-broker-v1.smt2",
+    "git_blob_sha": "4deffb2d1b204fabf289c051aeb92399d6575029",
+    "expected_solver_results": [
+      "unsat",
+      "unsat",
+      "unsat",
+      "sat",
+      "sat"
+    ],
+    "not_backend_evidence": true
+  },
+  "backends": {
+    "java": {
+      "repository": "atto-lang/atto-source.java",
+      "status": "not_executed"
+    },
+    "llvm": {
+      "repository": "atto-lang/atto-source.llvm",
+      "status": "not_executed"
+    },
+    "wasm": {
+      "repository": "atto-lang/atto-source.wasm",
+      "status": "not_executed"
+    },
+    "forge": {
+      "repository": "atto-lang/atto-source.forge",
+      "status": "not_executed"
+    },
+    "net": {
+      "repository": "atto-lang/atto-source.net",
+      "status": "not_executed"
+    },
+    "cranelift": {
+      "repository": "atto-lang/atto-source.cranelift",
+      "status": "not_executed"
+    },
+    "rs": {
+      "repository": "atto-lang/atto-source.rs",
+      "status": "not_executed"
+    },
+    "js": {
+      "repository": "atto-lang/atto-source.js",
+      "status": "not_executed"
+    },
+    "hdl": {
+      "repository": "atto-lang/atto-source.hdl",
+      "status": "not_executed"
+    },
+    "realtime": {
+      "repository": "atto-lang/atto-source.realtime",
+      "status": "not_executed"
+    },
+    "atto": {
+      "repository": "atto-lang/atto-source.atto",
+      "status": "not_executed"
+    },
+    "wasmtime": {
+      "repository": "atto-lang/atto-source.wasmtime",
+      "status": "not_executed"
+    }
+  },
+  "cases": [
+    {
+      "id": "peer-exact-authorized",
+      "expected": "admit",
+      "description": "Trusted runtime tenant, live policy, exact approved numeric destination and peer; guest receives only broker-scoped handle."
+    },
+    {
+      "id": "peer-ip-mismatch",
+      "expected": "deny",
+      "description": "A trusted test transport reports a different connected IP; no guest socket publication, retire physical socket."
+    },
+    {
+      "id": "peer-port-mismatch",
+      "expected": "deny",
+      "description": "Actual peer port differs from granted numeric port."
+    },
+    {
+      "id": "private-peer-denied",
+      "expected": "deny",
+      "description": "Loopback, private, link-local, metadata, mapped/transition IPv6 and scope bypass cases, using isolated test endpoints."
+    },
+    {
+      "id": "pre-connect-rebind-denied",
+      "expected": "deny",
+      "description": "Resolution changes before dial; revalidate concrete numeric address before socket creation, not hostname."
+    },
+    {
+      "id": "revocation-before-publication",
+      "expected": "deny",
+      "description": "Revoke grant between reservation and publication; recheck live epoch and retire unpublished socket."
+    },
+    {
+      "id": "forged-tenant-denied",
+      "expected": "deny",
+      "description": "Guest-supplied tenant string differs from authenticated runtime context."
+    },
+    {
+      "id": "guest-direct-socket-denied",
+      "expected": "deny",
+      "description": "No direct OS network, native FFI or alternate host socket API outside the trusted broker."
+    },
+    {
+      "id": "peer-mismatch-physical-retirement",
+      "expected": "deny",
+      "description": "Keep reserved resources charged until physical closure, never publish or double refund."
+    },
+    {
+      "id": "redirect-requires-new-grant",
+      "expected": "deny",
+      "description": "A redirect to different ungranted address must not inherit original grant."
+    }
+  ],
+  "receipt": {
+    "required": [
+      "case_id",
+      "backend",
+      "compiler_head_sha",
+      "compiler_tree_sha",
+      "guest_source_sha256",
+      "guest_artifact_sha256",
+      "host_broker_artifact_sha256",
+      "toolchain",
+      "run_id",
+      "job_id",
+      "executed_steps",
+      "observed_peer",
+      "observed_outcome",
+      "physical_retirement_evidence",
+      "sandbox_boundary"
+    ],
+    "requires_actual_compiled_guest": true,
+    "zero_step_accepted": false,
+    "host_model_accepted": false,
+    "independent_execution_authentication_required": true
+  },
+  "limitations": "Model assumes trusted numeric peer observation and confinement, abstracts address classification and policy, and proves only publication predicates. It cannot prove no packet reached a forbidden endpoint, actual routing, race synchronization, IPv6 classification, or native confinement."
+}
