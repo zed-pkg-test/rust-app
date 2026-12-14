@@ -1,4 +1,4 @@
-name: Public LLVM runtime and shared declaration reference qualification
+name: Public Cranelift main declaration reference qualification
 on:
   push:
     branches: ['ci/atto-llvm-runtime-census-20261213']
@@ -16,13 +16,13 @@ jobs:
           root="$(mktemp -d)"
           trap 'rm -rf "$root"' EXIT
           git init -q "$root/src"
-          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 9c9c041479868eec1b03fa215e7dd95e1c289e6a
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 19a8435c2b06b000ce1d92cf8ae0044004e401d7
           git -C "$root/src" checkout --detach -q FETCH_HEAD
           cd "$root/src"
-          test "$(git rev-parse HEAD)" = 9c9c041479868eec1b03fa215e7dd95e1c289e6a
-          test "$(git rev-parse HEAD^{tree})" = 57c86d5f415f6a8ee857739e7225e31085bffae1
+          test "$(git rev-parse HEAD)" = 19a8435c2b06b000ce1d92cf8ae0044004e401d7
+          test "$(git rev-parse HEAD^{tree})" = dad76b0c599355259071b4ec056bf4cefef02d45
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object src/incremental_declaration_id.rs)" = d7d203487aaf853db58cb655f348e11388bcde92
+          test "$(git hash-object src/incremental_declaration_id.rs)" = b93c869ddeaf00dc08b64448c79fd8eda30ff724
           bash tests/identity_census.sh
           bash tests/run_identity_negative_census.sh
           test "$(git hash-object tests/identity_unicode_census.rs)" = ea3db64ff21384cae2114f57a00e2a834a44be18
