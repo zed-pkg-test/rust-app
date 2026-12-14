@@ -1,0 +1,95 @@
+name: Exact rational RK4 compiled scalar guests
+on:
+  pull_request:
+    paths:
+      - 'reference/rk4-rational-compiled-guests-v1.mjs'
+      - '.github/workflows/rk4-rational-compiled-guests.yml'
+  push:
+    paths:
+      - 'reference/rk4-rational-compiled-guests-v1.mjs'
+      - '.github/workflows/rk4-rational-compiled-guests.yml'
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: js
+            compiler: atto-source.js
+            revision: 948d3951ea1a32fdac3ad6193a9ac1ce6c42981f
+            tree: e01c85d31b7bfe14592a6aa401fd01f4d20cbd50
+          # Replace the historical nonbuilding Rust pin (5442b9b; 55 compiler errors)
+          # with the separately qualified current-main recovery candidate.
+          - backend: rust-wasm
+            compiler: atto-source.rs
+            revision: 2d88a1f54d10303f382130c67f5f926da9643161
+            tree: 80d0280763e480f69c2417dd3682fce77ea71f03
+          - backend: rust-wasm
+            compiler: atto-source.rs
+            revision: 49e45fef4cbb3f2a3dee2ae593aa9a5e7bc9ad12
+            tree: 15fd43c043f61ec5f130488398e4dcc1a8a11c75
+          - backend: rust-wasm
+            compiler: atto-source.rs
+            revision: a552a2e2d08c2e089bc8d99195be06119a2c3a9a
+            tree: dca3ab1735400e0b1b3604a1f70e38cea691d214
+          - backend: forge
+            compiler: atto-source.forge
+            revision: 673f8f50e193163f2042c0f9d6a0c92690e7d0aa
+            tree: e33b4771028e6dc664e757cae76acc8b238e5cf0
+          - backend: llvm
+            compiler: atto-source.llvm
+            revision: 28862acd11455904ee4250fcb9806016a50c8f06
+            tree: f2a05fc6be044ca7a0cbc4342c2bf24d79c4301c
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact fixture and fetch pinned public compiler without credentials
+        env:
+          COMPILER: ${{ matrix.compiler }}
+          REVISION: ${{ matrix.revision }}
+          TREE: ${{ matrix.tree }}
+          GIT_TERMINAL_PROMPT: '0'
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters reference/rk4-rational-compiled-guests-v1.mjs)" = c179d381cbc3505adc37019527ee04a1895b7bee
+          git init "$RUNNER_TEMP/compiler"
+          git -C "$RUNNER_TEMP/compiler" fetch --no-tags --depth=1 "https://github.com/atto-lang/$COMPILER.git" "$REVISION"
+          git -C "$RUNNER_TEMP/compiler" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/compiler" rev-parse HEAD)" = "$REVISION"
+          test "$(git -C "$RUNNER_TEMP/compiler" rev-parse 'HEAD^{tree}')" = "$TREE"
+          echo "COMPILER_HEAD_TREE $REVISION $TREE"
+      - name: Build Rust compiler
+        if: matrix.backend == 'rust-wasm'
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/compiler"
+          rustc --version
+          cargo build --locked --bin attoc
+      - name: Build Forge scalar compiler
+        if: matrix.backend == 'forge'
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/compiler"
+          mkdir -p build
+          c++ -std=c++20 -O2 -Iinclude tools/forge_scalar.cpp -o build/forge_scalar
+      - name: Build LLVM Rust CLI
+        if: matrix.backend == 'llvm'
+        working-directory: ${{ runner.temp }}/compiler
+        run: cargo build --locked --bin atto-llvm
+      - name: Compile and execute exact Atto scalar guest fixtures
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -eu
+          node --version
+          set -o pipefail
+          node reference/rk4-rational-compiled-guests-v1.mjs "$BACKEND" "$RUNNER_TEMP/compiler" | tee "$RUNNER_TEMP/rk4-result.json"
+          node -e 'const a=require(process.argv[1]); if(a.scope!=="COMPILED_SCALAR_GUEST_ONLY"||a.backend!==process.env.BACKEND||a.compiled!==22||a.controls!==1||a.sourceDigest!=="911ea5d5d520152a060dfec0a8748dedb4e0223b104fe4f499c3c3601d4a02af")process.exit(1)' "$RUNNER_TEMP/rk4-result.json"

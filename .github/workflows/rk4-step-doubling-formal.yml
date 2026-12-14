@@ -1,0 +1,43 @@
+name: RK4 scalar step doubling formal bounds (MODEL_ONLY)
+on:
+  pull_request:
+    paths:
+      - 'reference/formal/rk4-step-doubling-v1.smt2'
+      - 'reference/formal/rk4-rational-domain-v1.mjs'
+      - '.github/workflows/rk4-step-doubling-formal.yml'
+  push:
+    paths:
+      - 'reference/formal/rk4-step-doubling-v1.smt2'
+      - 'reference/formal/rk4-rational-domain-v1.mjs'
+      - '.github/workflows/rk4-step-doubling-formal.yml'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Bounded exact rational arithmetic model
+        run: |
+          set -eu
+          test "$(git hash-object reference/formal/rk4-rational-domain-v1.mjs)" = ab5d379c692de339c4186160df65bbb932ed2536
+          node reference/formal/rk4-rational-domain-v1.mjs
+      - name: Exact source and ordered proof transcript
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object --no-filters reference/formal/rk4-step-doubling-v1.smt2)" = b189f9eebf5afe71c5a4c71a4a4de0efa5a1218f
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          timeout 120s z3 -smt2 reference/formal/rk4-step-doubling-v1.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat > "$RUNNER_TEMP/proof.expected"
+          cat "$RUNNER_TEMP/proof.out"
+          diff -u "$RUNNER_TEMP/proof.expected" "$RUNNER_TEMP/proof.out"

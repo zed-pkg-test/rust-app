@@ -1,0 +1,52 @@
+; MODEL_ONLY: exact-real scalar decay, two RK4 half steps; no binary64 or guest proof.
+(set-logic QF_NRA)
+(set-option :timeout 15000)
+(declare-const z Real)
+(declare-const q Real)
+(define-fun r ((x Real)) Real (+ 1 (- x) (/ (* x x) 2) (- (/ (* x x x) 6)) (/ (* x x x x) 24)))
+(define-fun h () Real (r (/ z 2)))
+(define-fun s () Real (* h h))
+(define-fun d () Real (- (r z) s))
+(define-fun z5 () Real (* z z z z z))
+(assert (and (>= z 0) (<= z 1)))
+; 1. Two half steps preserve the normalized nonnegative decay interval.
+(push)
+(assert (or (<= h 0) (> h 1) (<= s 0) (> s 1)))
+(check-sat)
+(pop)
+; 2. Difference between full and double half steps is nonnegative.
+(push)
+(assert (< d 0))
+(check-sat)
+(pop)
+; 3. Polynomial lower bound sufficient for the standard estimator.
+(push)
+(assert (< d (/ (* h z5) 128)))
+(check-sat)
+(pop)
+; Conditional exact half-step propagator: Taylor remainder for exp(-z/2).
+(assert (and (>= q 0) (<= q 1) (>= (- h q) 0) (<= (- h q) (/ z5 3840))))
+; 4. Double half step overestimates the conditional exact propagator squared.
+(push)
+(assert (< s (* q q)))
+(check-sat)
+(pop)
+; 5. Standard step-doubling estimator bounds the conditional scalar error.
+(push)
+(assert (> (- s (* q q)) (/ d 15)))
+(check-sat)
+(pop)
+; 6. Positive step with a nonzero conditional local defect is admissible.
+(push)
+(assert (= z (/ 1 2)))
+(assert (= (- h q) (/ z5 3840)))
+(assert (> (- s (* q q)) 0))
+(check-sat)
+(pop)
+; 7. Weakening the allowance by an extra factor of two is unsound.
+(push)
+(assert (= z (/ 1 2)))
+(assert (= (- h q) (/ z5 3840)))
+(assert (> (- s (* q q)) (/ d 30)))
+(check-sat)
+(pop)
