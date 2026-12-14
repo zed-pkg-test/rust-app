@@ -1,0 +1,51 @@
+name: Actual retirement source mutation matrix
+on:
+  push:
+    branches: [ci/atto-js-wasm-mutations-final-20261213]
+permissions:
+  contents: read
+jobs:
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        source:
+          - {repo: atto-source.js, profile: js, head: d6f8053411ac15c491ea6f9b1acd8104e67c69c7, tree: 84fe3d84fb86e1835d388625e0c8a1561bfe5db4}
+          - {repo: atto-source.wasm, profile: js, head: 586b756faa8e2b4abc410155f4748fa1d0238aea, tree: 8b7c1868aea007758039a94b18cad6f05ee1af3e}
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.source.profile == 'net'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Qualify actual immutable public source mutations
+        env:
+          REPO: ${{ matrix.source.repo }}
+          PROFILE: ${{ matrix.source.profile }}
+          HEAD_SHA: ${{ matrix.source.head }}
+          TREE_SHA: ${{ matrix.source.tree }}
+        run: |
+          set -euo pipefail
+          ulimit -c 0
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object verification/retirement-observer-mutations.mjs)" = 8f305cc670433e8d7c50582ee85a56828f538913
+          if [[ "$PROFILE" == java ]]; then
+            export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+            export PATH="$JAVA_HOME/bin:$PATH"
+          fi
+          node verification/retirement-observer-mutations.mjs "$PROFILE" | tee "$root/result"
+          for mutation in cancel-refund ignore-live-receipt ignore-callback-debt; do
+            grep -Fx "MUTATION_DETECTED $mutation" "$root/result"
+          done
+          grep -Fx "ACTUAL_REGISTRY_MUTATIONS_PASS profile=$PROFILE controls=3" "$root/result"
+          git diff --exit-code HEAD --
+          echo "EXACT_MUTATIONS_PASS $REPO"
