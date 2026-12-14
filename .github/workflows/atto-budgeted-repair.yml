@@ -1,0 +1,39 @@
+name: Exact public Atto budgeted repair parity
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-budgeted-repair.yml']
+permissions: {}
+jobs:
+  repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.rs, sha: b175c4410d7be47e1db699d51283fa3aac9fb408}
+          - {repo: atto-source.cranelift, sha: 18cb23e28d62e09b32fb03037baa05fbf3b44665}
+          - {repo: atto-source.llvm, sha: 4e70bc228c92742629d5a9b1621649db3d0ebf52}
+    steps:
+      - name: Execute exact metadata source regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/left_right_metadata.rs)" = e4e80bf19bda9383b77dd0dc59dacdb9a0e30c8f
+          for opt in 0 3; do
+            rustc --edition=2021 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" src/left_right_metadata.rs -o /tmp/repair
+            timeout 30s /tmp/repair
+            if [[ "${{ matrix.repo }}" != atto-source.llvm ]]; then
+              test "$(git hash-object experiments/left_right_metadata_probe.rs)" = 918b0fc070997a1581e40825dcb412670ff75e1b
+              rustc --edition=2021 -D warnings -C overflow-checks=yes -C opt-level="$opt" experiments/left_right_metadata_probe.rs -o /tmp/probe
+              timeout 30s /tmp/probe
+            fi
+          done
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
