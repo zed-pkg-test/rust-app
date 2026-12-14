@@ -1,0 +1,67 @@
+name: Exact public merged Atto repair and observation
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-retirement-merged.yml']
+permissions: {}
+jobs:
+  integrated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.llvm, sha: 3b0d7108a4ced6d6c00dee3c307ab871e137dd39, kind: llvm}
+          - {repo: atto-source.forge, sha: 520acc8c7088a454ae3fb8f562ecc7a9a7d64e0c, kind: forge}
+          - {repo: atto-source.rs, sha: 93b8352c8245557835211be57cfc2258d22bd57c, kind: rust}
+          - {repo: atto-source.cranelift, sha: e5ead8928a4b0f6daa3917dd63a6b4778fb9246c, kind: cranelift}
+    steps:
+      - name: Execute merged source and actual compiler observers
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          kind="${{ matrix.kind }}"
+          if [[ "$kind" == llvm || "$kind" == forge ]]; then
+            dir=runtime
+            if [[ "$kind" == llvm ]]; then dir=src/main/cpp/oreslang/runtime; fi
+            test "$(git hash-object "$dir/LeftRightSnapshotV1.h")" = 2a5255944da922ff704746706400f5c9cae31a11
+            test "$(git hash-object "$dir/VersionedLeftRightSnapshotV1.h")" = fb3ecafa60dd1d39040243bf886fe612ab2f0d76
+            test "$(git hash-object "$dir/OwnedVersionedLeftRightSnapshotV1.h")" = edb5f8c9aa26ad043f13e75b76edd42b8c737cbc
+            test "$(git hash-object tests/left_right_budget_repair.cpp)" = 14c5447ba5b0af50e92230f9d43f71c925778442
+            g++ -std=c++17 -pthread -Wall -Wextra -Werror -O2 -I "$dir" tests/left_right_budget_repair.cpp -o /tmp/repair
+            timeout 90 /tmp/repair
+          fi
+          if [[ "$kind" != forge ]]; then
+            test "$(git hash-object src/left_right_metadata.rs)" = 004155ab50538f3b76370d16d83d90e6d546a061
+          fi
+          case "$kind" in
+            llvm)
+              export ATTO_TEST_CLANG="$(command -v clang)"
+              cargo test --locked --bin atto-llvm incremental_objects:: -- --nocapture | tee /tmp/test.log
+              grep -F LLVM_LINKED_OBSERVATION_PASS /tmp/test.log
+              grep -F READ_ADMISSION_HELPER_PASS /tmp/test.log ;;
+            forge)
+              c++ -std=c++20 -O2 -pthread -I. -Iinclude compiler/call_native.cpp tests/linked_object_session.cpp -o /tmp/forge-linked
+              timeout 120 /tmp/forge-linked | tee /tmp/test.log
+              grep -F FORGE_LINKED_OBSERVATION_PASS /tmp/test.log ;;
+            rust)
+              cargo test --locked --lib incremental::tests:: -- --nocapture | tee /tmp/test.log
+              grep -F RUST_REFRESH_OBSERVATION_PASS /tmp/test.log
+              cargo test --locked --lib left_right_metadata:: -- --nocapture | tee /tmp/repair.log
+              grep -F READ_ADMISSION_HELPER_PASS /tmp/repair.log ;;
+            cranelift)
+              cargo test --locked --bin orescranelift incremental_object_tests:: -- --nocapture | tee /tmp/test.log
+              grep -F CRANELIFT_OBSERVATION_PASS /tmp/test.log
+              grep -F 'INCREMENTAL_CRANELIFT|actual-aot-guest=42/43|rollback' /tmp/test.log
+              cargo test --locked --bin orescranelift left_right_metadata:: -- --nocapture | tee /tmp/repair.log
+              grep -F READ_ADMISSION_HELPER_PASS /tmp/repair.log ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
