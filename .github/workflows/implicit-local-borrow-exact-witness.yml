@@ -1,0 +1,139 @@
+name: Implicit local loan exact public compiler witness
+on:
+  push:
+    branches: [ci/public-implicit-local-borrow-355a390a-20261213]
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch exact public conformance source and run bounded model
+        run: |
+          set -euo pipefail
+          fetch_exact() {
+            local repo="$1" sha="$2" tree="$3" dir="$4"
+            mkdir "$dir"
+            git -C "$dir" init -q
+            GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/$repo.git" "$sha"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" rev-parse HEAD^{tree})" = "$tree"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-lang/atto-platform-conformance 355a390aa22480c006678a931bae12193f82ece8 423d245af74ac120126706db56e46424385123c6 "$RUNNER_TEMP/corpus"
+          cd "$RUNNER_TEMP/corpus"
+          node formal/implicit-local-borrow-bounded-v1.js
+          git diff --exit-code HEAD --
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact public trees without credentials
+        run: |
+          set -euo pipefail
+          fetch_exact() {
+            local repo="$1" sha="$2" tree="$3" dir="$4"
+            mkdir "$dir"
+            git -C "$dir" init -q
+            GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/$repo.git" "$sha"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" rev-parse HEAD^{tree})" = "$tree"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-lang/atto-platform-conformance 355a390aa22480c006678a931bae12193f82ece8 423d245af74ac120126706db56e46424385123c6 "$RUNNER_TEMP/corpus"
+          fetch_exact atto-lang/atto-source.java d1cc5ea36a956ba7bc8225d79618ec2568ef0541 23023b5370cae6e46d9c61241d951a3572943fa6 "$RUNNER_TEMP/java"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Execute independent compiler and JVM guest witnesses
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/java"
+          adapter=src/test/java/dev/oreslang/ImplicitLocalBorrowCorpusWitnessTest.java
+          test ! -e "$adapter"
+          cat > "$adapter" <<'JAVA'
+          package dev.oreslang;
+          import dev.oreslang.compiler.OresCompiler;
+          import dev.oreslang.parser.Parser;
+          import dev.oreslang.runtime.ExecutionProfile;
+          import dev.oreslang.runtime.IsolatePolicy;
+          import dev.oreslang.runtime.LinkedProgramRunner;
+          import java.io.ByteArrayOutputStream;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.List;
+          import java.util.Locale;
+          import java.util.stream.Stream;
+          import org.junit.jupiter.api.DynamicTest;
+          import org.junit.jupiter.api.TestFactory;
+          import static org.junit.jupiter.api.Assertions.*;
+          
+          final class ImplicitLocalBorrowCorpusWitnessTest {
+              record Case(String path, int exit, String diagnostic) {}
+              private static final List<Case> CASES = List.of(
+                  new Case("pass/scalar-copy.atto",42,null),
+                  new Case("pass/scalar-independent.atto",42,null),
+                  new Case("pass/implicit-read.atto",42,null),
+                  new Case("pass/implicit-chain.atto",63,null),
+                  new Case("pass/inferred-read.atto",42,null),
+                  new Case("pass/explicit-read-control.atto",42,null),
+                  new Case("pass/explicit-move-control.atto",21,null),
+                  new Case("pass/move-after-scope.atto",42,null),
+                  new Case("pass/owner-write-control.atto",42,null),
+                  new Case("pass/write-after-scope.atto",42,null),
+                  new Case("fail/write-through-loan.atto",-1,"(immutable|shared|read.only) borrow|read.only loan"),
+                  new Case("fail/mut-qualifier-escalation.atto",-1,"(immutable|shared|read.only) borrow|read.only loan|mutably reborrow"),
+                  new Case("fail/owner-write-with-live-loan.atto",-1,"cannot mutate.*while.*borrow|borrow conflict"),
+                  new Case("fail/move-with-live-loan.atto",-1,"cannot move.*while.*borrow|borrow conflict"),
+                  new Case("fail/move-borrowed-alias.atto",-1,"borrow cannot regain ownership|cannot.*borrow.*owned|take requires owned"),
+                  new Case("fail/use-after-explicit-move.atto",-1,"e_moved.*use of moved value.*v"),
+                  new Case("fail/derived-loan-conflict.atto",-1,"cannot mutate.*while.*borrow|borrow conflict"),
+                  new Case("fail/owned-return.atto",-1,"borrow.*(owned|escape|return|lifetime)|return.*borrow"),
+                  new Case("fail/borrow-outlives-owner.atto",-1,"borrow.*(outlive|escape|lifetime|local)|return.*borrow")
+              );
+              @TestFactory Stream<DynamicTest> cases() throws Exception {
+                  Path root = Path.of(System.getProperty("atto.local.loan.corpus"));
+                  try (var walk = Files.walk(root)) {
+                      assertEquals(CASES.size(), walk.filter(p -> p.toString().endsWith(".atto")).count());
+                  }
+                  return CASES.stream().map(c -> DynamicTest.dynamicTest(c.path(), () -> {
+                      Path source = root.resolve(c.path());
+                      String text = Files.readString(source);
+                      assertDoesNotThrow(() -> Parser.parse(text), "parse must succeed");
+                      if (c.exit() >= 0) {
+                          assertTrue(text.startsWith("// expect-exit: "+c.exit()+"\n"));
+                          assertDoesNotThrow(() -> OresCompiler.parseAndTypeCheck(text));
+                          var out = new ByteArrayOutputStream();
+                          var err = new ByteArrayOutputStream();
+                          var result = LinkedProgramRunner.runWithExitStatus(source, IsolatePolicy.developer(),
+                              ExecutionProfile.serverJit(), out, err);
+                          assertEquals(c.exit(), result.exitStatus(), c.path());
+                          assertEquals("",out.toString(java.nio.charset.StandardCharsets.UTF_8));
+                          assertEquals("",err.toString(java.nio.charset.StandardCharsets.UTF_8));
+                          System.out.println("ACTUAL_GUEST "+c.path()+" exit="+result.exitStatus());
+                      } else {
+                          assertTrue(text.startsWith("// expect: semantic ownership rejection"));
+                          var failure = assertThrows(IllegalArgumentException.class,
+                              () -> OresCompiler.parseAndTypeCheck(text), c.path());
+                          String msg = String.valueOf(failure.getMessage()).toLowerCase(Locale.ROOT);
+                          System.out.println("SEMANTIC_DIAGNOSTIC "+c.path()+": "+msg);
+                          assertFalse(msg.matches("(?s).*(unsupported|not implemented|unexpected token|unknown identifier|unknown type).*"), msg);
+                          assertTrue(msg.matches("(?s).*("+c.diagnostic()+").*"), msg);
+                      }
+                  }));
+              }
+          }
+          JAVA
+          echo "WITNESS_ADAPTER_BLOB=$(git hash-object "$adapter")"
+          set +e
+          mvn -B -ntp -Dtest=ImplicitLocalBorrowCorpusWitnessTest -Datto.local.loan.corpus="$RUNNER_TEMP/corpus/fixtures/implicit-local-borrow-v1" test
+          result=$?
+          set -e
+          git diff --exit-code HEAD --
+          test "$(git -C "$RUNNER_TEMP/corpus" status --porcelain)" = ""
+          git log -1 --format='COMPILER_HEAD_TREE_AFTER %H %T'
+          exit "$result"
