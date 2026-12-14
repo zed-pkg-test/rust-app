@@ -1,0 +1,34 @@
+name: Actual Cranelift registry bounded Kani
+on:
+  push:
+    branches: [ci/atto-actual-registry-kani-1039]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify actual immutable registry source with Kani
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 078d448fd80a0b785fe342a9074e0efcf2bef24b
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 078d448fd80a0b785fe342a9074e0efcf2bef24b
+          test "$(git rev-parse HEAD^{tree})" = 77b95dc69f435bdc34c260e253197b0529eedeaa
+          test "$(git hash-object src/pool_retirement_registry_v1.rs)" = 7920ca7d44efd161a316ac381abcc4fe1b61b077
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo install --locked kani-verifier --version 0.67.0
+          cargo kani setup
+          kani --version
+          for proof in actual_physical_terminal_observer_two_slots actual_physical_stale_and_foreign_receipt_denial; do
+            cargo kani --manifest-path verification/kani-retirement-registry/Cargo.toml --harness "$proof" | tee "$root/$proof.log"
+            grep -F 'VERIFICATION:- SUCCESSFUL' "$root/$proof.log"
+            echo "ACTUAL_REGISTRY_KANI_PASS $proof"
+          done
+          git diff --exit-code HEAD --
+          echo EXACT_REGISTRY_KANI_PASS
