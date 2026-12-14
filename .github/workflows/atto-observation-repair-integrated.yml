@@ -1,0 +1,48 @@
+name: Exact public merged Atto observation and repair integration
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-observation-repair-integrated.yml']
+permissions: {}
+jobs:
+  integrated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.rs, sha: 2be65fd610214f586ec92da95b5c762e36c63cc2, file: src/incremental.rs, blob: 4e6587722bce0a5823c789f8f3b8e96eac25cf88, kind: rust}
+          - {repo: atto-source.cranelift, sha: 9956bc6167af52d1e7b38536afdb6330e093abe7, file: src/main.rs, blob: 7044962d018bee68bf2e597679548b91af82f11b, kind: cranelift}
+          - {repo: atto-source.llvm, sha: c094aca1476692d8d5e8f1091f59233fff779b2e, file: src/incremental_objects.rs, blob: 1837a65375f20ff2a84823c18c9d349bc1c700e6, kind: llvm}
+    steps:
+      - name: Execute merged compiler and repair tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object "${{ matrix.file }}")" = "${{ matrix.blob }}"
+          test "$(git hash-object src/left_right_metadata.rs)" = e4e80bf19bda9383b77dd0dc59dacdb9a0e30c8f
+          case "${{ matrix.kind }}" in
+            rust)
+              cargo test --locked --lib incremental::tests:: -- --nocapture | tee /tmp/observed.log
+              grep -F RUST_REFRESH_OBSERVATION_PASS /tmp/observed.log
+              cargo test --locked --lib left_right_metadata::budget_tests:: ;;
+            cranelift)
+              cargo test --locked --bin orescranelift incremental_object_tests:: -- --nocapture | tee /tmp/observed.log
+              grep -F CRANELIFT_OBSERVATION_PASS /tmp/observed.log
+              grep -F 'INCREMENTAL_CRANELIFT|actual-aot-guest=42/43|rollback' /tmp/observed.log
+              cargo test --locked --bin orescranelift left_right_metadata::budget_tests:: ;;
+            llvm)
+              export ATTO_TEST_CLANG="$(command -v clang)"
+              cargo test --locked --bin atto-llvm incremental_objects:: -- --nocapture | tee /tmp/observed.log
+              grep -F LLVM_LINKED_OBSERVATION_PASS /tmp/observed.log
+              grep -F 'budget_tests::budget_and_wait_resume_exact_cursor ... ok' /tmp/observed.log ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
