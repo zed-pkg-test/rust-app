@@ -16,15 +16,16 @@ jobs:
           root="$(mktemp -d)"
           trap 'rm -rf "$root"' EXIT
           git init -q "$root/src"
-          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 2a7a2d29061393ca6f874313b8eb7c108586557a
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git a044957885af31ed17854fc2a2b3a9ee30c3922d
           git -C "$root/src" checkout --detach -q FETCH_HEAD
           cd "$root/src"
-          test "$(git rev-parse HEAD)" = 2a7a2d29061393ca6f874313b8eb7c108586557a
-          test "$(git rev-parse HEAD^{tree})" = e7151d3643371e787f7c562616cca6bc50621979
+          test "$(git rev-parse HEAD)" = a044957885af31ed17854fc2a2b3a9ee30c3922d
+          test "$(git rev-parse HEAD^{tree})" = 8df0b21d314b63e34995665f2c464f92dfd7a973
           test "$(git hash-object Cargo.toml)" = 043007e2574ebd6073628f15f892dbf124bfc647
           test "$(git hash-object src/dependency_lock.rs)" = b6fc4ac97196dbb8bd2da19d133efa90f43dc2c5
           test "$(git hash-object tests/dependency_lock.rs)" = 080e46949e1dfede9d2ee0bf19f4dcb9372ba982
           test "$(git hash-object tests/dependency_lock_graph_oracle.rs)" = e66eed152b6d79b172d2ef69699960290e9cc35a
+          test "$(git hash-object src/lib.rs)" = ef94a783aa26e6a7edafc03e675c1694747cc4b6
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           export CARGO_TARGET_DIR="$root/target"
           for mode in debug release; do
