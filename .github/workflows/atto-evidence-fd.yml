@@ -1,0 +1,57 @@
+name: Exact public Atto source evidence descriptor qualification
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-evidence-fd.yml']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.llvm, sha: 477a8428991f6000397b49fe266f9338bae853cd, base: 293c54ec876e381feeb166f9db836069063e7af3}
+          - {repo: atto-source.forge, sha: ebf4dd0aeae3d12816e753fa587d422f1d20f25f, base: 46933300e26e80a78d2ff2574bfb4ec970828af8}
+          - {repo: atto-source.cranelift, sha: 7a5ad9030223c501fc79e6d89a2b151d00f3771a, base: 527c17d5a9d0a0e61f13546c40600be335436f9a}
+          - {repo: atto-source.java, sha: 6573ae5302a5b540f2db04be8afddc21e62adbca, base: d1cc5ea36a956ba7bc8225d79618ec2568ef0541}
+          - {repo: atto-source.net, sha: 7355357f5bf49137315ddced555f03aae50f1e63, base: 17a83e9ef39ac80dfc9f1ac21943ceb8336e6c87}
+    steps:
+      - name: Verify and run exact source evidence contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object tests/borrow-admission-output-v1.mjs)" = 380264e49a0dc82c945e47a3bdd6cbf4d96184ca
+          test "$(git hash-object tests/borrow-admission-output-v1.test.mjs)" = 3b95c09a1593fca12eb525db0422bc16c031cb6b
+          test "$(git hash-object tests/borrow-admission-executable-v1.mjs)" = 187a48f8ee8ee4b8a56db8bdf56c77a44682e89e
+          test "$(git hash-object tests/borrow-admission-harness-output.test.mjs)" = 026dc6e6c2a33e430ec6db9105495852c09a05cb
+          node --version
+          node tests/borrow-admission-executable-v1.mjs --self-test
+          timeout 180 node --test tests/borrow-admission-output-v1.test.mjs tests/borrow-admission-harness-output.test.mjs
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
+          # Negative control: old implementation incorrectly accepts touched bytes.
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.base }}"
+          git show FETCH_HEAD:tests/borrow-admission-output-v1.mjs > /tmp/old-evidence.mjs
+          cat > /tmp/old-control.mjs <<'EOF'
+          import { mkdtempSync, writeFileSync, lstatSync, utimesSync, rmSync } from 'node:fs';
+          import { tmpdir } from 'node:os';
+          import { join } from 'node:path';
+          import assert from 'node:assert/strict';
+          import { rejectedOutputClean } from './old-evidence.mjs';
+          const d=mkdtempSync(join(tmpdir(),'old-evidence-'));
+          try {
+            const p=join(d,'input.atto'); writeFileSync(p,'source');
+            const dir=lstatSync(d),src=lstatSync(p);
+            utimesSync(p,1,1);
+            assert.equal(rejectedOutputClean(d,p,'source',dir,src),true);
+            console.log('OLD_TOUCHED_SOURCE_FALSE_PASS_REPRODUCED');
+          } finally { rmSync(d,{recursive:true,force:true}); }
+          EOF
+          node /tmp/old-control.mjs
