@@ -17,10 +17,10 @@ jobs:
           mkdir "$RUNNER_TEMP/atto-loan"
           cd "$RUNNER_TEMP/atto-loan"
           git init -q
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git fabb235fdef2629463993d3cf316a3f4838c28a5
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git f3619bd081959fde4f08ff5533c532a82a205783
           git checkout -q --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = fabb235fdef2629463993d3cf316a3f4838c28a5
-          test "$(git rev-parse HEAD^{tree})" = d97b79db512151e56e5d417ed1d348c203fa0833
+          test "$(git rev-parse HEAD)" = f3619bd081959fde4f08ff5533c532a82a205783
+          test "$(git rev-parse HEAD^{tree})" = 611c84b3c65c1e5ec9132b1160f625beaa74299f
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           test "$(git hash-object formal/typed-local-loan-cleanup-bounded-v1.js)" = 04ecfaa58f4cca5b9daa1c3c2cedff10e87864cd
           test "$(git hash-object formal/projected-reborrow-bounded-v1.js)" = 8dbb1cc39b595ad1b1aa5096673a4c1a6b893171
@@ -34,6 +34,11 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/atto-loan"
           node --version
+          test "$(git hash-object formal/typed-local-loan-scope-cut-v1.smt2)" = 2d288c01a60eef84ce37e019b106b531a6d4b785
+          test "$(git hash-object formal/typed-local-loan-scope-identity-bounded-v1.js)" = a00c3fa5741b1be3e7527c90475c57aba19e9508
+          test "$(git hash-object formal/source-call-result-provenance-v1.js)" = 4ba9e41b8a577223feb94f48d5561e1bf6e39e17
+          node formal/typed-local-loan-scope-identity-bounded-v1.js > "$RUNNER_TEMP/scope.json"
+          node formal/source-call-result-provenance-v1.js > "$RUNNER_TEMP/provenance.json"
           node formal/typed-local-loan-cleanup-bounded-v1.js > "$RUNNER_TEMP/cleanup.json"
           node formal/projected-reborrow-bounded-v1.js > "$RUNNER_TEMP/projection.json"
           node --input-type=commonjs - <<'JS'
@@ -49,6 +54,14 @@ jobs:
             assert.deepEqual(Object.keys(Array.isArray(r.mutants)?Object.fromEntries(r.mutants.map(x=>[x,true])):r.mutants).sort(),mutants.sort());
             console.log(JSON.stringify(r));
           }
+          const scope=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/scope.json','utf8'));
+          assert.deepEqual([scope.classification,scope.paths,scope.checks,scope.releases,scope.retained,scope.compositions,scope.violations],['MODEL_ONLY',31,7998,2304,5694,29118,0]);
+          assert.deepEqual(Object.keys(scope.mutants).sort(),['depth-only','inclusive-cut','skip-inner']);
+          console.log(JSON.stringify(scope));
+          const prov=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/provenance.json','utf8'));
+          assert.deepEqual([prov.classification,prov.checks,prov.violations],['MODEL_ONLY',72,0]);
+          assert.deepEqual(Object.keys(prov.mutants).sort(),['auto-await-guest','field-loses-metadata','guard-ignored','leak-internal-task']);
+          console.log(JSON.stringify(prov));
           JS
       - name: Run SMT model and verify source immutability
         run: |
@@ -58,6 +71,9 @@ jobs:
           sudo apt-get install -y z3
           z3 --version
           actual="$(timeout 60s z3 -smt2 formal/typed-local-loan-invariant-v1.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat)"
+          actual="$(timeout 60s z3 -smt2 formal/typed-local-loan-scope-cut-v1.smt2)"
           printf '%s\n' "$actual"
           test "$actual" = "$(printf '%s\n' unsat unsat unsat unsat unsat sat sat sat)"
           test -z "$(git status --porcelain)"
