@@ -1,0 +1,40 @@
+name: Exact reconciled public Java federated scalar guest
+on:
+  push:
+    branches: ['ci/atto-java-federated-scalar-20261213']
+permissions: {}
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: 'graalvm'
+      - name: Build compiler and execute exact guest receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 569f2f8611913c9966133b1933339df7f4eafa3a
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 569f2f8611913c9966133b1933339df7f4eafa3a
+          test "$(git rev-parse HEAD^{tree})" = 10a17fa766f4f35f1ea6a6be1f10239f2b61b8d9
+          test "$(git hash-object examples/federated-scalar-v1.atto)" = df08a8c0362bf9dea0002496754271836e6de15f
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          java -version
+          mvn -B -ntp -DskipTests package
+          mvn -B -ntp -q -DskipTests exec:java -Dexec.args="--check examples/federated-scalar-v1.atto" >"$root/check.log" 2>&1 || { cat "$root/check.log"; exit 1; }
+          if grep -Fq 'FED-SCALAR-' "$root/check.log"; then exit 1; fi
+          mvn -B -ntp -q -DskipTests exec:java -Dexec.args="examples/federated-scalar-v1.atto" >"$root/guest.log" 2>"$root/guest.err" || { cat "$root/guest.log" "$root/guest.err"; exit 1; }
+          cat "$root/guest.log"
+          if grep -Fq 'FED-SCALAR-' "$root/guest.err"; then exit 1; fi
+          grep -F 'FED-SCALAR-' "$root/guest.log" >"$root/observed"
+          printf '%s\n' 'FED-SCALAR-PASS|weighted' 'FED-SCALAR-PASS|denominator' 'FED-SCALAR-PASS|permutation' 'FED-SCALAR-PASS|upper-bound' 'FED-SCALAR-PASS|lower-bound' | diff - "$root/observed"
+          git diff --exit-code HEAD --
