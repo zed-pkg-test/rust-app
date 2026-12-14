@@ -1,0 +1,38 @@
+name: Atto Rust exact callable metadata recovery 2060
+on:
+  push:
+    branches: [qualify/rs-metadata-recovery-2060-20261213]
+permissions: {}
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify immutable public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 12c31542a326c5e38cec3365def998b3f63442fd
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 12c31542a326c5e38cec3365def998b3f63442fd
+          test "$(git rev-parse HEAD^{tree})" = 801ef7b78758e08102702f6d7833ea904fa0b4f1
+          test "$(git hash-object src/lib.rs)" = 0d98d1f32064f5b9b5f2b1143e0b5d908bbb1381
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustup toolchain install 1.85.1 --profile minimal
+      - name: Build locked library
+        working-directory: source
+        run: cargo +1.85.1 check --locked --offline --lib
+      - name: Execute callable metadata focused tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo +1.85.1 test --locked --offline --test callable_metadata_closed_guest_v1
+          cargo +1.85.1 test --locked --offline --test callable_metadata_closed_guest_v1 -- --ignored --nocapture
+          git diff --exit-code
+      - name: Execute library regressions
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: cargo +1.85.1 test --locked --offline --lib
