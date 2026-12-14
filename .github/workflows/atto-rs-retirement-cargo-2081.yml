@@ -1,0 +1,37 @@
+name: Atto Rust registered retirement suites (exact public candidate)
+on:
+  push:
+    branches: [ci/atto-rs-retirement-cargo-2081-20261213]
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [debug, release]
+    steps:
+      - name: Execute actual Cargo registration and host tests
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git a88f7586de8a30444d401fb3f2ea64f4b0db6e0d
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = a88f7586de8a30444d401fb3f2ea64f4b0db6e0d
+          test "$(git rev-parse HEAD^{tree})" = c65f5169c6cfc05f3032d9e198231b4313f943d0
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export CARGO_TARGET_DIR="$root/target"
+          export RUSTFLAGS="-C overflow-checks=yes"
+          flags=()
+          if [[ "$MODE" == release ]]; then flags+=(--release); fi
+          rustc --version
+          cargo test --locked "${flags[@]}" --test physical_ledger_u64_boundaries_v1 --test physical_ledger_common_traces_v1 --test wide_pool_ledger_parity --test physical_receipt_race_product_v1 --test pool_physical_receipt_product_v1 -- --nocapture
+          git diff --exit-code HEAD --
+          echo "REGISTERED_HOST_RETIREMENT_PASS $MODE"
