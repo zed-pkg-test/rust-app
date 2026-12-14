@@ -1,0 +1,54 @@
+name: Atto exact public division transfer reference
+on:
+  push:
+    branches: [ci/atto-division-transfer-20261213]
+    paths: ['.github/workflows/atto-division-transfer-20261213.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install solver
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -version
+      - name: Replay exact six public proof snapshots
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' unsat unsat unsat sat sat sat sat sat sat >"$tmp/phi"
+          printf '%s\n' unsat unsat unsat unsat sat sat sat sat sat sat >"$tmp/transfer"
+          while read -r repo sha tree; do
+            work="$tmp/$repo"
+            git init -q "$work"
+            git -C "$work" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 "https://github.com/atto-lang/$repo.git" "$sha"
+            git -C "$work" checkout --detach FETCH_HEAD
+            test "$(git -C "$work" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$work" rev-parse 'HEAD^{tree}')" = "$tree"
+            test "$(git -C "$work" hash-object formal/checked_division_phi.smt2)" = 6f21c6c34c7ab3afd7fac0ecbabcec0481fba7f8
+            test "$(git -C "$work" hash-object formal/checked_division_invalidation.smt2)" = 45e133f19c1561d334100d60b8be99ec02437ec8
+            test "$(git -C "$work" hash-object .github/workflows/checked-division-transfer.yml)" = 7d9c31ef539fb453f37c028c842fff0ece15282e
+            timeout 60s z3 -smt2 "$work/formal/checked_division_phi.smt2" >"$tmp/out" 2>"$tmp/err"
+            test ! -s "$tmp/err"
+            diff -u "$tmp/phi" "$tmp/out"
+            cat "$tmp/out"
+            timeout 60s z3 -smt2 "$work/formal/checked_division_invalidation.smt2" >"$tmp/out" 2>"$tmp/err"
+            test ! -s "$tmp/err"
+            diff -u "$tmp/transfer" "$tmp/out"
+            cat "$tmp/out"
+            git -C "$work" diff --exit-code HEAD --
+            echo "CHECKED_DIVISION_TRANSFER_REFERENCE_PASS $repo $sha $tree"
+          done <<'SNAPSHOTS'
+          atto-platform-conformance 094a21db596fdc637675e8eb0e00d236c4ae0af4 562274f465bbb8c9b5ad0da48bab91a1b405c603
+          atto-source.java 8336ecc9c5a54935e8a97270853c9b2be6008a76 7abf39fdc243c982f987d2e6fca102db2f98502e
+          atto-source.net 21cc270298a8b3f5ff6f3ae55d8c5cf1e36032d4 72c3c043321058d249b8e43410d50812067e9a23
+          atto-source.forge 1945f2bd45294460247693d847246351665cbdec fb64d87fc1318f829fdf9f5924778ccad8508362
+          atto-source.wasm 8270a0981ed87220215bccf5e61e52f57996287e 4a0ea791a0f2b2b2bf44e3a648d437fa50ec9fa9
+          atto-source.hdl 02a42300f740c9966d94d56a22c1a42de4e5be20 a9ba25aae8512ffdaaf81a8dc79bfbeca5839c55
+          SNAPSHOTS
