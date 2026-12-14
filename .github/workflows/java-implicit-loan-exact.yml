@@ -1,0 +1,32 @@
+name: Java implicit local loan exact candidate
+on:
+  push:
+    branches: [ci/public-java-implicit-loan-b5737f51]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/java"
+          mkdir "$dir"
+          git -C "$dir" init -q
+          GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git b5737f516be5f93f56fc1017d8fe7ac3fc28f440
+          git -C "$dir" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = b5737f516be5f93f56fc1017d8fe7ac3fc28f440
+          test "$(git -C "$dir" rev-parse HEAD^{tree})" = 4f0e400f1e92b9e5e142b00e4ce0e162ae529265
+          git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Run new and existing ownership tests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/java"
+          mvn -B -ntp -Dtest=ImplicitFixedLocalLoanProfileTest,FixedConstExplicitBorrowTest,PrimitiveBorrowCopyTest,BorrowedProjectionOwnedEscapeTest,CanonicalReborrowParityTest,BorrowControlFlowHardeningTest,CallArgumentBorrowExclusivityTest,BorrowParameterBindingDistinctionTest test
+          git diff --exit-code HEAD --
