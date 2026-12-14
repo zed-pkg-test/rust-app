@@ -1,0 +1,150 @@
+name: Atto five exact public integrations
+on:
+  push:
+    branches: [ci/atto-five-integration-20261213]
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git fetch --depth=1 origin ebebd71b542b06a6c19e55e9450fee5624798c65
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = ebebd71b542b06a6c19e55e9450fee5624798c65
+          test "$(git rev-parse 'HEAD^{tree}')" = 021dd974a257b73a49a28f9b9382c54f5ace81e6
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Execute material qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test dead_guard_division --test safe_signed_division --test dependency_lock --test dependency_lock_graph_oracle
+          cargo test --locked --lib
+          git diff --exit-code HEAD
+  stdio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git fetch --depth=1 origin f9d146fbd5f0a41a5a2e706b0a712650168bd7e1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f9d146fbd5f0a41a5a2e706b0a712650168bd7e1
+          test "$(git rev-parse 'HEAD^{tree}')" = 743b359a3b7cd3f7fa9ba63095a282b42ff7d7fd
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Execute material qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib buffered_stdio
+          cargo test --locked --test buffered_stdio_terminal_drain
+          cargo test --locked --lib
+          git diff --exit-code HEAD
+  broker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.rs.git
+          git fetch --depth=1 origin 157e18aa5e146f812e4015e70eeafdb01344fc3e
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 157e18aa5e146f812e4015e70eeafdb01344fc3e
+          test "$(git rev-parse 'HEAD^{tree}')" = dc09ef63c98598ae2339659560b93c5a13333f99
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Execute material qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          for opt in 0 3; do
+            rustc --edition=2021 -D warnings --test -C opt-level="$opt" src/execution_credit_broker.rs -o "$RUNNER_TEMP/broker-$opt"
+            timeout 90 "$RUNNER_TEMP/broker-$opt"
+          done
+          cargo check --locked --lib
+          cargo test --locked --lib execution_credit_broker::tests
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/LeaseRetirementAtomic.smt2 > "$RUNNER_TEMP/proof"
+          cat "$RUNNER_TEMP/proof"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof"
+          git diff --exit-code HEAD
+  locality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.cranelift.git
+          git fetch --depth=1 origin 73335d368e92148347efaf5f711ad22d7c75804f
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 73335d368e92148347efaf5f711ad22d7c75804f
+          test "$(git rev-parse 'HEAD^{tree}')" = 136a21ce87ff3f47ae2b3550f3644d8d4541fe42
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Execute material qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          for file in locality_budget ready_slots; do
+            for opt in 0 3; do
+              rustc --edition=2021 -D warnings --test -C opt-level="$opt" "src/$file.rs" -o "$RUNNER_TEMP/$file-$opt"
+              "$RUNNER_TEMP/$file-$opt"
+            done
+          done
+          cargo check --locked --lib
+          git diff --exit-code HEAD
+  pool:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.llvm.git
+          git fetch --depth=1 origin 4aa2998464b6b7fb44ae849cf6fa85defba86974
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4aa2998464b6b7fb44ae849cf6fa85defba86974
+          test "$(git rev-parse 'HEAD^{tree}')" = 5426c22ac03a15eb07a03a5b819d3a0aaf6f3ae5
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute material qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          for cc in g++ clang++; do
+            flags=(-O2)
+            if [[ "$cc" == clang++ ]]; then flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all); fi
+            "$cc" -std=c++20 "${flags[@]}" -Wall -Wextra -Werror -pthread -Isrc/main/cpp tests/actor_pooled_io_release_v1_test.cpp -o "$RUNNER_TEMP/pool"
+            "$RUNNER_TEMP/pool" | tee "$RUNNER_TEMP/pool.out"
+            grep -Fx 'NATIVE_POOL_ASSOCIATION_PASS|cases=128|aba=1' "$RUNNER_TEMP/pool.out"
+            grep -Fx 'NATIVE_POOL_RELEASE_PASS|cases=256' "$RUNNER_TEMP/pool.out"
+          done
+          git diff --exit-code HEAD
