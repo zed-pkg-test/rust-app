@@ -1,0 +1,61 @@
+name: Atto exact Rust parent recovery qualification
+on:
+  push:
+    branches: [qualify/rs-parent-metadata-protocol-2054-20261213]
+permissions: {}
+jobs:
+  focused:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: metadata
+            targets: "return_first_callable_syntax llvm_aot_frontend_ownership callable_metadata_closed_guest_v1 architecture_metadata_v1"
+          - name: protocol
+            targets: "actor_protocol_typestate_source protocol_unary_plan_v1 protocol_unary_cfg_v1 protocol_settlement_ir_v1 protocol_cfg_ledger_failure protocol_source_plan_ledger protocol_physical_bridge_v1 protocol_session_ledger_v1"
+          - name: imports
+            targets: "layout_plan import_tree registry_namespace static_import_graph static_imports_v2 unified_imports constant_import_syntax relative_file_imports const_import_link package_resolver package_cli namespace_storefront shared_nominal_matrix"
+          - name: list
+            targets: "list_pattern_guest"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 1ebae7bbb5a0b1541ed105a317678b15945437a0
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 1ebae7bbb5a0b1541ed105a317678b15945437a0
+          test "$(git rev-parse HEAD^{tree})" = e35e45be8b0b3d9747cf51daedd35d95bb4bc740
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustup toolchain install 1.85.1 --profile minimal
+      - name: Run independently named focused targets
+        env:
+          TARGETS: ${{ matrix.targets }}
+          RUST_MIN_STACK: "16777216"
+        working-directory: source
+        run: |
+          set -euo pipefail
+          failed=0
+          for t in $TARGETS; do
+            if cargo +1.85.1 test --locked --offline --test "$t" -- --nocapture; then echo "TARGET_PASS $t"; else echo "TARGET_FAIL $t"; failed=1; fi
+          done
+          test "$failed" -eq 0
+      - name: Actual compiler guest and metadata shape tests
+        if: ${{ !cancelled() && matrix.name == 'metadata' }}
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node tests/callable_metadata_wasm_shape_v1.cjs --self-test
+          node tests/callable_metadata_esm_gate_v1.cjs --self-test
+          cargo +1.85.1 test --locked --offline --test callable_metadata_closed_guest_v1 -- --ignored --nocapture
+          cargo +1.85.1 build --locked --offline --bin attoc
+          node tests/shared-return-selector-guest.mjs "$PWD/target/debug/attoc"
+      - name: Preserve exact source
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: git diff --exit-code HEAD --
