@@ -1,0 +1,40 @@
+name: Reconciled Rust observer race exact tree
+on:
+  push:
+    branches: [ci/atto-rs-observer-race-reconciled-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        opt: [0, 2]
+    steps:
+      - name: Actual locked Cargo host regression
+        env:
+          OPT: ${{ matrix.opt }}
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 9d8e2db8d28343b1743b4e8b4e0ae65e269b4a98
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 9d8e2db8d28343b1743b4e8b4e0ae65e269b4a98
+          test "$(git rev-parse HEAD^{tree})" = 9421aae735ffc8b26412540a4f51e8a1302ca0f3
+          test "$(git hash-object tests/physical_retirement_observer_race_v1.rs)" = 71a004a6f6a954a68b84cca4262e294917df67ea
+          test "$(git hash-object src/pool_retirement_registry_v1.rs)" = 7920ca7d44efd161a316ac381abcc4fe1b61b077
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export CARGO_TARGET_DIR="$root/target"
+          export RUSTFLAGS="-C overflow-checks=yes"
+          flags=()
+          if [[ "$OPT" == 2 ]]; then flags+=(--release); export CARGO_PROFILE_RELEASE_OPT_LEVEL=2; fi
+          cargo test --locked "${flags[@]}" --test physical_retirement_observer_race_v1 -- --nocapture | tee "$root/cargo.log"
+          grep -F 'CALLBACK_DEBT_RACE_PASS rounds=128' "$root/cargo.log"
+          grep -F 'LAST_RECEIPT_RACE_PASS rounds=256' "$root/cargo.log"
+          git diff --exit-code HEAD --
+          echo "RECONCILED_OBSERVER_RACE_PASS O$OPT"
