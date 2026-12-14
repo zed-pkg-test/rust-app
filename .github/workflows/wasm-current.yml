@@ -1,7 +1,7 @@
-name: Public compact bitwise Philox guest qualification
+name: Public compact Philox current LLVM Wasm qualification
 on:
   push:
-    branches: [ci/public-rng-compact-20261213]
+    branches: [ci/public-rng-wasm-current-20261213]
 permissions:
   contents: read
 jobs:
@@ -12,12 +12,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - repo: atto-source.cranelift
-            head: 60b71f6877ab63f7438d07fdc5874889ffd3f5dd
-            tree: dad76b0c599355259071b4ec056bf4cefef02d45
           - repo: atto-source.wasm
-            head: b5cbea00f90f21290118adc32e7ac03dc1c611cb
-            tree: a3c8235a19c6e040e5ba5791fc10114035246bea
+            head: 755b413ef655850a4729200339c9a692da2a5cd5
+            tree: 31f1efb5f541944b6471707bc846647eaeeb7de9
     steps:
       - name: Fetch exact public source
         env:
@@ -76,10 +73,10 @@ jobs:
               work="$(mktemp -d "$RUNNER_TEMP/philox.XXXXXXXX")"
               trap 'rm -rf -- "$work"' EXIT
               git init "$work/llvm"
-              git -C "$work/llvm" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 05a09fc1f66b26ce890e14dd85369ed4e289c989
+              git -C "$work/llvm" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 6e5fa3c4dfb7aa3c59c735a8012eccbdc910037c
               git -C "$work/llvm" checkout --detach FETCH_HEAD
-              test "$(git -C "$work/llvm" rev-parse HEAD)" = 05a09fc1f66b26ce890e14dd85369ed4e289c989
-              test "$(git -C "$work/llvm" rev-parse 'HEAD^{tree}')" = ac9083bd212aa2e000d0715c4dab6b80a5f4b22b
+              test "$(git -C "$work/llvm" rev-parse HEAD)" = 6e5fa3c4dfb7aa3c59c735a8012eccbdc910037c
+              test "$(git -C "$work/llvm" rev-parse 'HEAD^{tree}')" = 78e62fb95f0dec906f1c4a2ea950a5b74598dc2b
               sudo apt-get update -qq
               sudo apt-get install -y --no-install-recommends clang llvm-dev lld cmake ninja-build
               cmake -G Ninja -S "$work/llvm" -B "$work/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config --cmakedir)"
