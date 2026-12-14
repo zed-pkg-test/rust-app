@@ -1,0 +1,44 @@
+name: Exact public merged fair metadata schedulers
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-fair-merged.yml']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.llvm, sha: 1d82f3c69c74691ea47183842d94eca2712d31af, kind: llvm}
+          - {repo: atto-source.forge, sha: c8a514dd736ce868d0ea69e67784c0fc9d42c458, kind: forge}
+    steps:
+      - name: Verify merged source and execute actual schedulers
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if [[ "${{ matrix.kind }}" == llvm ]]; then
+            dir=src/main/cpp/oreslang/runtime
+            test "$(git hash-object "$dir/NativeMetadataMaintenanceV1.h")" = c5d94c3a9ea396eb56f063c653f0b9f106b197b4
+            test "$(git hash-object tests/native_caller_metadata_maintenance_test.cpp)" = f56b7e449a2694d305338aac796e76da1337f971
+            gcc -std=c11 -O2 -pthread -Isrc/main/cpp -c "$dir/NativeActorScheduler.c" -o /tmp/scheduler.o
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -Isrc/main/cpp tests/native_caller_metadata_maintenance_test.cpp /tmp/scheduler.o -o /tmp/maintenance
+            timeout 60 /tmp/maintenance | tee /tmp/test.log
+            grep -F LLVM_CALLER_METADATA_MAINTENANCE_PASS /tmp/test.log
+          else
+            test "$(git hash-object runtime/ActorCooperativeScheduler.hpp)" = 7d180fd4bb5c0d3b9ede5053fd22605b495f7dcf
+            test "$(git hash-object verification/actor_cooperative_scheduler_test.cpp)" = a555953cc344846855e371c34018402c5efed4a1
+            cmake -S . -B /tmp/forge-build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Debug
+            cmake --build /tmp/forge-build --target oresforge_cooperative_actor_scheduler --parallel 2
+            ctest --test-dir /tmp/forge-build -R '^forge_cooperative_actor_scheduler_host_v1$' --no-tests=error -V | tee /tmp/scheduler.log
+            grep -F FORGE_FAIR_METADATA_MAINTENANCE_PASS /tmp/scheduler.log
+          fi
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
