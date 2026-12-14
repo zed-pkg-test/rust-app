@@ -1,0 +1,72 @@
+name: Public Philox cursor and JVM retry
+on:
+  push:
+    branches: [ci/public-philox-cursor-java-20261213]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: js
+            head: 2b97e6acd4cfa709cf68585de4828eadba2d3eaf
+            tree: 7ef8477e1601f23a4f72b2358629972af859fd35
+          - backend: java
+            head: 0993b2026563910ed2084107a705067d4da0679a
+            tree: a996354c5ae8bd3575e39474207d7eef3670d296
+    steps:
+      - name: Fetch public exact source
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        if: matrix.backend == 'java'
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - name: Execute compiled guests
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          case "$BACKEND" in
+            js)
+              test "$(git hash-object tests/fixtures/philox-local-cursor.atto)" = 96543be87abd74f9377702f2732d6335765486ca
+              node --test tests/philox-local-cursor.test.mjs | tee "$RUNNER_TEMP/receipt"
+              grep -Fx '# PHILOX_LOCAL_CURSOR_GUEST_PASS words=23 sequences=3' "$RUNNER_TEMP/receipt"
+              grep -Fx '# pass 1' "$RUNNER_TEMP/receipt"
+              grep -Fx '# fail 0' "$RUNNER_TEMP/receipt"
+              grep -Fx '# skipped 0' "$RUNNER_TEMP/receipt"
+              ;;
+            java)
+              test "$(git hash-object tests/fixtures/random-u32-map-guest-v1.atto)" = 78d3541c39677d2e67fbb63eb150a30c8706c09b
+              test "$(git hash-object tests/fixtures/philox-word-at-v1.atto)" = 87e0e295357af9839ed45a8fa628abdfa2930495
+              mvn -B -ntp -Dores.runtime.carriers=native -Dtest=RandomU32MapGuestTest -DfailIfNoTests=true test
+              report=target/surefire-reports/TEST-dev.oreslang.RandomU32MapGuestTest.xml
+              test -s "$report"
+              grep -F 'RANDOM_U32_MAP_GUEST_PASS cases=14' "$report"
+              grep -F 'PHILOX_WORD_AT_GUEST_PASS cases=26' "$report"
+              grep -F 'tests="2"' "$report"
+              grep -F 'skipped="0"' "$report"
+              grep -F 'failures="0"' "$report"
+              grep -F 'errors="0"' "$report"
+              ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code HEAD --
