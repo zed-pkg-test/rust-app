@@ -1,0 +1,113 @@
+name: Public Philox native and JVM follow-up
+on:
+  push:
+    branches: [ci/public-philox-20261213-v2]
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: forge
+            head: cc74715ee5da5a3871ac423a779a53088e90de5c
+            tree: 25a08401097825fccd7d56c81b155d8c70616d32
+          - backend: java
+            head: 0993b2026563910ed2084107a705067d4da0679a
+            tree: a996354c5ae8bd3575e39474207d7eef3670d296
+          - backend: net
+            head: 2ab5fde412d408213c9e8deada5d23525d8a10e0
+            tree: d07bb369884ecde796169034cb47826e6a19e702
+    steps:
+      - name: Anonymous exact public checkout
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test "$(git hash-object tests/fixtures/philox-word-at-v1.atto)" = 87e0e295357af9839ed45a8fa628abdfa2930495
+          printf 'PUBLIC_SOURCE_HEAD_TREE %s %s\n' "$HEAD_SHA" "$TREE_SHA"
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        if: matrix.backend == 'java'
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.backend == 'net'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute compiler-produced guests
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          case "$BACKEND" in
+            forge)
+              test "$(git hash-object tests/fixtures/philox-word-at-budgeted.atto)" = c744a1ac5e4eedeb2f86e5db64591a3ca3f6b80a
+              cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+              cmake --build "$RUNNER_TEMP/build" --target oresforge --parallel 2
+              "$RUNNER_TEMP/build/oresforge" emit-call-asm x86_64 "$PWD/tests/fixtures/philox-word-at-budgeted.atto" > "$RUNNER_TEMP/guest.s"
+              test -s "$RUNNER_TEMP/guest.s"
+              cat > "$RUNNER_TEMP/driver.c" <<'EOF'
+          #include <stdint.h>
+          struct outcome { int64_t value; uint64_t tag,effect; };
+          extern void oresforge_entry_effect(struct outcome*);
+          int main(void) {
+              struct outcome o={0,1,1};
+              oresforge_entry_effect(&o);
+              return o.value!=42 || o.tag || o.effect;
+          }
+          EOF
+              cc -c "$RUNNER_TEMP/guest.s" -o "$RUNNER_TEMP/guest.o"
+              test -z "$(nm -u "$RUNNER_TEMP/guest.o")"
+              for opt in 0 2; do
+                cc -std=c11 "-O$opt" "$RUNNER_TEMP/driver.c" "$RUNNER_TEMP/guest.o" -o "$RUNNER_TEMP/guest-O$opt"
+                timeout 30s "$RUNNER_TEMP/guest-O$opt"
+              done
+              echo PHILOX_BUDGETED_SCALAR_PASS
+              ;;
+            java)
+              test "$(git hash-object tests/fixtures/random-u32-map-guest-v1.atto)" = 78d3541c39677d2e67fbb63eb150a30c8706c09b
+              mvn -B -ntp -Dores.runtime.carriers=native -Dtest=RandomU32MapGuestTest -DfailIfNoTests=true test
+              report=target/surefire-reports/TEST-dev.oreslang.RandomU32MapGuestTest.xml
+              test -s "$report"
+              grep -F 'RANDOM_U32_MAP_GUEST_PASS cases=14' "$report"
+              grep -F 'PHILOX_WORD_AT_GUEST_PASS cases=26' "$report"
+              grep -F 'tests="2"' "$report"
+              grep -F 'skipped="0"' "$report"
+              grep -F 'failures="0"' "$report"
+              grep -F 'errors="0"' "$report"
+              ;;
+            net)
+              sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+              for mode in production structured; do
+                args=()
+                if [ "$mode" = structured ]; then args+=(--structured); fi
+                out="artifacts/philox-guest-$mode"
+                test ! -e "$out"
+                bash scripts/publish-linux.sh tests/fixtures/philox-word-at-v1.atto "$out" "${args[@]}"
+                app="$out/linux-x64/oreslang-app"
+                bash verification/assert-linux-native-release.sh "$app"
+                printf '42\n' > "$RUNNER_TEMP/expected"
+                timeout 30s "$app" > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/stderr"
+                cmp "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+                test ! -s "$RUNNER_TEMP/stderr"
+              done
+              ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code HEAD --
+          echo "EXACT_PUBLIC_RNG_GUEST_PASS backend=$BACKEND"
