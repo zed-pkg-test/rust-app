@@ -1,0 +1,95 @@
+name: Public exact-pin allocation rollback qualification
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: rs
+            repo: atto-lang/atto-source.rs
+            head: a6f2eefd8f915dbc680d74f519952775a9c0a588
+            tree: 7821d9cc426cd8efcfc795fffbe69c1d676ab812
+          - lane: cranelift
+            repo: atto-lang/atto-source.cranelift
+            head: 15a49258e86b294be85547bdd0d48d0b735e7bd8
+            tree: 68628a14ed57c47381989e7b4ec1132fc5a6b378
+          - lane: llvm
+            repo: atto-lang/atto-source.llvm
+            head: c5ef2fdb56f9da9f8eb2edeb14b7171ca50715d6
+            tree: ba224924c3aeba8d1e498d09ba2f1b65d0f25081
+          - lane: forge
+            repo: atto-lang/atto-source.forge
+            head: 35e5308cef2f7b228588261303fc5de489114ab7
+            tree: fa0e3127c23156b677d1cd943ade202ac4515fd2
+          - lane: model
+            repo: atto-lang/atto-platform-conformance
+            head: 17dd28fdd5d2e91d5f02a048daf1c75c71787ae9
+            tree: 6a794c129a5163c0e44a93d271b52ad06dc68c9c
+    steps:
+      - name: Fetch public exact source
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" fetch --depth=1 --no-tags "https://github.com/$REPO.git" "$HEAD_SHA"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Actual Rust allocator failure injection
+        if: matrix.lane == 'rs' || matrix.lane == 'cranelift'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          for opt in 0 2; do
+            rustc --edition=2024 --test -D warnings -C overflow-checks=yes -C opt-level="$opt" verification/standalone/pool_allocation_rollback.rs -o "$RUNNER_TEMP/rollback"
+            timeout 90 "$RUNNER_TEMP/rollback" --nocapture --test-threads=1
+          done
+      - name: Actual native allocator failure injection
+        if: matrix.lane == 'llvm' || matrix.lane == 'forge'
+        env:
+          LANE: ${{ matrix.lane }}
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          if [ "$LANE" = llvm ]; then
+            inc=src/main/cpp/oreslang/runtime
+            testfile=tests/pool_allocation_rollback_test.cpp
+          else
+            inc=runtime
+            testfile=verification/pool_allocation_rollback_test.cpp
+          fi
+          for cc in g++ clang++; do
+            for opt in 0 2; do
+              "$cc" -std=c++20 -O"$opt" -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie -I"$inc" "$testfile" -o "$RUNNER_TEMP/rollback"
+              timeout 60 "$RUNNER_TEMP/rollback" | tee "$RUNNER_TEMP/rollback.log"
+              grep -Fx 'POOL_ALLOC_ROLLBACK_PASS registration_failpoints=4 launch_failpoints=4 reclaimed_payloads=4' "$RUNNER_TEMP/rollback.log"
+            done
+          done
+      - name: Abstract allocation conservation proof
+        if: matrix.lane == 'model'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          rustc --edition=2021 -D warnings formal/pool-allocation-rollback-induction-v1.rs -o "$RUNNER_TEMP/proof"
+          "$RUNNER_TEMP/proof"
+      - name: Exact source identity after execution
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
