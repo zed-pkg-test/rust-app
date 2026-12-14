@@ -1,0 +1,73 @@
+name: JS actual implicit local borrow baseline
+on:
+  push:
+    branches: [ci/public-js-implicit-local-loan-c9206cb5-20261213]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public compiler and corpus
+        run: |
+          set -euo pipefail
+          fetch_exact() {
+            local repo="$1" sha="$2" tree="$3" dir="$4"
+            mkdir "$dir"
+            git -C "$dir" init -q
+            GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 "https://github.com/$repo.git" "$sha"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dir" rev-parse HEAD^{tree})" = "$tree"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+          }
+          fetch_exact atto-lang/atto-source.js c9206cb5e6c6d1b43e60c4cb1a6a1c21c46afa0e ff750303f23130629b2be775d0b3510142a1b921 "$RUNNER_TEMP/js"
+          fetch_exact atto-lang/atto-platform-conformance 22bc95139906866ffcd6dbecc683fea27797cc8a da044471c883af42873c61095a50b5ac7cc47da4 "$RUNNER_TEMP/corpus"
+      - name: Execute real compiler CLI and emitted ESM
+        run: |
+          set -euo pipefail
+          node --version
+          cat > "$RUNNER_TEMP/adapter.mjs" <<'JS'
+          import {readFileSync,mkdtempSync,existsSync,rmSync} from 'node:fs';
+          import {tmpdir} from 'node:os';
+          import {join,resolve} from 'node:path';
+          import {spawnSync} from 'node:child_process';
+          const [compiler,root]=process.argv.slice(2);
+          const manifest=JSON.parse(readFileSync(join(root,'manifest.json'),'utf8'));
+          const required={
+            'readonly-loan':/E_(?:BORROW|MUTABILITY).*?(?:immutable|shared|read.only).*?(?:borrow|loan)/is,
+            'loan-conflict':/E_BORROW.*?(?:while.*?borrow|loan conflict|borrow conflict)/is,
+            'non-owning-source':/E_BORROW.*?(?:requires owned|borrow cannot regain ownership|cannot consume.*borrow)/is,
+            'use-after-move':/E_MOVED.*?use of moved value.*?v/is,
+            'borrow-escape':/E_(?:LIFETIME|BORROW).*?(?:borrow|loan).*?(?:escape|outlive|owned return|local lifetime)/is
+          };
+          let passed=0;
+          for(const c of manifest.cases){
+            const dir=mkdtempSync(join(tmpdir(),'atto-js-local-loan-'));
+            try{
+              const source=resolve(root,c.path),out=join(dir,'guest.mjs');
+              const compile=spawnSync(process.execPath,[join(compiler,'bin/oreslang-jsc.mjs'),'--program-v2',source,'--out='+out],{encoding:'utf8',timeout:30000,maxBuffer:1024*1024});
+              const diagnostic=String(compile.stderr||'').trim(),artifact=existsSync(out);
+              let status='UNQUALIFIED',guest=null;
+              if(c.exit_code!==undefined&&compile.status===0&&artifact){
+                const child=spawnSync(process.execPath,['--input-type=module','-e','import {pathToFileURL} from "node:url"; const m=await import(pathToFileURL(process.argv[1]).href); const x=m.main(); if(typeof x!=="bigint")throw Error("expected bigint"); console.log(String(x));',out],{encoding:'utf8',timeout:10000,maxBuffer:1024*1024});
+                guest={exit:child.status,output:child.stdout?.trim(),stderr:child.stderr?.trim(),signal:child.signal};
+                if(child.status===0&&child.stdout===String(c.exit_code)+'\n'&&child.stderr==='')status='ACTUAL_GUEST_PASS';
+              }else if(c.semantic_rejection&&compile.status===1&&!compile.signal&&!artifact&&required[c.semantic_rejection]?.test(diagnostic)&&!/unsupported|not implemented|parse error|unexpected token|unknown identifier|unknown type/i.test(diagnostic)){
+                status='SEMANTIC_REJECTION_NO_ARTIFACT';
+              }
+              if(status!=='UNQUALIFIED')passed++;
+              console.log(JSON.stringify({path:c.path,status,compiler_exit:compile.status,signal:compile.signal,artifact,diagnostic,guest}));
+            } finally {rmSync(dir,{recursive:true,force:true});}
+          }
+          console.log(JSON.stringify({backend:'js',passed,total:manifest.cases.length}));
+          if(passed!==manifest.cases.length)process.exitCode=1;
+          JS
+          set +e
+          node "$RUNNER_TEMP/adapter.mjs" "$RUNNER_TEMP/js" "$RUNNER_TEMP/corpus/fixtures/implicit-local-borrow-v1"
+          rc=$?
+          set -e
+          git -C "$RUNNER_TEMP/js" diff --exit-code HEAD --
+          git -C "$RUNNER_TEMP/corpus" diff --exit-code HEAD --
+          exit "$rc"
