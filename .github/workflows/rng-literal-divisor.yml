@@ -1,0 +1,30 @@
+name: Rust exact public literal-divisor guest qualification
+on:
+  push:
+    branches: [ci/public-rng-literal-divisor-20261213]
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact public Rust candidate and execute guests
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 0a8c05e442e1e4ddeee3b024eb1a73cdaf3bc538
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 0a8c05e442e1e4ddeee3b024eb1a73cdaf3bc538
+          test "$(git rev-parse 'HEAD^{tree}')" = 67bd1c5b72dfe12f7db195bf01b213dec59c41e1
+          test "$(git hash-object tests/fixtures/random-u32-map-literal-divisor.atto)" = 23d79613b3a8d8358bf7327d849d9c7195bac1ff
+          test "$(git hash-object tests/fixtures/philox-word-at-literal-divisor.atto)" = a9b13dba458d45359a6ae7de6d7afa3882317d7b
+          cargo build --locked --bin attoc
+          for name in random-u32-map-literal-divisor philox-word-at-literal-divisor; do
+            target/debug/attoc "tests/fixtures/$name.atto" > "$RUNNER_TEMP/$name.wasm"
+            timeout 30s node tests/run-rng-literal-divisor.mjs "$RUNNER_TEMP/$name.wasm"
+          done
+          git diff --exit-code HEAD --
+          echo EXACT_PUBLIC_LITERAL_DIVISOR_RNG_PASS
