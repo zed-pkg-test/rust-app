@@ -1,0 +1,46 @@
+name: Atto exact nested integer match recovery 2062
+on:
+  push:
+    branches: [qualify/rs-nested-dispatch-2062-20261213]
+permissions: {}
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact immutable public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 5718cfacbaa6d68a8c4627f6a18a59c79e4b5a0f
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 5718cfacbaa6d68a8c4627f6a18a59c79e4b5a0f
+          test "$(git rev-parse HEAD^{tree})" = 81ef1b73015228e5da4d75884dcfa4326802e72a
+          test "$(git hash-object src/parser.rs)" = ce3fa8272d83aa6a8381e36df2ea83110ec7edd6
+          test -z "$(git status --porcelain)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustup toolchain install 1.85.1 --profile minimal
+      - name: Build real compiler
+        working-directory: source
+        run: cargo +1.85.1 build --locked --offline --bin attoc
+      - name: Execute full focused match and switch guests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          export ATTOC="$PWD/target/debug/attoc"
+          failed=0
+          for test in typed-switch-guest typed-braced-return-match-guest closed-int-match-guest nested-closed-int-match-guest callable-match-completion-guest; do
+            if ! node "tests/$test.mjs"; then failed=1; fi
+          done
+          git diff --exit-code
+          test "$failed" -eq 0
+      - name: Execute closed initializer compiler tests
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: cargo +1.85.1 test --locked --offline --test closed_int_match_binding
+      - name: Execute library regressions
+        if: ${{ success() || failure() }}
+        working-directory: source
+        run: cargo +1.85.1 test --locked --offline --lib
