@@ -1,0 +1,41 @@
+name: Exact Rust and Cranelift actual mutation controls
+on:
+  push:
+    branches: [ci/atto-rust-cranelift-mutations-retry-20261213]
+permissions:
+  contents: read
+jobs:
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        source:
+          - {repo: atto-source.rs, head: 652398b5761d022be50b837ca47fb736aa01d071, tree: 46575b7ce67875f409d24884cfc3c2f25363bc0b}
+          - {repo: atto-source.cranelift, head: 017fad2b5b8673f08e464a0f831c39a9370b800a, tree: 6a827fccdf0ef9a909cc3d7f593de0d79d2866a7}
+    steps:
+      - env:
+          REPO: ${{ matrix.source.repo }}
+          HEAD_SHA: ${{ matrix.source.head }}
+          TREE_SHA: ${{ matrix.source.tree }}
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node verification/retirement-observer-mutations.mjs | tee "$root/result"
+          for opt in 0 2; do
+            for mutant in cancel-refund ignore-live-receipt ignore-callback-debt; do
+              grep -Fx "MUTATION_DETECTED $mutant opt=$opt" "$root/result"
+            done
+          done
+          grep -Fx 'RUST_ACTUAL_MUTATIONS_PASS controls=6' "$root/result"
+          git diff --exit-code HEAD --
+          echo "EXACT_RUST_MUTATION_PASS $REPO"
