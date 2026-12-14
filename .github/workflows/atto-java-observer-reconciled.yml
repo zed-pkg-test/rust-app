@@ -1,0 +1,36 @@
+name: Reconciled Java observer exact tree
+on:
+  push:
+    branches: [ci/atto-java-observer-reconciled-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Execute actual Java host suite
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 84acf08a400a6603b4b9fe4ee0f5b4e26ed01781
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 84acf08a400a6603b4b9fe4ee0f5b4e26ed01781
+          test "$(git rev-parse HEAD^{tree})" = ec26851660a2633fc67e2eef4a117689c08c8805
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mkdir -p "$root/classes"
+          javac -Xlint:all -Werror -d "$root/classes" src/main/java/dev/oreslang/runtime/{ActorRetirementLedgerV1,ActorPooledIoV1,PoolRetirementRegistryV1}.java tests/PhysicalReceiptRaceProductSmoke.java
+          for mode in normal interpreted; do
+            opts=()
+            if [[ "$mode" == interpreted ]]; then opts=(-Xint); fi
+            timeout 90 java "${opts[@]}" -cp "$root/classes" dev.oreslang.runtime.PhysicalReceiptRaceProductSmoke | tee "$root/result"
+            grep -Fx 'RETIREMENT_OBSERVER_PASS callback=128 terminal=256' "$root/result"
+            grep -Fx 'PHYSICAL_RACE_PRODUCT_PASS races=256 stale=256 peer=256' "$root/result"
+          done
+          git diff --exit-code HEAD --
+          echo RECONCILED_JAVA_OBSERVER_PASS
