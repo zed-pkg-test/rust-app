@@ -1,0 +1,66 @@
+name: Reconciled observer and Loom exact trees
+on:
+  push:
+    branches: [ci/atto-observer-loom-net-final-20261213]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        source:
+          - {repo: atto-source.net, head: cc207812ec40c908788b552a1b78197edad0269c, tree: b583cddc33b567c775cd49f4ab692e97a0304084}
+          - {repo: atto-source.rs, head: f41ef3c3c1a033e6190a1d157b437539dfc0ebd2, tree: 035a46a6578c2267bfbe05c3bf97bfeb957e0fbe}
+          - {repo: atto-source.cranelift, head: e037dea7d9efb6d273b29494fb1b5fe93a919e57, tree: ec53293ac98d71d314e8b9f506bdc0d0a147a884}
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.source.repo == 'atto-source.net'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute actual immutable candidate
+        env:
+          REPO: ${{ matrix.source.repo }}
+          HEAD_SHA: ${{ matrix.source.head }}
+          TREE_SHA: ${{ matrix.source.tree }}
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/$REPO.git" "$HEAD_SHA"
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE_SHA"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if [[ "$REPO" == atto-source.net ]]; then
+            test "$(git hash-object verification/PhysicalReceiptRaceProduct/Program.cs)" = d21705335a7101e57dff4ecd21c630155deb4ac0
+            p=verification/PhysicalReceiptRaceProduct/PhysicalReceiptRaceProduct.csproj
+            check() {
+              grep -Fx 'RETIREMENT_OBSERVER_PASS callback=128 terminal=256' "$root/result"
+              grep -Fx 'PHYSICAL_RACE_PRODUCT_PASS races=256 stale=256 peer=256' "$root/result"
+            }
+            for config in Debug Release; do
+              timeout 120 dotnet run --project "$p" -c "$config" | tee "$root/result"
+              check
+            done
+            dotnet publish "$p" -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o "$root/native"
+            file "$root/native/PhysicalReceiptRaceProduct" | grep -F 'ELF 64-bit'
+            timeout 90 "$root/native/PhysicalReceiptRaceProduct" | tee "$root/result"
+            check
+          else
+            test "$(git hash-object verification/loom-ledger/tests/owned_physical_pool.rs)" = 0405b2928cda90c178564ade25e11141da1fe92f
+            test "$(git hash-object src/pool_retirement_registry_v1.rs)" = 7920ca7d44efd161a316ac381abcc4fe1b61b077
+            export CARGO_TARGET_DIR="$root/target"
+            unset LOOM_MAX_PREEMPTIONS LOOM_MAX_PERMUTATIONS LOOM_MAX_DURATION LOOM_CHECKPOINT_FILE
+            timeout 600 cargo test --locked --manifest-path verification/loom-ledger/Cargo.toml --test owned_physical_pool -- --test-threads=1 --nocapture | tee "$root/loom"
+            grep -F 'held_callback_blocks_observer_after_physical_return ... ok' "$root/loom"
+            grep -F 'last_receipt_or_quarantine_races_actual_observer ... ok' "$root/loom"
+            rustc --edition=2024 --test -D warnings -C overflow-checks=yes tests/pool_owned_physical_tail_v1.rs -o "$root/tail"
+            timeout 120 "$root/tail" --test-threads=1
+          fi
+          git diff --exit-code HEAD --
+          echo "FINAL_RECONCILED_PASS $REPO"
