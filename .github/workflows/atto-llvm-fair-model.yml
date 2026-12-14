@@ -1,0 +1,48 @@
+name: Exact public Atto LLVM caller maintenance and fairness model
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-llvm-fair-model.yml']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.llvm, sha: eb52d8862f4a5e1e8ff4836086019d1863f1df54, kind: native}
+          - {repo: atto-platform-conformance, sha: 092953f8b0e2f7a9891ec737220df03d2de48422, kind: model}
+    steps:
+      - name: Verify and execute exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          export ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          if [[ "${{ matrix.kind }}" == native ]]; then
+            dir=src/main/cpp/oreslang/runtime
+            test "$(git hash-object "$dir/NativeMetadataMaintenanceV1.h")" = c5d94c3a9ea396eb56f063c653f0b9f106b197b4
+            test "$(git hash-object tests/native_caller_metadata_maintenance_test.cpp)" = f56b7e449a2694d305338aac796e76da1337f971
+            for pair in gcc:g++ clang:clang++; do
+              cc="${pair%:*}"; cxx="${pair#*:}"
+              for mode in 0 2 san; do
+                flags=(-O"$mode")
+                if [[ "$mode" == san ]]; then flags=(-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie); fi
+                "$cc" -std=c11 "${flags[@]}" -pthread -Isrc/main/cpp -c "$dir/NativeActorScheduler.c" -o /tmp/scheduler.o
+                "$cxx" -std=c++17 "${flags[@]}" -Wall -Wextra -Werror -pthread -Isrc/main/cpp tests/native_caller_metadata_maintenance_test.cpp /tmp/scheduler.o -o /tmp/maintenance
+                timeout 60 /tmp/maintenance | tee /tmp/test.log
+                grep -F LLVM_CALLER_METADATA_MAINTENANCE_PASS /tmp/test.log
+              done
+            done
+          else
+            test "$(git hash-object formal/fair_metadata_maintenance.mjs)" = dbe9f12e9c6552a87bc395f9999db62c79a5b88b
+            node formal/fair_metadata_maintenance.mjs
+          fi
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
