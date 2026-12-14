@@ -1,0 +1,67 @@
+name: Atto exact nominal and bitwise guest recovery
+on:
+  push:
+    branches: [ci/atto-nominal-bitwise-recovery-20261213]
+    paths: ['.github/workflows/atto-nominal-bitwise-recovery-20261213.yml']
+permissions:
+  contents: read
+jobs:
+  qualify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: bitwise
+            sha: 0e8018bd21c5acfd27c2b6b5cf3c9bce99461b8a
+            tree: b0ba1af7574e9c7a3c914c96e32bdc5d4e3abbe4
+          - lane: nominal
+            sha: 7b49dd67c52cc58fd5cf6f269613e523d7aa64fe
+            tree: 57fbec31286b9ad3af75edb647574671ba5e7bd6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: '1.99.1'
+      - name: Verify exact public snapshot
+        env:
+          SHA: ${{ matrix.sha }}
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init -q "$RUNNER_TEMP/source"
+          git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$SHA"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/source"
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+      - name: Execute actual bitwise CLI and Wasm guest
+        if: matrix.lane == 'bitwise'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin attoc
+          cargo test --locked --test bitwise_ops
+          node tests/bitwise_guest.mjs
+          git diff --exit-code HEAD --
+          echo BITWISE_GUEST_RECOVERY_PASS
+      - name: Execute nominal regressions and actual guest
+        if: matrix.lane == 'nominal'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          cargo test --locked --test class_field_visibility --test class_field_default_let --test preview_nominal_composition --test trait_required_methods --test executable_class_mtd
+          cargo test --locked --lib
+          cargo build --locked --bin attoc
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cat >"$tmp/guest.atto" <<'ATTO'
+          define class Base as pub[pkg] int age: 40; end
+          define class Child extends Base as use Base.age as child_age; end
+          pub fnc main(): int { return new Child().child_age + 2; }
+          ATTO
+          target/debug/attoc "$tmp/guest.atto" -o "$tmp/guest.wasm"
+          node -e 'const a=require("node:assert/strict"); const x=new WebAssembly.Instance(new WebAssembly.Module(require("node:fs").readFileSync(process.argv[1])),{}).exports; a.equal(x.main(),42n); a.equal(x.panic_code.value,0)' "$tmp/guest.wasm"
+          git diff --exit-code HEAD --
+          echo NOMINAL_GUEST_RECOVERY_PASS
