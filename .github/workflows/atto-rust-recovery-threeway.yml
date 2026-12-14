@@ -26,14 +26,19 @@ jobs:
             git log -1 --format='SOURCE_HEAD_TREE %H %T' "$sha"
           done
           git checkout --detach -q "$main"
+          echo BASELINE_COMPILER_CHECK
+          base_rc=0
+          CARGO_TARGET_DIR="$root/target" cargo test --locked --lib > "$root/baseline.log" 2>&1 || base_rc=$?
+          tail -n 60 "$root/baseline.log"
+          echo "BASELINE_RC=$base_rc"
           conflicts=0
           while IFS= read -r -d '' path; do
-            old="$(git rev-parse "$base:$path" 2>/dev/null || true)"
-            current="$(git rev-parse "$main:$path" 2>/dev/null || true)"
-            next="$(git rev-parse "$donor:$path" 2>/dev/null || true)"
+            old="$(git rev-parse --verify "$base:$path" 2>/dev/null || true)"
+            current="$(git rev-parse --verify "$main:$path" 2>/dev/null || true)"
+            next="$(git rev-parse --verify "$donor:$path" 2>/dev/null || true)"
             if [[ "$current" == "$next" ]]; then continue; fi
             if [[ "$current" == "$old" ]]; then
-              git checkout "$donor" -- "$path"
+              if [[ -n "$next" ]]; then git checkout "$donor" -- "$path"; else git rm -- "$path"; fi
               echo "CLEAN_DONOR $path"
               continue
             fi
