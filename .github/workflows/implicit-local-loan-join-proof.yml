@@ -1,0 +1,25 @@
+name: Local loan join proof
+on:
+  push:
+    branches: [ci/public-loan-join-8fba5319]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify public source and execute reference proofs
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/corpus"
+          mkdir "$dir"
+          git -C "$dir" init -q
+          GIT_TERMINAL_PROMPT=0 git -C "$dir" -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 8fba5319bf1b007fb57820998a83397bf81b02fb
+          git -C "$dir" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = 8fba5319bf1b007fb57820998a83397bf81b02fb
+          test "$(git -C "$dir" rev-parse HEAD^{tree})" = c60e305587aa1eeae539f90813ff30076c6a3905
+          cd "$dir"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node formal/implicit-local-loan-join-v1.mjs
+          node formal/implicit-local-borrow-bounded-v1.js
+          git diff --exit-code HEAD --
