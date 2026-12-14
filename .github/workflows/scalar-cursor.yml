@@ -1,0 +1,55 @@
+name: Exact public scalar Philox cursor matrix
+on:
+  push:
+    branches: [ci/public-philox-scalar-cursors-20261213]
+permissions:
+  contents: read
+jobs:
+  cursor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: rs
+            head: 6c085abc9af8ef6c047e9820a78fdc6063f15478
+            tree: 52fca707a345a7a23d7f9e50dcdcdfeb44c35b97
+          - backend: llvm
+            head: 0b8c9863eb3d15fc8e287c42d63b857d0ed35c90
+            tree: 2b194ebb2c3b322b9b0a2719ece73036af50c0aa
+          - backend: cranelift
+            head: 6e43b2799d26c842b02fd10a72f820422ef95ba8
+            tree: a97ee62db5edd0f5b20e0561ddcd6a69b409d61f
+          - backend: forge
+            head: cde98b2b52b3121b1b71a4d9e75b49b0907a6f30
+            tree: ddaca0c3c4d33270f4619aa9aba901b151866fd2
+          - backend: wasm
+            head: baef2254d2a21538cd51d1806485f271bc4eeed9
+            tree: ae3dc960bd267419134be7f90081347b3f7ac9b8
+    steps:
+      - name: Fetch exact public compiler head and tree
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        if: matrix.backend == 'cranelift'
+        with:
+          toolchain: '1.99.1'
+      - name: Execute all three actual compiled cursor sequences
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/source"
+          bash tests/run-philox-scalar-cursor.sh | tee "$RUNNER_TEMP/cursor-receipt"
+          grep -Fx 'PHILOX_SCALAR_CURSOR_ALL_PASS words=23 sequences=3' "$RUNNER_TEMP/cursor-receipt"
+          git diff --exit-code HEAD --
