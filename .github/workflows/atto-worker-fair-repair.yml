@@ -1,0 +1,56 @@
+name: Exact public Atto worker and fair scheduler repair
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-worker-fair-repair.yml']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.js, sha: 1f6910e88b4c80482a0f334b695206c11baaba2a, kind: js}
+          - {repo: atto-source.wasm, sha: fe07acb0a8419d228144b67e639409ef04890b58, kind: wasm}
+          - {repo: atto-source.forge, sha: f4140f21d30e7d79e96564ebc9db7ed0139d19fb, kind: scheduler}
+    steps:
+      - name: Execute exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          case "${{ matrix.kind }}" in
+            js)
+              test "$(git hash-object experiments/left_right_metadata_probe.mjs)" = 304f080f1172ce9c86be3332d1976dcfe8a21b50
+              node --version
+              for i in 1 2 3; do
+                timeout 45 node experiments/left_right_metadata_probe.mjs | tee /tmp/probe.log
+                grep -F JS_BUDGET_REPAIR_PASS /tmp/probe.log
+              done ;;
+            wasm)
+              test "$(git hash-object experiments/left_right_metadata_probe.c)" = 73455119b4b00b4695f22c2539ce57559669b239
+              test "$(git hash-object experiments/left_right_metadata_probe.mjs)" = 7fdfd7441b798f6fdc1a0635caf542735276b91e
+              for opt in 0 2; do
+                clang --target=wasm32 -O"$opt" -Wall -Wextra -Werror -matomics -mbulk-memory -nostdlib -Wl,--no-entry,--import-memory,--shared-memory,--initial-memory=262144,--max-memory=262144,--export=__stack_pointer,--export=init,--export=read_snapshot,--export=read_revision,--export=read_value,--export=publish,--export=step,--export=step_budgeted experiments/left_right_metadata_probe.c -o /tmp/probe.wasm
+                for i in 1 2 3; do
+                  timeout 45 node experiments/left_right_metadata_probe.mjs /tmp/probe.wasm | tee /tmp/probe.log
+                  grep -F WASM_BUDGET_REPAIR_PASS /tmp/probe.log
+                done
+              done ;;
+            scheduler)
+              test "$(git hash-object runtime/ActorCooperativeScheduler.hpp)" = 7d180fd4bb5c0d3b9ede5053fd22605b495f7dcf
+              test "$(git hash-object verification/actor_cooperative_scheduler_test.cpp)" = a555953cc344846855e371c34018402c5efed4a1
+              cmake -S . -B /tmp/forge-build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Debug
+              cmake --build /tmp/forge-build --target oresforge_cooperative_actor_scheduler --parallel 2
+              ctest --test-dir /tmp/forge-build -R '^forge_cooperative_actor_scheduler_host_v1$' --no-tests=error -V | tee /tmp/scheduler.log
+              grep -F FORGE_FAIR_METADATA_MAINTENANCE_PASS /tmp/scheduler.log ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
