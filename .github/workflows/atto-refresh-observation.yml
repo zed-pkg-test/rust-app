@@ -1,0 +1,44 @@
+name: Exact public Atto refresh and native observation
+on:
+  pull_request:
+    paths: ['.github/workflows/atto-refresh-observation.yml']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.rs, sha: c27946c3f836b518076752b5045dd3039655042d, file: src/incremental.rs, blob: 4e6587722bce0a5823c789f8f3b8e96eac25cf88, kind: rust}
+          - {repo: atto-source.cranelift, sha: 15155e7a17ee31e2be5c9239363201a9957c9c3a, file: src/main.rs, blob: 7044962d018bee68bf2e597679548b91af82f11b, kind: cranelift}
+          - {repo: atto-platform-conformance, sha: 6e95407557c56f0e49859f18736fafc13cf0f809, file: formal/refresh_union_closure.mjs, blob: f319d3eeb57bc105fc38937a5f53e6cd7ea34f18, kind: model}
+    steps:
+      - name: Execute exact public candidate and verify source receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          mkdir source && cd source && git init -q
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/${{ matrix.repo }}.git "${{ matrix.sha }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object "${{ matrix.file }}")" = "${{ matrix.blob }}"
+          case "${{ matrix.kind }}" in
+            rust)
+              test "$(git hash-object src/left_right_metadata.rs)" = 4d2eb108896babb25b0bb4d5b0b0e0efb26aee7c
+              cargo test --locked --lib incremental::tests:: -- --nocapture | tee /tmp/test.log
+              grep -F RUST_REFRESH_OBSERVATION_PASS /tmp/test.log ;;
+            cranelift)
+              test "$(git hash-object src/left_right_metadata.rs)" = 4d2eb108896babb25b0bb4d5b0b0e0efb26aee7c
+              cargo test --locked --bin orescranelift incremental_object_tests:: -- --nocapture | tee /tmp/test.log
+              grep -F CRANELIFT_OBSERVATION_PASS /tmp/test.log
+              grep -F 'INCREMENTAL_CRANELIFT|actual-aot-guest=42/43|rollback' /tmp/test.log ;;
+            model)
+              node "${{ matrix.file }}" ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
