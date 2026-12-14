@@ -1,0 +1,39 @@
+name: Actual incremental compiler regression exact tree
+on:
+  push:
+    branches: [ci/atto-rust-incremental-recovery-2097-20261213]
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [debug, release]
+    steps:
+      - name: Compile and test exact incremental candidate
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 441f1f3c004713bc177291564c66086ae2f6d5d0
+          git -C "$root/src" checkout --detach FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 441f1f3c004713bc177291564c66086ae2f6d5d0
+          test "$(git rev-parse HEAD^{tree})" = ba097cac10feb20894c162b37ff1e63881a7bb3f
+          test "$(git hash-object tests/incremental_build.rs)" = 86eb1b5b8077d172cb394e38143ba9d117206890
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export CARGO_TARGET_DIR="$root/target"
+          export RUSTFLAGS="-C overflow-checks=yes"
+          flags=()
+          if [[ "$MODE" == release ]]; then flags+=(--release); fi
+          cargo test --locked "${flags[@]}" --test incremental_build -- --nocapture | tee "$root/test"
+          grep -F 'cache_hit_returns_byte_identical_artifact_without_recompiling ... ok' "$root/test"
+          grep -F 'reachable_byte_change_always_invalidates ... ok' "$root/test"
+          git diff --exit-code HEAD --
+          echo "INCREMENTAL_BUILD_PASS $MODE"
