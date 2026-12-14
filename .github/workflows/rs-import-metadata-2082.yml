@@ -13,12 +13,13 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init -q source
-          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git c359a4450b95e6111160f0fe7b89ee6fa236371a
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 9fb227dc01d8140282a40d8aff0de713013853e7
           git -C source checkout --detach FETCH_HEAD
           cd source
-          test "$(git rev-parse HEAD)" = c359a4450b95e6111160f0fe7b89ee6fa236371a
-          test "$(git rev-parse HEAD^{tree})" = 62525ab8335ff110c497ca27f3b0d4b960d7845a
+          test "$(git rev-parse HEAD)" = 9fb227dc01d8140282a40d8aff0de713013853e7
+          test "$(git rev-parse HEAD^{tree})" = 4b84fd8701bde00a9365f99b8409e98f3d628f55
           test "$(git hash-object src/target_syntax.rs)" = 530b31a9a70bb28c0482e8c45a2e34051a4d0be0
+          test "$(git hash-object src/library.rs)" = 395cf3021463848874ef59360a8b438a2c9d1733
           test -z "$(git status --porcelain)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
           rustup toolchain install 1.85.1 --profile minimal
