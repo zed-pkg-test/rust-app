@@ -1,0 +1,107 @@
+name: Public actor pool retirement parity (HOST_ONLY)
+on:
+  push:
+    branches: ['ci/atto-pool-retirement-parity-20261213']
+permissions: {}
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Execute pinned llvm runtime suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 6e5fa3c4dfb7aa3c59c735a8012eccbdc910037c
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 6e5fa3c4dfb7aa3c59c735a8012eccbdc910037c
+          test "$(git rev-parse HEAD^{tree})" = 78e62fb95f0dec906f1c4a2ea950a5b74598dc2b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for cc in g++ clang++; do
+            for suite in actor_pooled_io_release_v1_test actor_pooled_association_test pool_retirement_registry_v1_test actor_pooled_composition_test; do
+              "$cc" -std=c++17 -O1 -g -pthread -Wall -Wextra -Wpedantic -Werror -UNDEBUG -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -Isrc/main/cpp/oreslang/runtime "tests/$suite.cpp" -o "$root/check"
+              ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 timeout 90 "$root/check"
+              echo "POOL_SUITE_PASS $cc $suite"
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Execute pinned js runtime suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git d2a3810259165f0f3773ffce22f7ff9535364beb
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = d2a3810259165f0f3773ffce22f7ff9535364beb
+          test "$(git rev-parse HEAD^{tree})" = 8c4cc0a31479366da68f65324009e2b3a629a499
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/actor-pooled-io-v1.mjs)" = 0c90759242d751c5da19606e4cb0d0aaf63a021b
+          test "$(git hash-object tests/actor-pooled-io-association-v1.test.mjs)" = 200ee9459bcd04361b71f2c1698eb028c9ea5ca2
+          timeout 120 node --test tests/actor-pooled-io-{association-v1,release-v1,close-v1,v1}.test.mjs tests/pool-retirement-registry-v1.test.mjs tests/actor-retirement-ledger-v1.test.mjs
+          test -z "$(git status --porcelain --untracked-files=all)"
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Execute pinned wasm runtime suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git 12607d76221eedeb935140bf706bd9edcfa1666d
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = 12607d76221eedeb935140bf706bd9edcfa1666d
+          test "$(git rev-parse HEAD^{tree})" = 93892851990a26224529200ab7302ed4c5ca6ed0
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object src/actor-pooled-io-v1.mjs)" = 0c90759242d751c5da19606e4cb0d0aaf63a021b
+          test "$(git hash-object tests/actor-pooled-io-association-v1.test.mjs)" = 200ee9459bcd04361b71f2c1698eb028c9ea5ca2
+          timeout 120 node --test tests/actor-pooled-io-{association-v1,release-v1,close-v1,v1}.test.mjs tests/pool-retirement-registry-v1.test.mjs tests/actor-retirement-ledger-v1.test.mjs
+          test -z "$(git status --porcelain --untracked-files=all)"
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Execute pinned java runtime suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          git init -q "$root/src"
+          git -C "$root/src" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git cc4e94f5c1a7a79d11857343f32224f539a4f576
+          git -C "$root/src" checkout --detach -q FETCH_HEAD
+          cd "$root/src"
+          test "$(git rev-parse HEAD)" = cc4e94f5c1a7a79d11857343f32224f539a4f576
+          test "$(git rev-parse HEAD^{tree})" = 0b0dc1420fb3040459c8f979cc00f377bfbc4d52
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mkdir "$root/classes"
+          javac -Xlint:all -Werror -d "$root/classes" src/main/java/dev/oreslang/runtime/{ActorRetirementLedgerV1,ActorPooledIoV1,PoolRetirementRegistryV1}.java tests/{ActorPooledIoReleaseV1Smoke,ActorPooledAssociationSmoke,PoolPhysicalTailV1Smoke,PoolRetirementRegistryV1Smoke,ActorPooledCompositionSmoke,ActorPooledIoV1Smoke,ActorPooledIoCloseV1Smoke}.java
+          for suite in ActorPooledIoReleaseV1Smoke ActorPooledAssociationSmoke PoolPhysicalTailV1Smoke PoolRetirementRegistryV1Smoke ActorPooledCompositionSmoke ActorPooledIoV1Smoke ActorPooledIoCloseV1Smoke; do
+            timeout 90 java -cp "$root/classes" "dev.oreslang.runtime.$suite"
+            echo "POOL_SUITE_PASS $suite"
+          done
+          for suite in PoolPhysicalTailV1Smoke PoolRetirementRegistryV1Smoke; do
+            timeout 90 java -Xint -cp "$root/classes" "dev.oreslang.runtime.$suite"
+            echo "POOL_SUITE_PASS interpreted $suite"
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
