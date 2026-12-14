@@ -1,0 +1,47 @@
+name: Atto Forge closed continuation retirement
+on:
+  push:
+    branches: [ci/atto-forge-closed-retirement-20261213]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.forge.git
+          git fetch --depth=1 origin 6138d8adcaa0ca78b0b0d93d3fde1d5304543acd
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6138d8adcaa0ca78b0b0d93d3fde1d5304543acd
+          test "$(git rev-parse 'HEAD^{tree}')" = f27fec788b654ef850fa0fccb4536b0f65506f8d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute source-owned native and SMT gate
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/closed_retirement_refinement.cpp)" = 2d2ed0175b95af6ce3676547fa2b8b03db2bd177
+          test "$(git hash-object shared/oreslang/runtime/NativeSelectContinuationFence.hpp)" = 480dab87102aaf7ca422f80f017a2fcd294652a5
+          for cxx in g++ clang++; do
+            for mode in optimized sanitized; do
+              flags=(-O2)
+              if [ "$mode" = sanitized ]; then flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all); fi
+              "$cxx" -std=c++20 -pthread -Wall -Wextra -Wpedantic -Werror "${flags[@]}" -Ishared tests/closed_retirement_refinement.cpp -o "$RUNNER_TEMP/closed-retirement"
+              timeout 120 "$RUNNER_TEMP/closed-retirement" > "$RUNNER_TEMP/$mode.out" 2> "$RUNNER_TEMP/$mode.err"
+              test ! -s "$RUNNER_TEMP/$mode.err"
+              printf '%s\n' 'CLOSED_RETIREMENT_PASS words=40000 steps=160000 zero=51027 concurrent_rounds=64' | diff - "$RUNNER_TEMP/$mode.out"
+              cat "$RUNNER_TEMP/$mode.out"
+            done
+          done
+          test "$(git hash-object verification/formal/closed-lease-retirement.smt2)" = 942914afb71047b615347796f9acf2c64c50dc02
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 verification/formal/closed-lease-retirement.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat sat sat | diff - "$RUNNER_TEMP/proof.out"
+          cat "$RUNNER_TEMP/proof.out"
+          git diff --exit-code HEAD
