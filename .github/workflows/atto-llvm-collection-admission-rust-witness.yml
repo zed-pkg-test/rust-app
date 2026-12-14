@@ -16,10 +16,10 @@ jobs:
           mkdir "$RUNNER_TEMP/llvm"
           cd "$RUNNER_TEMP/llvm"
           git init -q
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git f41bfc0bd4a0b3d76a406eb0fb6e048895ca66d6
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git b2aba05c00f1480067c7c8b52b948633580abe38
           git checkout -q --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = f41bfc0bd4a0b3d76a406eb0fb6e048895ca66d6
-          test "$(git rev-parse HEAD^{tree})" = 1c2ec11b3a96055028bb6d55847d12e3c444b382
+          test "$(git rev-parse HEAD)" = b2aba05c00f1480067c7c8b52b948633580abe38
+          test "$(git rev-parse HEAD^{tree})" = a3b56027d96061a0b90c0e073e9e5f40fe554e2f
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Prepare compiler toolchain
         run: |
@@ -34,6 +34,7 @@ jobs:
           cmake --build "$RUNNER_TEMP/llvm-build" --target oreslang-llvmc atto-native-typed-collection-admission-build --parallel 2
           ctest --test-dir "$RUNNER_TEMP/llvm-build" -R '^native_typed_collection_field_admission$' --no-tests=error --output-on-failure -V
       - name: Verify candidate adds no Python and source unchanged
+        if: always()
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/llvm"
