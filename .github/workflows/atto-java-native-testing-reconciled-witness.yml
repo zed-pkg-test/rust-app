@@ -16,10 +16,10 @@ jobs:
           mkdir "$RUNNER_TEMP/java"
           cd "$RUNNER_TEMP/java"
           git init -q
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 04f5ea027d4d182d11aa9ac85b754ea502b7013b
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.extraheader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git b993fe3de90bd432e457c14eaafff8902ea9fae8
           git checkout -q --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 04f5ea027d4d182d11aa9ac85b754ea502b7013b
-          test "$(git rev-parse HEAD^{tree})" = 5281ffef37b48fdc0d49ce8ebdfd65de528f9db1
+          test "$(git rev-parse HEAD)" = b993fe3de90bd432e457c14eaafff8902ea9fae8
+          test "$(git rev-parse HEAD^{tree})" = 985e36328809ba467a02c89a9b187202cb8bc025
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
         with:
@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/java"
-          mvn -B -ntp -Dtest=NativeTestingFrameworkTest,ConcurrencyTestCommandTest,OwnershipBangAliasesTest,BorrowParameterBindingDistinctionTest,BorrowedProjectionOwnedEscapeTest,HeapContainerBorrowParityTest test
+          mvn -B -ntp -Dtest=NativeTestingFrameworkTest,ConcurrencyTestCommandTest,OwnershipBangAliasesTest,BorrowParameterBindingDistinctionTest,BorrowedProjectionOwnedEscapeTest,HeapContainerBorrowParityTest,CallableSemanticsTest,ProperTailCallTest,AsyncAwaitLanguageTest,FutureCompositionLanguageTest,DirectCallableAwaitGuestTest,BorrowedOperandSuspensionAuditTest test
       - name: Verify source tree remained intact
         if: always()
         run: |
