@@ -53,7 +53,37 @@ jobs:
           z3 --version
           prove() {
             file="$1"; shift
-            z3 -smt2 "$file" | tee "$RUNNER_TEMP/actual"
+            z3 -smt2 "$file" | tee "$RUNNER_TEMP/raw"
+            grep -E '^(sat|unsat|unknown)
+            printf '%s\n' "$@" > "$RUNNER_TEMP/expected"
+            diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          }
+          prove contracts/v1/philox_coordinate_proof.smt2 unsat unsat unsat unsat unsat sat sat sat
+          prove contracts/v1/philox_stream_proof.smt2 unsat unsat unsat unsat sat sat
+          prove contracts/v1/philox_cursor_full_width.smt2 unsat unsat unsat unsat sat sat
+          prove contracts/v1/philox_jvm_word_proof.smt2 unsat unsat unsat sat sat
+          git diff --exit-code HEAD --
+      - name: Execute previously qualified JS guest and verify canonical source prefix
+        if: matrix.cc == 'gcc' && matrix.opt == 2
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/js"
+          cd "$RUNNER_TEMP/js"
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 00eb29a53ec300076d53955287278dcea7f427a7
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 00eb29a53ec300076d53955287278dcea7f427a7
+          test "$(git rev-parse 'HEAD^{tree}')" = 8c4cc0a31479366da68f65324009e2b3a629a499
+          test "$(git hash-object tests/fixtures/philox-word-at-v1.atto)" = 87e0e295357af9839ed45a8fa628abdfa2930495
+          cmp -n "$(wc -c < "$RUNNER_TEMP/source/stdlib/core/random_philox.atto")" "$RUNNER_TEMP/source/stdlib/core/random_philox.atto" tests/fixtures/philox-word-at-v1.atto
+          node --test tests/random-u32-map-guest.test.mjs | tee "$RUNNER_TEMP/receipt"
+          grep -Fx '# PHILOX_WORD_AT_GUEST_PASS cases=26' "$RUNNER_TEMP/receipt"
+          grep -Fx '# pass 2' "$RUNNER_TEMP/receipt"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/receipt"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/receipt"
+          git diff --exit-code HEAD --
+          echo EXACT_CANONICAL_PHILOX_PREFIX_GUEST_PASS
+ "$RUNNER_TEMP/raw" > "$RUNNER_TEMP/actual"
             printf '%s\n' "$@" > "$RUNNER_TEMP/expected"
             diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
           }
