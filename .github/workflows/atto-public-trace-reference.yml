@@ -1,0 +1,37 @@
+name: Public Atto trace reference qualification
+on:
+  push:
+    branches: ['ci/atto-public-trace-reference-20261213']
+permissions: {}
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check exact public revisions and standalone reference tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          rustc --version
+          for head in 22744bcf7a70c7c8f296f3661b57b95c2508bca0 fd3945326744a6269544cc9bf5086262df7297f6; do
+            dir="$root/$head"
+            git init -q "$dir"
+            git -C "$dir" -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git "$head"
+            git -C "$dir" checkout --detach -q FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$head"
+            echo "SOURCE_HEAD_TREE $head $(git -C "$dir" rev-parse HEAD^{tree})"
+            test "$(git -C "$dir" hash-object --no-filters tests/actor_trace_evidence_model.rs)" = 2cdb72e90a57bbc4369d91b93d6ebec47896b7ae
+            test "$(git -C "$dir" hash-object --no-filters tests/actor_trace_typed_lifecycle_model.rs)" = 58ddc0efa54b10813390d4ffad23e3e4a4e4d25c
+            test "$(git -C "$dir" hash-object --no-filters contracts/actor-trace-v2.json)" = 732cf613c10a49bc75280f31ecfe6559614d4702
+            for opt in 0 3; do
+              for model in actor_trace_evidence_model actor_trace_typed_lifecycle_model; do
+                rustc --edition=2021 --test -C opt-level="$opt" "$dir/tests/$model.rs" -o "$root/test"
+                timeout 120s "$root/test" --nocapture
+              done
+            done
+            test -z "$(git -C "$dir" status --porcelain --untracked-files=all)"
+          done
+          echo PUBLIC_TRACE_REFERENCE_ONLY_PASS
