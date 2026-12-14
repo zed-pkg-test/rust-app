@@ -13,8 +13,8 @@ jobs:
       matrix:
         include:
           - backend: js
-            head: 2b97e6acd4cfa709cf68585de4828eadba2d3eaf
-            tree: 7ef8477e1601f23a4f72b2358629972af859fd35
+            head: 0d69630f6cc706d1158c48b4ecf6ad8286f7ce40
+            tree: 6b1fcdf26edd1cd3f01cf6d16d912483c433558a
           - backend: java
             head: 0993b2026563910ed2084107a705067d4da0679a
             tree: a996354c5ae8bd3575e39474207d7eef3670d296
@@ -47,7 +47,7 @@ jobs:
           cd "$RUNNER_TEMP/source"
           case "$BACKEND" in
             js)
-              test "$(git hash-object tests/fixtures/philox-local-cursor.atto)" = 96543be87abd74f9377702f2732d6335765486ca
+              test "$(git hash-object tests/fixtures/philox-local-cursor.atto)" = 5c835283e10273bd4dcd2161cd00fd188d50f594
               node --test tests/philox-local-cursor.test.mjs | tee "$RUNNER_TEMP/receipt"
               grep -Fx '# PHILOX_LOCAL_CURSOR_GUEST_PASS words=23 sequences=3' "$RUNNER_TEMP/receipt"
               grep -Fx '# pass 1' "$RUNNER_TEMP/receipt"
