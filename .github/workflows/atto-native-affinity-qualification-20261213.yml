@@ -1,0 +1,51 @@
+name: Atto native carrier affinity proof and execution
+on:
+  push:
+    branches: [ci/atto-native-affinity-qualification-20261213]
+permissions:
+  contents: read
+jobs:
+  java-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch and verify exact public Java integration
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.java.git
+          git fetch --depth=1 origin 0e754a7cce345d37b378e0020eeff9305e2b12d5
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 0e754a7cce345d37b378e0020eeff9305e2b12d5
+          test "$(git rev-parse 'HEAD^{tree}')" = e6b0260a54a5196d6330aaba9520a5c9f0498cfa
+          test "$(git hash-object src/main/c/oresthread.c)" = 2023e3ed713b18682ab5ae10b2bc23ffbe194f02
+          test "$(git hash-object src/test/c/affinity_mask_test.c)" = 1a4ac8dd4c8f02f35b5acccd734515840fcb97b0
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Execute complete JNI C translation unit with wrapped syscalls
+        working-directory: source
+        run: |
+          set -euo pipefail
+          JDK=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")
+          for compiler in gcc clang; do
+            flags=(-O2 -DNDEBUG)
+            if [ "$compiler" = clang ]; then
+              flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all)
+            fi
+            "$compiler" -std=c11 "${flags[@]}" -Wall -Wextra -Werror -I"$JDK/include" -I"$JDK/include/linux" -pthread src/main/c/oresthread.c src/test/c/affinity_mask_test.c -Wl,--wrap=sched_getaffinity,--wrap=sched_setaffinity -o "$RUNNER_TEMP/affinity-$compiler"
+            "$RUNNER_TEMP/affinity-$compiler" | tee "$RUNNER_TEMP/affinity-$compiler.out"
+            grep -Fx 'AFFINITY_MASK_PASS mask_cpu_cases=2048 error_controls=3' "$RUNNER_TEMP/affinity-$compiler.out"
+          done
+      - name: Verify 1024-bit mask safety proof and defect witnesses
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/ExactMaskFastPath.smt2)" = a6042743f1e896804e0fc62e4c68033e30996f0d
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          timeout 60s z3 -smt2 formal/ExactMaskFastPath.smt2 > "$RUNNER_TEMP/proof.out" 2> "$RUNNER_TEMP/proof.err"
+          test ! -s "$RUNNER_TEMP/proof.err"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof.out"
+          cat "$RUNNER_TEMP/proof.out"
+          echo EXACT_MASK_PROOF_PASS unsat=6 sat=3
+          test -z "$(git status --porcelain --untracked-files=all)"
