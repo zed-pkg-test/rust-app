@@ -1,0 +1,128 @@
+name: Exact public Atto RNG qualification
+on:
+  push:
+    branches: [ci/public-philox-20261213-v1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: js
+            head: 00eb29a53ec300076d53955287278dcea7f427a7
+            tree: 8c4cc0a31479366da68f65324009e2b3a629a499
+          - backend: rs
+            head: ce4e67b45b84ff7835de3955fec65f8c144e808d
+            tree: 4a05cdf24ba0a56432846ba7841052536a72caad
+          - backend: cranelift
+            head: d720b74b90f3a42d6cdecbb0384237c1807cf42d
+            tree: d56aff2813dedf1fb20f3dcb8302a40cf040360e
+          - backend: llvm
+            head: 7058f38482a9554402083ae89c1e8f63edcbb195
+            tree: 7e284e6fd37188e7f3cb585ef91ded19e7298d78
+          - backend: forge
+            head: f61f1a5a680e212e37f519ec800c022a79cf4423
+            tree: db962aa5ad9b861f910756b44fe510e4a6df2e29
+    steps:
+      - name: Anonymous public checkout and exact identity check
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD_SHA: ${{ matrix.head }}
+          TREE_SHA: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init "$RUNNER_TEMP/public-compiler"
+          cd "$RUNNER_TEMP/public-compiler"
+          git -c credential.helper= -c http.extraHeader= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE_SHA"
+          test "$(git hash-object tests/fixtures/philox-word-at-v1.atto)" = 87e0e295357af9839ed45a8fa628abdfa2930495
+          if [ "$BACKEND" != forge ]; then
+            test "$(git hash-object tests/fixtures/random-u32-map-guest-v1.atto)" = 78d3541c39677d2e67fbb63eb150a30c8706c09b
+          fi
+          printf 'PUBLIC_SOURCE_HEAD_TREE %s %s\n' "$HEAD_SHA" "$TREE_SHA"
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        if: matrix.backend == 'cranelift'
+        with:
+          toolchain: '1.99.1'
+      - name: Execute exact public compiler guests
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/public-compiler"
+          case "$BACKEND" in
+            js)
+              node --test tests/random-u32-map-guest.test.mjs | tee "$RUNNER_TEMP/receipt"
+              grep -Fx '# RANDOM_U32_MAP_GUEST_PASS cases=14' "$RUNNER_TEMP/receipt"
+              grep -Fx '# PHILOX_WORD_AT_GUEST_PASS cases=26' "$RUNNER_TEMP/receipt"
+              grep -Fx '# pass 2' "$RUNNER_TEMP/receipt"
+              grep -Fx '# fail 0' "$RUNNER_TEMP/receipt"
+              grep -Fx '# skipped 0' "$RUNNER_TEMP/receipt"
+              ;;
+            rs)
+              rustc --version
+              cargo test --locked --test random_u32_map_guest -- --nocapture | tee "$RUNNER_TEMP/receipt"
+              grep -Fx 'RANDOM_U32_MAP_GUEST_PASS cases=14' "$RUNNER_TEMP/receipt"
+              grep -Fx 'PHILOX_WORD_AT_GUEST_PASS cases=26' "$RUNNER_TEMP/receipt"
+              grep -F 'test result: ok. 2 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/receipt"
+              ;;
+            cranelift)
+              cargo build --locked --bin orescranelift
+              for fixture in random-u32-map-guest-v1 philox-word-at-v1; do
+                test "$(timeout 30s target/debug/orescranelift run "tests/fixtures/$fixture.atto")" = 42
+              done
+              ;;
+            llvm)
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends clang llvm-dev cmake ninja-build rustc nodejs
+              cmake -G Ninja -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DLLVM_DIR="$(llvm-config --cmakedir)"
+              cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc oreslang-no-gc-ir-audit-build --parallel 2
+              export ORESLANG_LLVMC="$RUNNER_TEMP/build/oreslang-llvmc"
+              export ORES_NO_GC_IR_AUDIT="$RUNNER_TEMP/build/oreslang-no-gc-ir-audit"
+              for level in 0 2; do
+                export ORESLANG_LLVM_AOT_OPT_LEVEL="$level"
+                for fixture in random-u32-map-guest-v1 philox-word-at-v1; do
+                  bin="$RUNNER_TEMP/$fixture-O$level"
+                  test ! -e "$bin"
+                  bash scripts/compile-aot.sh "tests/fixtures/$fixture.atto" "$bin"
+                  test -s "$bin" && test -x "$bin"
+                  result=0
+                  timeout 30s "$bin" || result=$?
+                  test "$result" = 42
+                done
+              done
+              ;;
+            forge)
+              cmake -S . -B "$RUNNER_TEMP/build" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+              cmake --build "$RUNNER_TEMP/build" --target oresforge --parallel 2
+              "$RUNNER_TEMP/build/oresforge" emit-call-asm x86_64 "$PWD/tests/fixtures/philox-word-at-v1.atto" > "$RUNNER_TEMP/guest.s"
+              test -s "$RUNNER_TEMP/guest.s"
+              cat > "$RUNNER_TEMP/driver.c" <<'EOF'
+          #include <stdint.h>
+          struct outcome { int64_t value; uint64_t tag,effect; };
+          extern void oresforge_entry_effect(struct outcome*);
+          int main(void) {
+              struct outcome o={0,1,1};
+              oresforge_entry_effect(&o);
+              return o.value!=42 || o.tag || o.effect;
+          }
+          EOF
+              cc -c "$RUNNER_TEMP/guest.s" -o "$RUNNER_TEMP/guest.o"
+              test -z "$(nm -u "$RUNNER_TEMP/guest.o")"
+              for opt in 0 2; do
+                cc -std=c11 "-O$opt" "$RUNNER_TEMP/driver.c" "$RUNNER_TEMP/guest.o" -o "$RUNNER_TEMP/guest-O$opt"
+                timeout 30s "$RUNNER_TEMP/guest-O$opt"
+              done
+              ;;
+            *) exit 1 ;;
+          esac
+          git diff --exit-code HEAD --
+          echo "EXACT_PUBLIC_RNG_GUEST_PASS backend=$BACKEND"
