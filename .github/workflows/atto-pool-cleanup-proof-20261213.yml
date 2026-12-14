@@ -1,0 +1,62 @@
+name: Atto native pool and cleanup proof replay
+on:
+  push:
+    branches: [ci/atto-pool-cleanup-proof-20261213]
+permissions:
+  contents: read
+jobs:
+  pool:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-source.llvm.git
+          git fetch --depth=1 origin 4aa2998464b6b7fb44ae849cf6fa85defba86974
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4aa2998464b6b7fb44ae849cf6fa85defba86974
+          test "$(git rev-parse 'HEAD^{tree}')" = 5426c22ac03a15eb07a03a5b819d3a0aaf6f3ae5
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Run exact tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          for cc in g++ clang++; do
+            flags=(-O2)
+            if [[ "$cc" == clang++ ]]; then flags=(-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all); fi
+            "$cc" -std=c++20 "${flags[@]}" -Wall -Wextra -Werror -pthread -Isrc/main/cpp/oreslang/runtime tests/actor_pooled_io_release_v1_test.cpp -o "$RUNNER_TEMP/pool"
+            "$RUNNER_TEMP/pool" | tee "$RUNNER_TEMP/pool.out"
+            grep -Fx 'NATIVE_POOL_ASSOCIATION_PASS|cases=128|aba=1' "$RUNNER_TEMP/pool.out"
+            grep -Fx 'NATIVE_POOL_RELEASE_PASS|cases=256' "$RUNNER_TEMP/pool.out"
+          done
+          git diff --exit-code HEAD
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin https://github.com/atto-lang/atto-platform-conformance.git
+          git fetch --depth=1 origin 10c3bb6087c65817d35f9fcaaca90f43f4ba8641
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 10c3bb6087c65817d35f9fcaaca90f43f4ba8641
+          test "$(git rev-parse 'HEAD^{tree}')" = 7b66346cd2058f5ba560db7dad2805edc6337e3b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+      - name: Run exact tests
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git hash-object formal/caller-trap-cleanup-arbitration-v1.mjs)" = 7f630404073e47d181281b368d20aac3d6c56fef
+          for mode in default jitless; do
+            flags=()
+            if [[ "$mode" == jitless ]]; then flags=(--jitless); fi
+            node "${flags[@]}" formal/caller-trap-cleanup-arbitration-v1.mjs | tee "$RUNNER_TEMP/cleanup.json"
+            node -e 'const x=require(process.argv[1]); if(x.cases!==15552||x.mutants_detected!==10||x.guest_executions!==0)process.exit(1)' "$RUNNER_TEMP/cleanup.json"
+          done
+          git diff --exit-code HEAD
