@@ -92,15 +92,15 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
           mkdir source && cd source && git init -q
-          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git ea0b5a5b5b73bf1066aaf81e845c0e7f52c00774
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 4cf59047f8a9474e6d1c24dda8d8dda6bc781bf6
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = ea0b5a5b5b73bf1066aaf81e845c0e7f52c00774
+          test "$(git rev-parse HEAD)" = 4cf59047f8a9474e6d1c24dda8d8dda6bc781bf6
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
-          test "$(git hash-object formal/left_right_observation_induction.smt2)" = 9d5e7c3e31acd368d1007d85b528b77d0c19951e
+          test "$(git hash-object formal/left_right_observation_induction.smt2)" = b796615c0ac8655d7e5a6ecf39ec720790c4add9
           sudo apt-get update
           sudo apt-get install -y z3
           actual="$(timeout 30 z3 -smt2 formal/left_right_observation_induction.smt2)"
           printf '%s\n' "$actual"
-          test "$(printf '%s\n' "$actual" | paste -sd ' ' -)" = 'unsat sat sat unsat unsat unsat unsat sat sat sat'
+          test "$(printf '%s\n' "$actual" | paste -sd ' ' -)" = 'unsat sat sat sat unsat unsat unsat unsat sat sat sat'
           git diff --exit-code
           git log -1 --format='EXECUTED_HEAD_TREE %H %T'
