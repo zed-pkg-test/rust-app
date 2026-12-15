@@ -1,0 +1,81 @@
+name: Atto NET six native guests and Java dependency retry
+on:
+  push:
+    branches: ['ci/atto-net1227-java3879-20261215']
+permissions: {}
+jobs:
+  qualify:
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [java, net]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Fetch and verify public source
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          case "$LANE" in
+            java) repo=atto-source.java; sha=3be79a2fc762353a41b14e21934a1a5b5dee5173; tree=1c5073052d0f5fe6386f8e3a6efefda8f9735c8c ;;
+            net) repo=atto-source.net; sha=71435409688952059a0fc50229b5050c3817269e; tree=266debd4ef50f2b8f52450dbc2739e36d4aea122 ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags "https://github.com/atto-lang/$repo.git" "$sha"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = "$sha"
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = "$tree"
+          git -C "$RUNNER_TEMP/source" log -1 --format='%H %T'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        if: matrix.lane == 'java'
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - name: Java actual compiler differential and rollback
+        if: matrix.lane == 'java'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          java --version
+          export EXPECTED_HEAD=3be79a2fc762353a41b14e21934a1a5b5dee5173
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess, textwrap
+          s=Path('.github/workflows/incremental-clean-build-history.yml').read_text().splitlines()
+          i=s.index('      - name: Execute clean-build differential and rollback regressions')
+          i=s.index('        run: |',i)+1
+          body=[]
+          while i<len(s) and (s[i].startswith('          ') or not s[i].strip()):
+              body.append(s[i]); i+=1
+          subprocess.run(['bash','-euo','pipefail','-c',textwrap.dedent('\n'.join(body))],check=True)
+          PY
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.lane == 'net'
+        with:
+          dotnet-version: '10.0.x'
+      - name: NET exact source-local native AOT qualification
+        if: matrix.lane == 'net'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          dotnet --info
+          python - <<'PY'
+          import pathlib, subprocess, textwrap
+          lines=pathlib.Path('.github/workflows/compiler-cache-key.yml').read_text().splitlines()
+          marker='      - name: Compile production compiler and execute cache key tests'
+          assert lines.count(marker)==1
+          i=lines.index(marker)+1
+          assert lines[i]=='        run: |'
+          i+=1
+          body=[]
+          while i<len(lines) and (lines[i].startswith('          ') or not lines[i].strip()):
+              body.append(lines[i])
+              i+=1
+          assert body
+          subprocess.run(['bash','-euo','pipefail','-c',textwrap.dedent('\n'.join(body))],check=True)
+          PY
+          git diff --exit-code HEAD --
