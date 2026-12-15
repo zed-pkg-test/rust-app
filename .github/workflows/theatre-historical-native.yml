@@ -1,24 +1,28 @@
-name: Theatre external historical roster anchor
+name: Theatre committed membership prefix formal qualification
 on:
   push:
-    branches: ['ci/theatre-external-anchor-4fe4bfc']
+    branches: ['ci/theatre-joint-committed-prefix-e91930c']
 permissions:
   contents: read
 jobs:
-  model:
+  proof:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-platform-conformance
-          ref: 4fe4bfccc3d5aa137e917d0b495a03b7f1310e23
+          ref: e91930c298f35b9dc957630499856d354894b705
           persist-credentials: false
-      - name: Exact source model and negative controls
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Exact public source and proof transcript
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "4fe4bfccc3d5aa137e917d0b495a03b7f1310e23"
-          test "$(git rev-parse HEAD^{tree})" = "df9c0f0b7d76ace7abe2b08907414f71c87007e8"
-          test "$(git hash-object formal/theatre-external-roster-anchor.mjs)" = "8ed6a7af427dea98f6bf9f4ed0db884416ffab1f"
-          node formal/theatre-external-roster-anchor.mjs
-          node --jitless formal/theatre-external-roster-anchor.mjs
+          test "$(git rev-parse HEAD)" = e91930c298f35b9dc957630499856d354894b705
+          test "$(git rev-parse HEAD^{tree})" = 6762902c9f3a63da95623436d4a4ca31729f00de
+          node formal/theatre-joint-committed-prefix.mjs
+          node --jitless formal/theatre-joint-committed-prefix.mjs
+          z3 -version
+          z3 -T:30 -smt2 formal/TheatreJointCommittedPrefixInduction.smt2 | tee /tmp/proof
+          { for i in {1..8}; do echo unsat; done; for i in {1..5}; do echo sat; done; } > /tmp/expected
+          diff -u /tmp/expected /tmp/proof
