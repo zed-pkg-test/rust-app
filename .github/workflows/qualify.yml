@@ -1,0 +1,64 @@
+name: Theatre committed-effect JS Wasm Cranelift
+on:
+  push:
+    branches: ['ci/theatre-effect-reconciled-js-wasm-cranelift-20261215']
+permissions:
+  contents: read
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: Normal and JITless verification
+        run: |
+          set -euo pipefail
+          for f in committed-effect-proof-v1 settled-outbox-v1; do
+            node verification/theatre-durable/$f.mjs
+            node --jitless verification/theatre-durable/$f.mjs
+          done
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: Real Wasm O0 and O3
+        run: |
+          set -euo pipefail
+          cd verification/theatre-committed-effect
+          for opt in 0 3; do
+            clang --target=wasm32 -std=c17 -Wall -Wextra -Werror -pedantic -O"$opt" -ffreestanding -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=effect_input -Wl,--export=effect_message -Wl,--export=effect_encode -Wl,--export=effect_gate -Wl,--export-memory effect.c -o "$RUNNER_TEMP/effect.wasm"
+            node test.mjs "$RUNNER_TEMP/effect.wasm"
+          done
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: Full host Rust crate debug and release
+        run: |
+          set -euo pipefail
+          cd verification/theatre-transaction-binding
+          cargo test -- --nocapture
+          cargo test --locked --release -- --nocapture

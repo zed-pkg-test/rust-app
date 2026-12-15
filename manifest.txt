@@ -1,0 +1,10 @@
+2192837a18190a8d101fe7188fe1d7da3d68b4f6  verification/theatre-durable/committed-effect-proof-v1.mjs
+c086a39eecc97537dd6966e1cf7bd9c03ea28a0f  verification/theatre-durable/settled-outbox-v1.mjs
+2f289726413593d2cf411f8a6d427cf4cebab135  verification/theatre-committed-effect/effect.c
+083d4a9da4987c4c6e66776760bbf10bee619db8  verification/theatre-committed-effect/test.mjs
+aa98634461903c5b5dace3700acb702e426bd355  verification/theatre-transaction-binding/Cargo.toml
+9d78ca59a9c05f4458f917927ce9c192561a667b  verification/theatre-transaction-binding/src/lib.rs
+53e4c3b3eb33716c2c8801188b66690191786dc0  verification/theatre-transaction-binding/src/signed_prepare.rs
+94c27fb76609abbf7dc4feca9f311ac11c8cb1c6  verification/theatre-transaction-binding/src/voter.rs
+350a805ae4abf10ba58042e6db5cd3901b0fee40  verification/theatre-transaction-binding/src/voter/durable_acceptor.rs
+1fd872273acb89f4d28d97d2738616352731f4d4  verification/theatre-transaction-binding/tests/committed_effect_proof.rs
