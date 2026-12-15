@@ -12,22 +12,10 @@ jobs:
         include:
           - lane: raft
             repo: atto-common-source
-            sha: bee1e8406572247ce6a0f8ba65e9931859361c7e
-          - lane: rust
-            repo: atto-source.rs
-            sha: d29e0970eb87c8ced5ad2b8665c0e94dba39c4ab
-          - lane: cranelift
-            repo: atto-source.cranelift
-            sha: a9d1a6a14aea6819b46ef0c378c2bf2e0d2e3ee7
-          - lane: js
-            repo: atto-source.js
-            sha: d24c255239b72976f12a0928114e6a4ea867d4f3
-          - lane: wasm
-            repo: atto-source.wasm
-            sha: a90da17804b9531ae7c980d0d74fd38dfd637346
+            sha: 262b5c36ae5b8a2817797031e53701282fb26496
           - lane: model
             repo: atto-platform-conformance
-            sha: 6714449668e57b6f40465a7a1fd99238979fdfdd
+            sha: 686e6a59e6443c0e039fb1508339b2d166b8c11f
     steps:
       - name: Fetch exact public source without credentials
         env:
