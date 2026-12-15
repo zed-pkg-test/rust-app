@@ -1,0 +1,21 @@
+name: Historical effect roster model
+on:
+  push:
+    branches: ['ci/theatre-historical-roster-2208-20261215']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact model and deterministic execution
+        run: |
+          set -euo pipefail
+          test "$(git hash-object --no-filters formal/theatre-historical-effect-roster.mjs)" = "0ff1d6161fee295be59a9ca694ceb9de365fa791"
+          node formal/theatre-historical-effect-roster.mjs > "$RUNNER_TEMP/normal"
+          node --jitless formal/theatre-historical-effect-roster.mjs > "$RUNNER_TEMP/jitless"
+          diff -u "$RUNNER_TEMP/normal" "$RUNNER_TEMP/jitless"
+          cat "$RUNNER_TEMP/normal"
