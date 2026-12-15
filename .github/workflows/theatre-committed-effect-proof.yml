@@ -1,0 +1,98 @@
+name: Theatre committed effect proof parity
+on: [push]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: raft
+            repo: atto-common-source
+            sha: 039b2fadea572fc091e66603bbf2640f6e57b1ce
+          - lane: java
+            repo: atto-source.java
+            sha: d75c5ad2657a7e7b40f5f2c371fa3204f314f93d
+          - lane: llvm
+            repo: atto-source.llvm
+            sha: cf3b63951de3090ef7aa6287837a95e9b056a2d3
+          - lane: forge
+            repo: atto-source.forge
+            sha: 76c3e3f7a821c45e7cce8f3a18f5baa2c3292a86
+          - lane: net
+            repo: atto-source.net
+            sha: 6cceb708841bb4425c287e6611c280fbd4ad61a0
+          - lane: model
+            repo: atto-platform-conformance
+            sha: 1364b297e8ec6f22e8c3129a4390369241382db1
+    steps:
+      - name: Fetch exact public source without credentials
+        env:
+          SOURCE: ${{ matrix.repo }}
+          EXPECTED: ${{ matrix.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/$SOURCE.git "$EXPECTED"
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = "$EXPECTED"
+          git -C src fsck --no-dangling
+          echo SOURCE_HEAD_TREE "$(git -C src rev-parse HEAD)" "$(git -C src rev-parse 'HEAD^{tree}')"
+      - name: Raft durable committed-effect authority
+        if: matrix.lane == 'raft'
+        working-directory: src/verification/theatre-raft-reference
+        run: |
+          set -euo pipefail
+          go mod verify
+          go test -mod=readonly -race -count=3 -v .
+          ATTO_RAFT_SQLITE=1 go test -mod=readonly -race -count=3 -v .
+      - name: JVM and interpreter
+        if: matrix.lane == 'java'
+        working-directory: src/verification/theatre-quorum-journal
+        run: |
+          set -euo pipefail
+          javac -d "$RUNNER_TEMP" DurableVoterReference.java
+          java -cp "$RUNNER_TEMP" DurableVoterReference
+          java -Xint -cp "$RUNNER_TEMP" DurableVoterReference
+      - name: LLVM generated IR and sanitizers
+        if: matrix.lane == 'llvm'
+        working-directory: src/verification/theatre-durable
+        run: |
+          set -euo pipefail
+          clang -std=c17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -S -emit-llvm durable_voter.c -o "$RUNNER_TEMP/voter.ll"
+          clang -fsanitize=address,undefined "$RUNNER_TEMP/voter.ll" -lcrypto -lsqlite3 -o "$RUNNER_TEMP/voter"
+          "$RUNNER_TEMP/voter"
+      - name: Forge C++ GCC and Clang
+        if: matrix.lane == 'forge'
+        working-directory: src/verification
+        run: |
+          set -euo pipefail
+          for cc in g++ clang++; do
+            "$cc" -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=undefined theatre_durable_voter.cpp -lcrypto -lsqlite3 -o "$RUNNER_TEMP/voter"
+            "$RUNNER_TEMP/voter"
+          done
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.lane == 'net'
+        with:
+          dotnet-version: '10.0.405'
+      - name: NativeAOT executable
+        if: matrix.lane == 'net'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          dotnet publish tests/host/TheatreTransactionBinding -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true -o "$RUNNER_TEMP/tx"
+          file "$RUNNER_TEMP/tx/TheatreTransactionBinding" | grep -F 'ELF 64-bit'
+          "$RUNNER_TEMP/tx/TheatreTransactionBinding"
+      - name: Bounded proof and fencing composition
+        if: matrix.lane == 'model'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          node formal/theatre-committed-effect-authority.mjs
+          node --jitless formal/theatre-committed-effect-authority.mjs
