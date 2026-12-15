@@ -12,22 +12,13 @@ jobs:
         include:
           - lane: raft
             repo: atto-common-source
-            sha: ff1cec9f9fe2887d6f771f07f434d1169aa8e96c
+            sha: e34a726553111831edf2949a8928f13309e1f0c9
           - lane: java
             repo: atto-source.java
-            sha: 5d886786dbbaae8cf888656836d316499b949208
-          - lane: llvm
-            repo: atto-source.llvm
-            sha: 1a797c3fad99201ccbcd9d63a538c0185f182849
-          - lane: forge
-            repo: atto-source.forge
-            sha: dc2f526360b77cc7d7017026ec7939192b3749ed
-          - lane: net
-            repo: atto-source.net
-            sha: a74a1e00a54a6f763d7fe55c2b53447e46cc26a5
+            sha: 996c033417a0815020014ec772a22091481a6525
           - lane: model
             repo: atto-platform-conformance
-            sha: acc9f17d5edea98be862fb115270ed8fa367d0ff
+            sha: fc9b743692f35d66ac1b86e37d2e9fa4c877f4a3
     steps:
       - name: Fetch exact public source without credentials
         env:
