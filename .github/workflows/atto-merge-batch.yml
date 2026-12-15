@@ -14,6 +14,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify exact source blobs
+        id: blobs
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "${{ github.sha }}"
@@ -45,11 +46,13 @@ jobs:
           diff -u smt_expected.txt "$RUNNER_TEMP/ns.smt"
           timeout 30s z3 -smt2 member_order.smt2 | tee "$RUNNER_TEMP/order.smt"
           diff -u order_expected.txt "$RUNNER_TEMP/order.smt"
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+      - if: ${{ !cancelled() && steps.blobs.outcome == 'success' }}
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
         with:
           distribution: temurin
           java-version: '21'
       - name: Java host crypto and lifecycle
+        if: ${{ !cancelled() && steps.blobs.outcome == 'success' }}
         working-directory: java
         run: |
           set -euo pipefail
@@ -59,10 +62,12 @@ jobs:
           java -cp "$RUNNER_TEMP/atto-aead" dev.oreslang.runtime.AeadLifecycleHarness
           javac --release 21 -d "$RUNNER_TEMP/atto-aead" src/main/java/dev/oreslang/runtime/HkdfSha256.java src/test/standalone/dev/oreslang/runtime/HkdfLengthHarness.java
           java -Xmx256m -cp "$RUNNER_TEMP/atto-aead" dev.oreslang.runtime.HkdfLengthHarness
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+      - if: ${{ !cancelled() && steps.blobs.outcome == 'success' }}
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
           dotnet-version: '10.0.x'
       - name: CLR and NativeAOT channel transfer
+        if: ${{ !cancelled() && steps.blobs.outcome == 'success' }}
         working-directory: net
         run: |
           set -euo pipefail

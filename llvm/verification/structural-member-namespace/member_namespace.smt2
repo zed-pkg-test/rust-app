@@ -1,4 +1,5 @@
-(set-logic QF_AUFBV)
+(set-logic ALL)
+; Z3 4.8.12 requires ALL for constant-array syntax. All obligations remain quantifier-free.
 ; Abstract one-step induction over arbitrary declaration sequences.
 ; Names and arities use symbolic IDs; string encoding injectivity is assumed.
 ; F=field names, M=method names, S=method slots, W=witness arity per method name.
