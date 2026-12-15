@@ -1,0 +1,82 @@
+name: Theatre network processes and durable recovery boundaries
+on: [push]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: raft
+            repo: atto-common-source
+            sha: cfea92fbb8c7785927e73bad8636d4ef68107f64
+          - lane: js
+            repo: atto-source.js
+            sha: e0b2fa11af31ea2ee5767baddffc6009443e3158
+          - lane: wasm
+            repo: atto-source.wasm
+            sha: f3af61dd1066fc6361594e8438e79bbef6948e10
+          - lane: db
+            repo: atto-db
+            sha: 5dd1d856311d9a1f9a6a2c03d452eed56f7260f0
+          - lane: model
+            repo: atto-platform-conformance
+            sha: 7b2a65b5d1cc3fd1cc0cf9c7957dd98da5857d04
+    steps:
+      - name: Fetch exact public source without credentials
+        env:
+          SOURCE: ${{ matrix.repo }}
+          EXPECTED: ${{ matrix.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/$SOURCE.git "$EXPECTED"
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = "$EXPECTED"
+          git -C src fsck --no-dangling
+          echo SOURCE_HEAD_TREE "$(git -C src rev-parse HEAD)" "$(git -C src rev-parse 'HEAD^{tree}')"
+      - name: Raft actual network processes
+        if: matrix.lane == 'raft'
+        working-directory: src/verification/theatre-raft-reference
+        run: |
+          set -euo pipefail
+          go mod verify
+          go test -mod=readonly -race -count=3 -v .
+      - name: Signed participant TCP request
+        if: matrix.lane == 'js'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          node --version
+          node --experimental-sqlite verification/theatre-durable/loopback-signed-prepare-v1.mjs
+          node --experimental-sqlite --jitless verification/theatre-durable/loopback-signed-prepare-v1.mjs
+      - name: Wasm signed scope boundary
+        if: matrix.lane == 'wasm'
+        working-directory: src/verification/theatre-transaction-binding-v1
+        run: |
+          set -euo pipefail
+          for opt in 0 3; do
+            clang --target=wasm32 -std=c17 -Wall -Wextra -Werror -pedantic -O"$opt" -ffreestanding -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=tx_input -Wl,--export=tx_evidence -Wl,--export=tx_output -Wl,--export=tx_plan -Wl,--export=tx_decision -Wl,--export=tx_complete -Wl,--export-memory transaction_binding.c -o "$RUNNER_TEMP/tx.wasm"
+            node test_wasm.mjs "$RUNNER_TEMP/tx.wasm"
+            node test_signed_wasm.mjs "$RUNNER_TEMP/tx.wasm"
+          done
+      - name: SQLite reservation fault and crash cuts
+        if: matrix.lane == 'db'
+        working-directory: src/tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v test_live_cursor_theatre_partial_reservations
+          python3 -O -m unittest -v test_live_cursor_theatre_partial_reservations
+      - name: Compact snapshot model
+        if: matrix.lane == 'model'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          node formal/theatre-compact-settlement-snapshot.mjs
+          node --jitless formal/theatre-compact-settlement-snapshot.mjs
