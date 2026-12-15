@@ -10,9 +10,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: model
-            repo: atto-platform-conformance
-            sha: 4237d80d83f5fa0057e59b1531e692534d9a3fde
+          - lane: llvm
+            repo: atto-source.llvm
+            sha: 76eec1761cad1bb6447fa0c6e2096bcf7bab259d
+          - lane: forge
+            repo: atto-source.forge
+            sha: 3d0fbb0067fed467edd4dbd1ccee1243d2ff107f
     steps:
       - name: Fetch exact public source without credentials
         env:
@@ -81,5 +84,5 @@ jobs:
         working-directory: src
         run: |
           set -euo pipefail
-          node formal/theatre-compact-snapshot-admission.mjs
-          node --jitless formal/theatre-compact-snapshot-admission.mjs
+          node formal/theatre-persist-before-attest.mjs
+          node --jitless formal/theatre-persist-before-attest.mjs
