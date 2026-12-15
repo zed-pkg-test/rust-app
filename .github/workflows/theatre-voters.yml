@@ -1,0 +1,81 @@
+name: Public Theatre exact backend host references
+on:
+  push:
+    branches: ['ci/theatre-voters-prefix-tcp-20261215']
+permissions:
+  contents: read
+jobs:
+  smt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blob hashes
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: Execute SMT obligations
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          node ci/check-theatre-raft-prefix-guards.mjs
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blob hashes
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: Compile and run JVM and interpreted voter
+        run: |
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" verification/theatre-quorum-journal/DurableVoterReference.java
+          java -ea -cp "$RUNNER_TEMP" DurableVoterReference
+          java -Xint -ea -cp "$RUNNER_TEMP" DurableVoterReference
+  javascript:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blob hashes
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: Real SQLite and TCP negative controls
+        run: |
+          node --version
+          node --experimental-sqlite verification/theatre-durable/loopback-signed-prepare-v1.mjs
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blob hashes
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: LLVM IR and sanitized native C/C++
+        run: |
+          set -euo pipefail
+          clang -std=c17 -O2 -Wall -Wextra -Werror -S -emit-llvm verification/theatre-durable/durable_voter.c -o "$RUNNER_TEMP/voter.ll"
+          clang "$RUNNER_TEMP/voter.ll" -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter"
+          "$RUNNER_TEMP/voter"
+          clang -std=c17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie verification/theatre-durable/durable_voter.c -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter-san"
+          "$RUNNER_TEMP/voter-san"
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=undefined verification/theatre_durable_voter.cpp -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter-cxx"
+            "$RUNNER_TEMP/voter-cxx"
+          done

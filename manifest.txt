@@ -1,0 +1,7 @@
+c87dd698662812cbbea92f975de4b2a7262bdddd  ci/check-theatre-raft-prefix-guards.mjs
+9b05ca30f0c199fa8797efa27aa575ecdcd66047  formal/theatre-raft-prefix-guards.smt2
+a3523c8813ffb6eff9ed21c3a77b935b5bc36ab0  verification/theatre-quorum-journal/DurableVoterReference.java
+9bdd44b1fb4695726710e89d166adde07154140d  verification/theatre-durable/loopback-signed-prepare-v1.mjs
+b6bd53747ff2614f45fdb93c57e727eae3ae335d  verification/theatre-durable/transaction-binding-v1.mjs
+b5e1c82ce005e836ea2d6894f098ea378688c919  verification/theatre-durable/durable_voter.c
+b5e1c82ce005e836ea2d6894f098ea378688c919  verification/theatre_durable_voter.cpp
