@@ -1,0 +1,31 @@
+name: Atto Rust recovered browser inventory
+on:
+  push:
+    branches: ['ci/atto-rust-inventory-20261214']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 21d78eb12b3bb110bc540cecb1ece60a38c894fc
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 21d78eb12b3bb110bc540cecb1ece60a38c894fc
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 5e01b5cd3da9d1e7ce62846f3363247c71d9ab21
+          git -C source fsck --no-dangling
+          test -z "$(git -C source status --porcelain)"
+      - name: Recover declared tests, execute focused and library suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo check --locked --lib
+          cargo test --locked --test placement_preview --test nominal_enum_local_dispatch_v1 --test actor_placement --test actor_placement_owned --test task_checked_wake_epoch --test inline_factory_certificate
+          cargo test --locked --lib
+          cargo test --locked --no-run
+          git diff --exit-code
