@@ -10,9 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: raft
-            repo: atto-common-source
-            sha: 4e571bd36b352f6dd0b8ee0b1d42ba3e23ea7e19
+          - lane: model
+            repo: atto-platform-conformance
+            sha: 37f28262b6e711fd072b3dc45d1d40a8e6690c56
     steps:
       - name: Fetch exact public source without credentials
         env:
