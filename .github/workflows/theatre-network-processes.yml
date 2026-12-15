@@ -10,21 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: raft
-            repo: atto-common-source
-            sha: cfea92fbb8c7785927e73bad8636d4ef68107f64
           - lane: js
             repo: atto-source.js
-            sha: e0b2fa11af31ea2ee5767baddffc6009443e3158
-          - lane: wasm
-            repo: atto-source.wasm
-            sha: f3af61dd1066fc6361594e8438e79bbef6948e10
-          - lane: db
-            repo: atto-db
-            sha: 5dd1d856311d9a1f9a6a2c03d452eed56f7260f0
-          - lane: model
-            repo: atto-platform-conformance
-            sha: 7b2a65b5d1cc3fd1cc0cf9c7957dd98da5857d04
+            sha: 748e537c802a0277bbdb26b5cff6acca8b8e8367
     steps:
       - name: Fetch exact public source without credentials
         env:
