@@ -1,0 +1,31 @@
+name: LLVM browser frontend exact alias guest
+on:
+  push:
+    branches: [ci/atto-llvm-browser-alias-24712aa]
+    paths: ['.github/workflows/atto-llvm-browser-alias-24712aa.yml']
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact frontend source and emitted Wasm
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/atto-llvm"
+          cd "$RUNNER_TEMP/atto-llvm"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 24712aa0996c7f65f4512f7e170e1e8d3b867ec7
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 24712aa0996c7f65f4512f7e170e1e8d3b867ec7
+          test "$(git rev-parse HEAD^{tree})" = 820c1f71f4dc9825002d9751f71daf21aa7493d0
+          test -z "$(git status --porcelain)"
+          cd frontend
+          cargo test --locked --test local_sigil_alias_v2 -- --nocapture
+          cargo build --locked --bin attoc
+          printf '%s\n' 'fnc pick(int n): int { val mut x=n; return x; } pub fnc main(): int { return pick(42); }' > "$RUNNER_TEMP/alias.atto"
+          target/debug/attoc "$RUNNER_TEMP/alias.atto" -o "$RUNNER_TEMP/alias.wasm" 2>"$RUNNER_TEMP/warnings"
+          cat "$RUNNER_TEMP/warnings"
+          test "$(grep -c 'warning\[redundant_mut\]' "$RUNNER_TEMP/warnings")" = 1
+          node -e 'const fs=require("fs");WebAssembly.instantiate(fs.readFileSync(process.argv[1]),{}).then(({instance})=>{if(instance.exports.main()!==42n && instance.exports.main()!==42)process.exit(1)})' "$RUNNER_TEMP/alias.wasm"
+          echo LLVM_BROWSER_ALIAS_PASS
