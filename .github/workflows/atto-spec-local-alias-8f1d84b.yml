@@ -2,7 +2,7 @@ name: Exact public Atto local alias spec contract
 on:
   push:
     branches: [ci/atto-spec-local-alias-8f1d84b]
-    paths: ['.github/workflows/atto-spec-local-alias-df946db.yml']
+    paths: ['.github/workflows/atto-spec-local-alias-8f1d84b.yml']
 permissions:
   contents: read
 jobs:
