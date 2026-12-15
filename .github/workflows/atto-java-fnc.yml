@@ -1,0 +1,45 @@
+name: Atto Java explicit callable guest
+on:
+  push:
+    branches: ['ci/atto-java-explicit-fnc-20261214']
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Verify exact public Java source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 01ad98ca7a91ee3372f195b71ceab0d1319f511f
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 01ad98ca7a91ee3372f195b71ceab0d1319f511f
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = dc972882d459cb318dbdf1f9caa64f273ffb698f
+          git -C source fsck --no-dangling
+          test -z "$(git -C source status --porcelain)"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Actual strict Java guest and parser regressions
+        working-directory: source
+        run: |
+          set -euo pipefail
+          mvn -B -ntp -DfailIfNoTests=true -Dtest=AttoExplicitFncExpressionTest,LambdaParameterOrderTest,AttoExplicitPipeLambdaHeadParityTest,NamedCallableBindingSignatureTest clean test
+          python3 - <<'PY'
+          import xml.etree.ElementTree as E
+          from pathlib import Path
+          names = ["AttoExplicitFncExpressionTest","LambdaParameterOrderTest","AttoExplicitPipeLambdaHeadParityTest","NamedCallableBindingSignatureTest"]
+          for name in names:
+              root = E.parse(Path("target/surefire-reports") / ("TEST-dev.oreslang."+name+".xml")).getroot()
+              cases = root.findall("testcase")
+              if not cases or any(root.findall(".//"+tag) for tag in ("failure","error","skipped")):
+                  raise SystemExit("missing or unexecuted suite "+name)
+              if name == names[0] and len(cases) != 3:
+                  raise SystemExit("explicit fnc case count mismatch")
+              print(name, len(cases))
+          PY
+          git diff --exit-code
