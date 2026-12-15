@@ -1,0 +1,102 @@
+name: Theatre instance certificate and ordering qualification
+on:
+  push:
+    branches: ['qualify-theatre-instance-order-20261215d']
+permissions:
+  contents: read
+jobs:
+  common:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: b38becb45a40ed95e47d4003e225ec1278014454
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "b38becb45a40ed95e47d4003e225ec1278014454"
+          test "$(git hash-object verification/theatre-raft-reference/reservation_authority_test.go)" = "32173c4af2dc761421961a40c576aefd8d947995"
+          cd verification/theatre-raft-reference
+          go test -v -count=1 ./...
+          ATTO_RAFT_SQLITE=1 go test -v -count=1 ./...
+          go test -race -v -count=1 -run TestRaftReservationAuthority ./...
+          git diff --exit-code
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 4de05dc771ad0852edb5f76a069bdd220f64d448
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "4de05dc771ad0852edb5f76a069bdd220f64d448"
+          test "$(git hash-object verification/theatre-quorum-journal/SettledPublicationReference.java)" = "36a540a184f97c8686d76bb01915d1e661d5aac2"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" verification/theatre-quorum-journal/SettledPublicationReference.java
+          java -ea -cp "$RUNNER_TEMP" SettledPublicationReference
+          git diff --exit-code
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 68c4120cea3799c81bdf40f8e432397a3a5e1f6c
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "68c4120cea3799c81bdf40f8e432397a3a5e1f6c"
+          test "$(git hash-object verification/theatre-durable/settled_publication_v1.c)" = "cfcd8308c3c4083460c58dcfbd3bebc5d25e5e76"
+          clang -std=c17 -Wall -Wextra -Werror -O2 -S -emit-llvm verification/theatre-durable/settled_publication_v1.c -o "$RUNNER_TEMP/settled.ll"
+          clang "$RUNNER_TEMP/settled.ll" -lcrypto -o "$RUNNER_TEMP/settled"
+          "$RUNNER_TEMP/settled"
+          clang -std=c17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-pie -no-pie verification/theatre-durable/settled_publication_v1.c -lcrypto -o "$RUNNER_TEMP/settled-san"
+          "$RUNNER_TEMP/settled-san"
+          git diff --exit-code
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.forge
+          ref: 4452a41b75d3d468fe97459e255148ea0c55139f
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "4452a41b75d3d468fe97459e255148ea0c55139f"
+          test "$(git hash-object verification/theatre_settled_publication_v1.cpp)" = "0e929bf1ea94afa20c3ed53480d31294fc2a3891"
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++20 -Wall -Wextra -Werror -O2 -fsanitize=undefined verification/theatre_settled_publication_v1.cpp -lcrypto -o "$RUNNER_TEMP/settled"
+            "$RUNNER_TEMP/settled"
+          done
+          git diff --exit-code
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 5d6a09ce2d204b4828387cb39cd1dbf3ed7b3a67
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5d6a09ce2d204b4828387cb39cd1dbf3ed7b3a67"
+          test "$(git hash-object formal/TheatreOrderedReservationSafety.smt2)" = "a55b5b5aa97e28aafc171bb8b6b82cd55683c803"
+          test "$(git hash-object .github/workflows/theatre-ordered-reservation.yml)" = "6bfffb6ea31a586b1065919a77c74961f26afa8c"
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -T:30 -smt2 formal/TheatreOrderedReservationSafety.smt2 | tee "$RUNNER_TEMP/proof"
+          printf 'unsat\nsat\nsat\nsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nunsat\n' | diff - "$RUNNER_TEMP/proof"
+          git diff --exit-code
