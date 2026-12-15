@@ -1,0 +1,106 @@
+name: Theatre Raft reservation publication and SMT qualification
+on:
+  push:
+    branches: ['qualify-theatre-raft-publication-formal-20261215c']
+permissions:
+  contents: read
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.js
+          ref: 5c8d85cac29835119573bb8fcc25d81c8bdca604
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5c8d85cac29835119573bb8fcc25d81c8bdca604"
+          test "$(git hash-object verification/theatre-durable/settled-outbox-v1.mjs)" = "bc11e05325074a72f113cb49389d418071316b90"
+          node --version
+          node verification/theatre-durable/settled-outbox-v1.mjs
+          node --jitless verification/theatre-durable/settled-outbox-v1.mjs
+          git diff --exit-code
+  common:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: b36176db2cad703d51a71227be511a1b7dda67ac
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "b36176db2cad703d51a71227be511a1b7dda67ac"
+          test "$(git hash-object verification/theatre-raft-reference/reservation_authority_test.go)" = "95f9fb514a893cf0e7d0e5b0d1763a139dc6d765"
+          cd verification/theatre-raft-reference
+          go test -v -count=1 ./...
+          ATTO_RAFT_SQLITE=1 go test -v -count=1 ./...
+          go test -race -v -count=1 -run 'TestRaftReservationAuthority' ./...
+          git diff --exit-code
+  hdl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.hdl
+          ref: a9d385538b54c0bc756ac7b4e7574c8c7e525724
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "a9d385538b54c0bc756ac7b4e7574c8c7e525724"
+          test "$(git hash-object verification/theatre-settled-publication/envelope.sv)" = "4ae53dd78a5d4820ef22fa8d40155dfc2d083cd1"
+          test "$(git hash-object verification/theatre-settled-publication/tb.sv)" = "96c3b3761a343abc282326d66423db48a8f8cda3"
+          test "$(git hash-object verification/theatre-settled-publication/formal.sv)" = "ae36df26d134110dbd8a7d73b2e2b8ac74e171f5"
+          test "$(git hash-object verification/theatre-settled-publication/prove.sh)" = "3ad254c87ec3b147f75864eced1c56a96cfbc685"
+          test "$(git hash-object .github/workflows/theatre-settled-publication.yml)" = "36874dd43785c40611afb0a4e2ec57508bac78fa"
+          sudo apt-get update
+          sudo apt-get install -y iverilog yosys
+          bash verification/theatre-settled-publication/prove.sh
+          git diff --exit-code
+  quorum:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 3f10f96df70a7d5c33f07fdc6d69d7a21cec5fc1
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "3f10f96df70a7d5c33f07fdc6d69d7a21cec5fc1"
+          test "$(git hash-object formal/TheatreFixedRosterDecisionExclusivity.smt2)" = "168a066a9dd5a41a0ee40ec4cdf2113c4af5b63c"
+          test "$(git hash-object .github/workflows/theatre-fixed-roster-decision.yml)" = "72e3520cbee3a0952c78a61873b9425080a5c1f9"
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -T:30 -smt2 formal/TheatreFixedRosterDecisionExclusivity.smt2 | tee "$RUNNER_TEMP/proof"
+          printf 'unsat\nsat\nsat\nsat\nunsat\nunsat\n' | diff - "$RUNNER_TEMP/proof"
+          git diff --exit-code
+  population:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 701dbd3d180a5f8126547b5f60d7b74b590fbd24
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "701dbd3d180a5f8126547b5f60d7b74b590fbd24"
+          test "$(git hash-object formal/TheatreReservationPopulationInduction.smt2)" = "1289b0a89ee602b18be2cad7e4d3f886e7edb7ee"
+          test "$(git hash-object .github/workflows/theatre-reservation-population.yml)" = "f75e8817a41cda612abbe76dd75f9b6dbe7f3481"
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -T:30 -smt2 formal/TheatreReservationPopulationInduction.smt2 | tee "$RUNNER_TEMP/proof"
+          printf 'unsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\n' | diff - "$RUNNER_TEMP/proof"
+          git diff --exit-code
