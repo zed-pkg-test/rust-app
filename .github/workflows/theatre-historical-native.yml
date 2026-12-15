@@ -1,85 +1,51 @@
-name: Theatre historical native parity and compact snapshot
-on: [push]
+name: Theatre proxy batch native Java red green
+on:
+  push:
+    branches: ['ci/theatre-proxy-batch-6b17192']
 permissions:
   contents: read
 jobs:
-  verify:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - lane: raft
-            repo: atto-common-source
-            sha: ea4bd6eb5f4a92484bdb26e24b7eb12c56be46c9
+  proxy-batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
-      - name: Fetch exact public source without credentials
-        env:
-          SOURCE: ${{ matrix.repo }}
-          EXPECTED: ${{ matrix.sha }}
-          GIT_TERMINAL_PROMPT: '0'
-          GIT_CONFIG_NOSYSTEM: '1'
-          GIT_CONFIG_GLOBAL: /dev/null
-        run: |
-          set -euo pipefail
-          git init src
-          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/$SOURCE.git "$EXPECTED"
-          git -C src checkout --detach FETCH_HEAD
-          test "$(git -C src rev-parse HEAD)" = "$EXPECTED"
-          git -C src fsck --no-dangling
-          echo SOURCE_HEAD_TREE "$(git -C src rev-parse HEAD)" "$(git -C src rev-parse 'HEAD^{tree}')"
-      - name: Raft durable committed-effect authority
-        if: matrix.lane == 'raft'
-        working-directory: src/verification/theatre-raft-reference
-        run: |
-          set -euo pipefail
-          go mod verify
-          go test -mod=readonly -race -count=3 -v .
-          ATTO_RAFT_SQLITE=1 go test -mod=readonly -race -count=3 -v .
-      - name: JVM and interpreter
-        if: matrix.lane == 'java'
-        working-directory: src/verification/theatre-quorum-journal
-        run: |
-          set -euo pipefail
-          javac -d "$RUNNER_TEMP" DurableVoterReference.java
-          java -cp "$RUNNER_TEMP" DurableVoterReference
-          java -Xint -cp "$RUNNER_TEMP" DurableVoterReference
-      - name: LLVM generated IR and sanitizers
-        if: matrix.lane == 'llvm'
-        working-directory: src/verification/theatre-durable
-        run: |
-          set -euo pipefail
-          clang -std=c17 -Wall -Wextra -Werror -O1 -g -S -emit-llvm durable_voter.c -o "$RUNNER_TEMP/voter.ll"
-          clang "$RUNNER_TEMP/voter.ll" -lcrypto -lsqlite3 -o "$RUNNER_TEMP/voter-ir"
-          "$RUNNER_TEMP/voter-ir"
-          clang -std=c17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined durable_voter.c -lcrypto -lsqlite3 -o "$RUNNER_TEMP/voter-san"
-          "$RUNNER_TEMP/voter-san"
-      - name: Forge C++ GCC and Clang
-        if: matrix.lane == 'forge'
-        working-directory: src/verification
-        run: |
-          set -euo pipefail
-          for cc in g++ clang++; do
-            "$cc" -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=undefined theatre_durable_voter.cpp -lcrypto -lsqlite3 -o "$RUNNER_TEMP/voter"
-            "$RUNNER_TEMP/voter"
-          done
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        if: matrix.lane == 'net'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          dotnet-version: '10.0.405'
-      - name: NativeAOT executable
-        if: matrix.lane == 'net'
-        working-directory: src
+          repository: atto-lang/atto-source.java
+          ref: 6b1719266a683d1f4cebfef11b1fa62b69b4386e
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 2004583764e09ea45607fc83e8d85077817f1fcb
+          path: baseline
+          persist-credentials: false
+      - name: Verify exact sources and run native Java red green
+        shell: bash
         run: |
           set -euo pipefail
-          dotnet publish tests/host/TheatreTransactionBinding -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true -o "$RUNNER_TEMP/tx"
-          file "$RUNNER_TEMP/tx/TheatreTransactionBinding" | grep -F 'ELF 64-bit'
-          "$RUNNER_TEMP/tx/TheatreTransactionBinding"
-      - name: Bounded proof and fencing composition
-        if: matrix.lane == 'model'
-        working-directory: src
-        run: |
-          set -euo pipefail
-          node formal/theatre-compact-snapshot-admission.mjs
-          node --jitless formal/theatre-compact-snapshot-admission.mjs
+          test "$(git -C candidate rev-parse HEAD)" = 6b1719266a683d1f4cebfef11b1fa62b69b4386e
+          test "$(git -C candidate rev-parse HEAD^{tree})" = 2d66fbfffbb4c7c83fb90e6b87018518c92fdd60
+          test "$(git -C baseline rev-parse HEAD)" = 2004583764e09ea45607fc83e8d85077817f1fcb
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          mvn -B -q dependency:get -Dartifact=org.junit.platform:junit-platform-console-standalone:1.11.4
+          jar="$HOME/.m2/repository/org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar"
+          src=src/main/java/dev/oreslang/runtime/LogicalActorProxyMailboxV1.java
+          testsrc=src/test/java/dev/oreslang/runtime/LogicalActorProxyMailboxV1Test.java
+          cls=dev.oreslang.runtime.LogicalActorProxyMailboxV1Test
+          mkdir -p /tmp/proxy-red /tmp/proxy-green
+          javac -cp "$jar" -d /tmp/proxy-red "baseline/$src" "candidate/$testsrc"
+          set +e
+          java -jar "$jar" execute --disable-ansi-colors --class-path /tmp/proxy-red --select-method "$cls#atomicTurnBatchSnapshotsCallerListExactlyOnce" --fail-if-no-tests > /tmp/red.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/red.log
+          test "$status" = 1
+          grep -F 'validate and copy the same list element' /tmp/red.log
+          echo BASELINE_REGRESSION_REPRODUCED
+          javac -cp "$jar" -d /tmp/proxy-green "candidate/$src" "candidate/$testsrc"
+          java -jar "$jar" execute --disable-ansi-colors --class-path /tmp/proxy-green --select-class "$cls" --fail-if-no-tests
+          echo PROXY_BATCH_NATIVE_JAVA_PASS
