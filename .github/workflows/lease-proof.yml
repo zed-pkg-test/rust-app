@@ -1,0 +1,36 @@
+name: Atto full-width output lease proof and actual Wasm
+on:
+  push:
+    branches: ['ci/atto-lease-proof-20261215']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.wasm.git c5f97d2d4b19935c8ae6428cb6ec02289a130fe2
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = c5f97d2d4b19935c8ae6428cb6ec02289a130fe2
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = cde1a289f4b90d6eba3bb2eff86d241c86a267fc
+          git -C source fsck --no-dangling
+          test -z "$(git -C source status --porcelain)"
+      - name: Exact SMT answers and native Wasm concurrency
+        working-directory: source
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          z3 -T:30 verification/formal/metadata-output-lease-ticket.smt2 | tee "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat | diff - "$RUNNER_TEMP/actual"
+          echo 'METADATA_OUTPUT_LEASE_MODEL_PASS safety=9 witnesses=6'
+          for opt in 0 2; do
+            clang --target=wasm32 -O"$opt" -Wall -Wextra -Werror -matomics -mbulk-memory -nostdlib -Wl,--no-entry,--import-memory,--shared-memory,--initial-memory=262144,--max-memory=262144,--export=__stack_pointer,--export=init,--export=read_snapshot,--export=read_begin,--export=read_end,--export=read_revision,--export=read_value,--export=publish,--export=step,--export=step_budgeted experiments/left_right_metadata_probe.c -o "$RUNNER_TEMP/probe.wasm"
+            timeout 90 node experiments/left_right_metadata_probe.mjs "$RUNNER_TEMP/probe.wasm"
+          done
+          git diff --exit-code HEAD --
