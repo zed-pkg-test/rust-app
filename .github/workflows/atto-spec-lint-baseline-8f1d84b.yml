@@ -1,0 +1,40 @@
+name: Atto spec baseline comparison
+on:
+  push:
+    branches: [ci/atto-spec-lint-baseline-8f1d84b]
+    paths: ['.github/workflows/atto-spec-lint-baseline-8f1d84b.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Compare exact candidate and baseline lint findings
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          BASE: 61913860432ca81c216a0e5e35f581cfbb735016
+          HEAD_SHA: 8f1d84b4703a3c43f4cfdea891fed9c772b88174
+        run: |
+          set -eu
+          for item in base head; do
+            if [ "$item" = base ]; then sha="$BASE"; else sha="$HEAD_SHA"; fi
+            mkdir "$RUNNER_TEMP/$item"
+            cd "$RUNNER_TEMP/$item"
+            git init -q
+            git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-spec.git "$sha"
+            git checkout --detach FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "$sha"
+            test -z "$(git status --porcelain)"
+            cargo build --locked --offline --quiet --manifest-path tools/spec-lint/Cargo.toml
+            set +e
+            cargo run --locked --offline --quiet --manifest-path tools/spec-lint/Cargo.toml -- . > "$RUNNER_TEMP/$item.lint" 2>&1
+            rc=$?
+            set -e
+            test "$rc" -le 1
+            cat "$RUNNER_TEMP/$item.lint"
+            grep -E '^spec/.*:[0-9]+: \[' "$RUNNER_TEMP/$item.lint" | sed -E 's/:([0-9]+): \[/:LINE: [/' | LC_ALL=C sort > "$RUNNER_TEMP/$item.normalized"
+            test -s "$RUNNER_TEMP/$item.normalized"
+          done
+          diff -u "$RUNNER_TEMP/base.normalized" "$RUNNER_TEMP/head.normalized"
+          echo "BASELINE_IDENTICAL_FINDINGS=$(wc -l < "$RUNNER_TEMP/head.normalized")"
