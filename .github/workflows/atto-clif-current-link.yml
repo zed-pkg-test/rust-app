@@ -26,9 +26,9 @@ jobs:
             test -z "$(git -C "$dir" status --porcelain)"
           }
           fetch_public "$RUNNER_TEMP/forge" atto-source.forge b43de2bb80f6bf4b977f1d43b2f0ed2af2c731d0
-          fetch_public "$RUNNER_TEMP/clif" atto-source.cranelift 65414c52f6de0d2fe6bb9ff91ffaa076a5bda5dc
+          fetch_public "$RUNNER_TEMP/clif" atto-source.cranelift 124fc56002864eaaf06c5490ea8fd1350dbb5902
           test "$(git -C "$RUNNER_TEMP/forge" rev-parse HEAD^{tree})" = 9a95692a707ac12d3f01849fa833dd3a3d8272dc
-          test "$(git -C "$RUNNER_TEMP/clif" rev-parse HEAD^{tree})" = 5c663107ce2609b6057ee2a6691c9b55c5d96346
+          test "$(git -C "$RUNNER_TEMP/clif" rev-parse HEAD^{tree})" = ae878cfaa647adeef88f8c882be24ee8ca64d8fb
           cd "$RUNNER_TEMP/forge"
           test "$(git hash-object compiler/call_native.cpp)" = 2be5fdca11415aff57a4ff0469a064ebbaf0d0bd
           test "$(git hash-object compiler/call_native.hpp)" = 37e7e1d5cce021517017d2081371552fe368f1f3
@@ -47,7 +47,7 @@ jobs:
           grep -Fx CLIF_PORTABLE_CONSUMER_PASS "$RUNNER_TEMP/focused"
           cargo test --locked --bin orescranelift checked_division_provider_admission -- --nocapture | tee "$RUNNER_TEMP/division"
           grep -Fx "QUALIFIED_DIVISION_ADMISSION_PASS negatives=6" "$RUNNER_TEMP/division"
-          cargo test --locked --all-targets
+          cargo test --locked --test immutable_scalar_locals
           cargo build --locked --bin orescranelift
       - name: Four direct portable compiler pairings with no bridge
         run: |
@@ -165,3 +165,10 @@ jobs:
               echo "PORTABLE_OUTCOME_PASS backend=$backend status=$status"
             done
           done
+      - name: Full compiler regression (all targets, no early termination)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/clif"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/clif-target"
+          cargo test --locked --all-targets --no-fail-fast
+          test -z "$(git status --porcelain --untracked-files=all)"
