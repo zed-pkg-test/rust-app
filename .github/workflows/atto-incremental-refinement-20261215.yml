@@ -1,0 +1,84 @@
+name: Atto Rust refinement and Forge cache integrated qualification
+on:
+  push:
+    branches: ['ci/atto-incremental-rs1666-forge949-20261215']
+permissions: {}
+jobs:
+  qualify:
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [rust, forge, rust-main]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify pinned public source
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          case "$LANE" in
+            rust) repo=atto-source.rs; sha=2b8f1355564a64b8be40f0a57d3afedf9c01ff1c; tree=29a603062530dd88cd81be0cc6bdc485c42f5dc4 ;;
+            forge) repo=atto-source.forge; sha=52a3e632b5dca9a8c432216a2558eeae4913ccd6; tree=ae85123cf8a0ca7308f107295a445f2764da024f ;;
+            rust-main) repo=atto-source.rs; sha=b47fb8090c61214ee5837f4e488871504fcc13a4; tree=5e7a14af1cdb05a797a7ac2377e81c2c8d765594 ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags "https://github.com/atto-lang/$repo.git" "$sha"
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = "$sha"
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = "$tree"
+          git -C "$RUNNER_TEMP/source" log -1 --format='%H %T'
+      - name: Rust current compiler and registered refinement
+        if: matrix.lane == 'rust' || matrix.lane == 'rust-main'
+        working-directory: ${{ runner.temp }}/source
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          cargo check --locked --lib --bins
+          cargo test --locked --test incremental_build --test static_import_graph -- --nocapture
+          if [ "$LANE" = rust ]; then
+            rustc --edition=2021 --test -D warnings src/incremental_declaration_id.rs -o "$RUNNER_TEMP/identity-tests"
+            "$RUNNER_TEMP/identity-tests"
+            cargo test --locked --test incremental_refresh_refinement -- --nocapture
+          fi
+          rustup target add wasm32-unknown-unknown
+          cargo check --locked --lib --target wasm32-unknown-unknown
+          git diff --exit-code
+      - name: Rust SMT transcripts and mutation controls
+        if: matrix.lane == 'rust'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          bash verification/formal/run-identity-wire-framing.sh
+          bash verification/formal/run-import-union-closure.sh
+          test "$(z3 -smt2 verification/formal/incremental-invalidation-union-6.smt2 | paste -sd ' ' -)" = 'unsat unsat unsat unsat unsat sat sat sat sat'
+          test "$(z3 -smt2 verification/formal/incremental-import-refresh.smt2 | paste -sd ' ' -)" = 'unsat unsat unsat unsat unsat sat'
+      - name: Forge execute checked-in exact native and formal steps
+        if: matrix.lane == 'forge'
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import pathlib, subprocess, textwrap
+          lines = pathlib.Path('.github/workflows/incremental-session-candidate.yml').read_text().splitlines()
+          names = ['Execute real compiler candidate', 'Exercise actual CMake linked object target', 'Replay exact linked AOT abstract models and SAT controls']
+          for name in names:
+              marker = '      - name: ' + name
+              assert lines.count(marker) == 1, name
+              i = lines.index(marker) + 1
+              assert lines[i] == '        run: |', name
+              i += 1
+              body = []
+              while i < len(lines) and (lines[i].startswith('          ') or not lines[i].strip()):
+                  body.append(lines[i])
+                  i += 1
+              assert body, name
+              print('EXECUTING', name, flush=True)
+              subprocess.run(['bash','-euo','pipefail','-c',textwrap.dedent('\n'.join(body))],check=True)
+          PY
+          git diff --exit-code
