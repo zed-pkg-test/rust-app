@@ -1,0 +1,29 @@
+name: Theatre committed Raft settlement
+on: [push]
+permissions:
+  contents: read
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public source
+        env:
+          EXPECTED: cb1cf257ba48eebe028441491299a09f39931ea4
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-common-source.git "$EXPECTED"
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = "$EXPECTED"
+          git -C src fsck --no-dangling
+          echo SOURCE_HEAD_TREE "$(git -C src rev-parse HEAD)" "$(git -C src rev-parse 'HEAD^{tree}')"
+      - name: Committed settlement and Raft regression
+        working-directory: src/verification/theatre-raft-reference
+        run: |
+          set -euo pipefail
+          go mod verify
+          go test -mod=readonly -race -count=3 -v .
