@@ -1,0 +1,35 @@
+name: Atto explicit fnc conformance reference
+on:
+  push:
+    branches: ['ci/atto-explicit-fnc-formal-20261214']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Fetch exact public conformance commit without credentials
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 348246cc53de67bcacf88e84e2d03bd1444b465d
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 348246cc53de67bcacf88e84e2d03bd1444b465d
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = b8dee21706349e9e62640309e6521a59df2ed73b
+          test -z "$(git -C source status --porcelain)"
+      - name: Check fixture inventory and both formal models
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node --test tests/explicit-fnc-callable-bodies-v1.test.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          timeout 60s z3 fixtures/explicit-fnc-callable-bodies-v1/abstract-refinement.smt2 | tee "$RUNNER_TEMP/proof"
+          node -e 'const a=require("./fixtures/explicit-fnc-callable-bodies-v1/manifest.json").formal.expected;require("node:assert/strict").deepEqual(require("node:fs").readFileSync(process.argv[1],"utf8").trim().split(/\s+/),a)' "$RUNNER_TEMP/proof"
+          timeout 60s z3 fixtures/explicit-fnc-callable-bodies-v1/static-call-lifecycle.smt2 | tee "$RUNNER_TEMP/lifecycle"
+          node -e 'const a=require("./fixtures/explicit-fnc-callable-bodies-v1/manifest.json").lifecycle_formal.expected;require("node:assert/strict").deepEqual(require("node:fs").readFileSync(process.argv[1],"utf8").trim().split(/\s+/),a)' "$RUNNER_TEMP/lifecycle"
+          test -z "$(git status --porcelain)"
+          echo 'ABSTRACT_REFERENCE_ONLY_ALL_BACKEND_CELLS_NOT_EXECUTED'
