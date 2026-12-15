@@ -1,0 +1,45 @@
+name: Public Theatre snapshot and takeover exact inputs
+on:
+  push:
+    branches: ['ci/theatre-snapshot-takeover-20261215']
+permissions:
+  contents: read
+jobs:
+  snapshot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blob hashes
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: Real snapshot transfer and restart, including durable effects
+        run: |
+          set -euo pipefail
+          cd verification/theatre-raft-reference
+          go mod verify
+          go test -mod=readonly -race -count=3 -v .
+          git diff --exit-code -- go.mod go.sum
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blob hashes
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: Explore partial fencing and successor activation
+        run: |
+          set -euo pipefail
+          node formal/theatre-resource-fence-takeover.mjs > "$RUNNER_TEMP/normal.json"
+          node --jitless formal/theatre-resource-fence-takeover.mjs > "$RUNNER_TEMP/jitless.json"
+          diff -u "$RUNNER_TEMP/normal.json" "$RUNNER_TEMP/jitless.json"
+          cat "$RUNNER_TEMP/normal.json"
