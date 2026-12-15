@@ -1,0 +1,7 @@
+fda6db28fac06460ee8c9ff00f3d8f94ad6e23bb  tests/test_live_cursor_theatre_independent.py
+0c115bd34e4b9457feaffad4b384bc12d1129c6f  tests/test_live_cursor_theatre_partial_reservations.py
+9563f092aeeda9bf824b5eddf57c786d363bd538  verification/theatre-durable/loopback-signed-prepare-v1.mjs
+b6bd53747ff2614f45fdb93c57e727eae3ae335d  verification/theatre-durable/transaction-binding-v1.mjs
+e9740bc84cceafca14e15d63dd0a7765568b81b9  verification/theatre-transaction-binding-v1/transaction_binding.c
+835aac6bedf309bcc36e0dd6a667393a00049e6c  verification/theatre-transaction-binding-v1/test_wasm.mjs
+c28e75c9dad50ef48d10f83bbd9d003202373280  verification/theatre-transaction-binding-v1/test_signed_wasm.mjs
