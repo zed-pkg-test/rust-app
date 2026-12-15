@@ -1,0 +1,95 @@
+name: Atto public exact-head required channel qualification
+on:
+  push:
+    branches: [ci/atto-nb-bang-public-qualification-20261214]
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Source-free toolchain admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ --version
+          clang++ --version
+          node --version
+          test "${GITHUB_REPOSITORY}" = zed-pkg-test/rust-app
+          echo SOURCE_FREE_CAPACITY_PASS
+  exact-public:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.llvm
+            sha: 1909242f0081ecae6b4bd00c0cc3bab05ec6914c
+            tree: de72197c89457016f96dca61b5e80d714471992b
+            include: src/main/cpp
+            test: tests/native_required_i64_operation_test.cpp
+          - repo: atto-source.forge
+            sha: 38a8fa5d14cff8d342dc8ee5bf5565d1bc2e791c
+            tree: bfb2f472832c66c3c2fe33bc741e2c3c2b8f1131
+            include: shared
+            test: verification/native_required_i64_operation_test.cpp
+          - repo: atto-source.forge
+            sha: 2b7ad070e090cbb197b57feae24536e746d3857a
+            tree: f3a2d034c7f6ae4d8b39183038cf01b26aa08027
+            include: shared
+            test: verification/native_required_i64_pump_test.cpp
+          - repo: atto-source.js
+            sha: 17f4da6f92901d9f82bf7830870eff765113e5de
+            tree: 2c6185d303b89f7e358ccbfe27293176aa1f16b4
+            include: ''
+            test: ''
+    steps:
+      - name: Fetch public immutable tree without credentials
+        env:
+          SOURCE_REPO: ${{ matrix.repo }}
+          SOURCE_SHA: ${{ matrix.sha }}
+          SOURCE_TREE: ${{ matrix.tree }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir src
+          cd src
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --depth=1 --no-tags "https://github.com/atto-lang/${SOURCE_REPO}.git" "$SOURCE_SHA"
+          git -c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git fsck --full --no-reflogs
+          test -z "$(git status --porcelain)"
+          git ls-tree -r HEAD | wc -l
+          printf 'EXACT_PUBLIC_COMMIT=%s TREE=%s\n' "$SOURCE_SHA" "$SOURCE_TREE"
+      - name: Execute native focused suite
+        if: matrix.repo != 'atto-source.js'
+        env:
+          INC: ${{ matrix.include }}
+          TEST: ${{ matrix.test }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I"$INC" "$TEST" -o "$RUNNER_TEMP/gcc"
+          timeout 30 "$RUNNER_TEMP/gcc"
+          clang++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I"$INC" "$TEST" -o "$RUNNER_TEMP/clang"
+          timeout 30 "$RUNNER_TEMP/clang"
+          clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -pthread -I"$INC" "$TEST" -o "$RUNNER_TEMP/san"
+          ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30 "$RUNNER_TEMP/san"
+      - name: Execute JS focused production-source and runtime suites
+        if: matrix.repo == 'atto-source.js'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          node --version
+          node -e 'if(Number(process.versions.node.split(".")[0])<22)process.exit(1)'
+          timeout 90 node --test tests/nb-bang-source-profile.test.mjs tests/nb-bang-pump-profile.test.mjs tests/required-pump-completion.test.mjs tests/required-scope-failfast.test.mjs tests/required-i64-operation-v1.test.mjs tests/required-i64-pump-v1.test.mjs tests/required-root-shutdown.test.mjs
