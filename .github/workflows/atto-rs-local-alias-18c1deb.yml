@@ -1,0 +1,36 @@
+name: Atto Rust local alias exact candidate
+on:
+  push:
+    branches: [ci/atto-rs-local-alias-18c1deb]
+    paths: ['.github/workflows/atto-rs-local-alias-18c1deb.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact public checkout and actual Rust compiler tests
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          EXPECTED: 18c1debb56f27260e3bc9ade5ad323e117d63ac6
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/atto-rs"
+          cd "$RUNNER_TEMP/atto-rs"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object src/parser.rs)" = 4159af0dec88e0d5134042a6222dc5c357e63f79
+          test "$(git hash-object src/lib.rs)" = 832c87ca7e5c7067cd3577af0e64f516adf003dd
+          test "$(git hash-object tests/local_binding_permission_compat.rs)" = 51121015f62e9b2ffc2e95d1cdbceeafbecd49e8
+          rustc --version
+          cargo test --locked --test local_binding_permission_compat local_alias_v2 -- --nocapture
+          cargo test --locked --test local_binding_permission_compat const_sigil -- --nocapture
+          cargo build --locked --bin attoc
+          printf '%s\n' 'fnc pick(int n): int { val mut x = n; return x; } pub fnc main(): int { return pick(42); }' > "$RUNNER_TEMP/alias.atto"
+          target/debug/attoc "$RUNNER_TEMP/alias.atto" -o "$RUNNER_TEMP/alias.wasm" 2> "$RUNNER_TEMP/alias.stderr"
+          cat "$RUNNER_TEMP/alias.stderr"
+          test "$(grep -c 'warning\[redundant_mut\]' "$RUNNER_TEMP/alias.stderr")" = 1
+          node -e 'const fs=require("fs");WebAssembly.instantiate(fs.readFileSync(process.argv[1]),{}).then(({instance})=>{if(instance.exports.main()!==42n && instance.exports.main()!==42)process.exit(1)})' "$RUNNER_TEMP/alias.wasm"
