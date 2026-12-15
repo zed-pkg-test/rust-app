@@ -1,0 +1,28 @@
+name: Cleanup generation exhaustion proof
+on:
+  push:
+    branches: [ci/atto-cleanup-generation-exhaustion-20261215]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: fbe3e5a24ea69afed7d2400c6ad6046d2ad4ce36
+          persist-credentials: false
+      - name: Execute exact model and mutation checks
+        env:
+          EXPECTED_HEAD: fbe3e5a24ea69afed7d2400c6ad6046d2ad4ce36
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git hash-object formal/cleanup-receipt-generation-exhaustion-v1.smt2)" = b1aa6f25b85227caf7b6eca0c971e13618eae45c
+          test "$(git hash-object formal/verify_cleanup_receipt_generation_exhaustion_v1.py)" = bb581771a9c061f80e15f67755ece5ce3348487f
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          python3 formal/verify_cleanup_receipt_generation_exhaustion_v1.py
