@@ -12,10 +12,10 @@ jobs:
         include:
           - lane: raft
             repo: atto-common-source
-            sha: 262b5c36ae5b8a2817797031e53701282fb26496
-          - lane: model
-            repo: atto-platform-conformance
-            sha: 686e6a59e6443c0e039fb1508339b2d166b8c11f
+            sha: 47044fc72a7468c0e7ee8c677779378d9f500926
+          - lane: rust
+            repo: atto-source.rs
+            sha: b02a85a7c114a022c39b7f474389b68a13cbdeb7
     steps:
       - name: Fetch exact public source without credentials
         env:
