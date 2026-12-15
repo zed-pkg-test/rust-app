@@ -1,0 +1,84 @@
+name: Atto incremental exact public tree qualification
+on:
+  push:
+    branches: ['ci/atto-incremental-428-rs2230-wasm823-20261215']
+permissions: {}
+jobs:
+  qualify:
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [common, rust, wasm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Verify pinned public source trees
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home" "$RUNNER_TEMP/guests"
+          checkout_public() {
+            local repo="$1" sha="$2" tree="$3" dest="$4"
+            git init "$dest"
+            HOME="$RUNNER_TEMP/git-home" git -C "$dest" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags "https://github.com/atto-lang/$repo.git" "$sha"
+            git -C "$dest" checkout --detach FETCH_HEAD
+            test "$(git -C "$dest" rev-parse HEAD)" = "$sha"
+            test "$(git -C "$dest" rev-parse 'HEAD^{tree}')" = "$tree"
+            test -z "$(git -C "$dest" status --porcelain)"
+            git -C "$dest" log -1 --format='%H %T'
+          }
+          case "$LANE" in
+            common) checkout_public atto-common-source 5a167bd99091c46c7d35bc3c586e4db55ceeffa3 a048c761a1b1bf9431363943f6b2084b8af7db86 "$RUNNER_TEMP/common" ;;
+            rust) checkout_public atto-source.rs 3775563620d68bff60735a8789890a4a582d2cc3 d1b79f44163e6d31236d726386cf21bafe1b5856 "$RUNNER_TEMP/rust" ;;
+            wasm)
+              checkout_public atto-source.wasm 7bbbfbe017f8bdfedc27aba0267fd5e959f381e4 177d7bb03c50e2923e4586d09507332742deb85c "$RUNNER_TEMP/wasm"
+              checkout_public atto-source.rs 9236a032cc456936c8ce5a9bb089a7c38555c9e5 baf27086987c5a9e149ab8d4f352012ad6f54d7d "$RUNNER_TEMP/rust"
+              ;;
+          esac
+      - name: Shared reference tests and finite model
+        if: matrix.lane == 'common'
+        working-directory: ${{ runner.temp }}/common
+        run: |
+          set -euo pipefail
+          export PYTHONDONTWRITEBYTECODE=1
+          python -m unittest discover -s tests -p 'test_incremental*.py' -v
+          PYTHONPATH=. python tests/check_selective_query_validation.py
+          git diff --exit-code
+      - name: Rust native build and actual incremental regression
+        if: matrix.lane == 'rust'
+        working-directory: ${{ runner.temp }}/rust
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo check --locked --lib --bins
+          cargo test --locked --test incremental_build
+          rustup target add wasm32-unknown-unknown
+          cargo check --locked --lib --target wasm32-unknown-unknown
+          git diff --exit-code
+      - name: Wasm host pin mutation tests
+        if: matrix.lane == 'wasm'
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          node --test tests/pinned-browser-guest.test.mjs
+      - name: Compile real guests with pinned Rust producer
+        if: matrix.lane == 'wasm'
+        working-directory: ${{ runner.temp }}/rust
+        run: |
+          set -euo pipefail
+          test ! -e examples/pinned_incremental_qualification.rs
+          cp "$RUNNER_TEMP/wasm/tests/emit-pinned-incremental.rs" examples/pinned_incremental_qualification.rs
+          cmp "$RUNNER_TEMP/wasm/tests/emit-pinned-incremental.rs" examples/pinned_incremental_qualification.rs
+          rustup toolchain install 1.88.0 --profile minimal
+          cargo +1.88.0 run --locked --example pinned_incremental_qualification -- "$RUNNER_TEMP/wasm/tests/fixtures/incremental-pinned" "$RUNNER_TEMP/guests"
+          rm examples/pinned_incremental_qualification.rs
+          git diff --exit-code
+      - name: Execute guests and reject stale pins
+        if: matrix.lane == 'wasm'
+        working-directory: ${{ runner.temp }}/wasm
+        run: |
+          set -euo pipefail
+          node tests/pinned-incremental-consumer.mjs "$RUNNER_TEMP/guests"
+          git diff --exit-code
