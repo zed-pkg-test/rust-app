@@ -1,0 +1,51 @@
+name: Atto bootstrap token and Java exceptional sidecar qualification
+on:
+  push:
+    branches: [ci/atto-bootstrap-java-routes-20261215]
+permissions:
+  contents: read
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.atto
+          ref: 65a841880b487a66892569ded0712f43a755b55d
+          path: seed
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: cb5b193cd11362e3cc913c598f3f46f169082d72
+          path: compiler
+          persist-credentials: false
+      - name: Build real compiler and execute compiled Atto seed
+        run: |
+          set -euo pipefail
+          test "$(git -C seed rev-parse HEAD)" = 65a841880b487a66892569ded0712f43a755b55d
+          test "$(git -C compiler rev-parse HEAD)" = cb5b193cd11362e3cc913c598f3f46f169082d72
+          test "$(git -C seed hash-object src/removed_operation_token.atto)" = 75cf3945fefe06c076c613ca13c6f2a3c3caa6a8
+          cargo build --manifest-path compiler/Cargo.toml --locked --bin attoc
+          node seed/tests/removed-operation-bootstrap-guest.mjs "$PWD/compiler/target/debug/attoc" seed/src/removed_operation_token.atto 75cf3945fefe06c076c613ca13c6f2a3c3caa6a8
+  java:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 3fcffca3127ff2a95187a9cde651b4148eed24d4
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Execute reference checks and JVM compiler tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 3fcffca3127ff2a95187a9cde651b4148eed24d4
+          test "$(git rev-parse HEAD^{tree})" = 7cba37b4b8df71c6af306eee87df33da0ba39a36
+          bash tools/formal-standalone/verify-effects.sh
+          mvn -B -Dtest=CheckedPathProjectionV1Test,ExceptionalSiteInventoryV1Test,PanicUnwindDeferTest test
