@@ -1,0 +1,25 @@
+name: SQLite Raft host exact source
+on:
+  push:
+    branches: ['ci/theatre-sqlite-raft-406-20261215']
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify all source blobs and execute both storage modes
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+          echo SOURCE_HEAD_TREE 408e6f05892eacfe1a6027e710d50d4b3e5d7aab f3220625197b22b886735f23c9922ac337d97182
+          cd verification/theatre-raft-reference
+          go mod verify
+          go test -mod=readonly -race -count=3 -v .
+          ATTO_RAFT_SQLITE=1 go test -mod=readonly -race -count=3 -v .
+          git diff --exit-code -- go.mod go.sum
