@@ -1,0 +1,107 @@
+name: Theatre certified plan and backend parity qualification
+on:
+  push:
+    branches: ['qualify-theatre-certified-plan-parity-20261215f']
+permissions:
+  contents: read
+jobs:
+  common:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: 6fa76a53c779f15ffacecbaf5a8a691a34e9f147
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "6fa76a53c779f15ffacecbaf5a8a691a34e9f147"
+          test "$(git hash-object verification/theatre-raft-reference/multi_authority_test.go)" = "02babc6939b0b92b52deacd6a0227e249fc74876"
+          cd verification/theatre-raft-reference
+          go test -v -count=1 ./...
+          ATTO_RAFT_SQLITE=1 go test -v -count=1 ./...
+          go test -race -v -count=1 -run TestCertifiedMultiResource ./...
+          git diff --exit-code
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.js
+          ref: 974ed6f19f39ba11871bc333ed9e6c540c415c62
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "974ed6f19f39ba11871bc333ed9e6c540c415c62"
+          test "$(git hash-object verification/theatre-durable/settled-outbox-v1.mjs)" = "be7384a7af34d18fc536d27709bd865fa7a53e0a"
+          node verification/theatre-durable/settled-outbox-v1.mjs
+          node --jitless verification/theatre-durable/settled-outbox-v1.mjs
+          git diff --exit-code
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.wasm
+          ref: 3f9a7a0453b04577f7dc798c35f2680a30a2fde1
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "3f9a7a0453b04577f7dc798c35f2680a30a2fde1"
+          test "$(git hash-object verification/theatre-transaction-binding-v1/settled_publication.c)" = "96b73f2ac7c411a44c5dfda7b00bb2cfd6dd0dc7"
+          test "$(git hash-object verification/theatre-transaction-binding-v1/test_settled_publication.mjs)" = "d5d5f2af1a03aa048f557bfb4f6981486745b440"
+          test "$(git hash-object .github/workflows/theatre-settled-publication.yml)" = "3340b409f688af941c6468cc39ee277b5379f84b"
+          cd verification/theatre-transaction-binding-v1
+          for opt in 0 3; do
+            clang --target=wasm32 -std=c17 -Wall -Wextra -Werror -O"$opt" -ffreestanding -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=settled_input -Wl,--export=settled_output -Wl,--export=settlement -Wl,--export=publication -Wl,--export=reservation_message -Wl,--export-memory settled_publication.c -o "$RUNNER_TEMP/settled.wasm"
+            node test_settled_publication.mjs "$RUNNER_TEMP/settled.wasm"
+          done
+          git diff --exit-code
+  hdl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.hdl
+          ref: 10bf9182ef1ae11a30261cc352061ef9f5cac05b
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "10bf9182ef1ae11a30261cc352061ef9f5cac05b"
+          test "$(git hash-object verification/theatre-reservation-certificate/envelope.sv)" = "0c6a44bcff67f323aad31f42f932cade8321e2e7"
+          test "$(git hash-object verification/theatre-reservation-certificate/tb.sv)" = "76b575d5c42ae0d4a7cd48dc29771a37ee1dcde3"
+          test "$(git hash-object verification/theatre-reservation-certificate/formal.sv)" = "77d7374a974e334b60171c9d1de838e3461872a6"
+          test "$(git hash-object verification/theatre-reservation-certificate/prove.sh)" = "e732c4c961e0eb29714a203afd060233b552d53f"
+          test "$(git hash-object .github/workflows/theatre-reservation-certificate.yml)" = "e0f7059918f2a9e5d6cf331666df1ddb320985dc"
+          sudo apt-get update
+          sudo apt-get install -y iverilog yosys
+          bash verification/theatre-reservation-certificate/prove.sh
+          git diff --exit-code
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 3f6aa3b003231a4b7b26c4e610ad2e617f5834e5
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "3f6aa3b003231a4b7b26c4e610ad2e617f5834e5"
+          test "$(git hash-object formal/TheatreCertifiedPrefixInduction.smt2)" = "4dc260695d6a334fa01037cf48febe02d12e8c6d"
+          test "$(git hash-object .github/workflows/theatre-certified-prefix.yml)" = "b3c0dc96d1ab47f63208a9af9c5a80a47289aeb4"
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -T:30 -smt2 formal/TheatreCertifiedPrefixInduction.smt2 | tee "$RUNNER_TEMP/proof"
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\nsat\n' | diff - "$RUNNER_TEMP/proof"
+          git diff --exit-code
