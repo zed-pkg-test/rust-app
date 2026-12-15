@@ -1,0 +1,101 @@
+name: Atto metadata and storage parity
+on:
+  push:
+    branches: ['ci/atto-metadata-native-20261215']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: rs
+            pr: 2256
+            head: 4c45010de567379398419d15ec923e9b6d750fac
+            tree: 03695de5387c31fdddf4db8a9898782fd85344ac
+          - backend: llvm
+            pr: 2429
+            head: f42497a281703a106725b3627a3d680cacfb48b7
+            tree: 7f468f7949353188a450e10c046351a759617b6b
+          - backend: cranelift
+            pr: 1107
+            head: e150e33aa5866382c514dd66a45c332ae0ca18a3
+            tree: 9b07af91a8db6a5f09d5486246d1a1596ed524d8
+          - backend: js
+            pr: 1314
+            head: 57e3c2ed467acd1247b9d46520347fb62c8d3d36
+            tree: 58091549d54df95f6ada2b6a484ce0643d7185c3
+          - backend: wasm
+            pr: 1077
+            head: b1d63916536e3abb4aea1ac5e890569b6cd883ef
+            tree: 31da1deb5be09b2413a5dc2ffcab9adb42ec1725
+          - backend: llvm
+            pr: 2430
+            head: 3480bb3e157ae76f70a639e1e755192fbf637d3a
+            tree: ced03b5789a83276ae309bf292ebaf413c6d6deb
+          - backend: net
+            pr: 1216
+            head: c561cee0435cd8691e1cf133f7fe80cb3c4029dd
+            tree: 0ba7de54fd9e64cba09cf8e5145ae9c75296f17e
+    name: ${{ matrix.backend }} PR ${{ matrix.pr }}
+    steps:
+      - name: Verify exact public source
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD: ${{ matrix.head }}
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$TREE"
+          test -z "$(git -C source status --porcelain)"
+          git -C source fsck --no-dangling
+          printf 'SOURCE_HEAD_TREE %s %s\n' "$HEAD" "$TREE"
+      - if: matrix.backend == 'net'
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Actual host, native or Wasm execution
+        working-directory: source
+        env:
+          PR: ${{ matrix.pr }}
+        run: |
+          set -euo pipefail
+          case "$PR" in
+            2256|2429|1107)
+              test "$(git hash-object src/left_right_metadata.rs)" = 52617292e70324cc9b938338f15c9ae9be2ba407
+              for opt in 0 3; do
+                rustc --edition=2021 --test -C opt-level="$opt" -C overflow-checks=yes src/left_right_metadata.rs -o "$RUNNER_TEMP/meta"
+                timeout 90 "$RUNNER_TEMP/meta" --test-threads=1 --nocapture
+              done ;;
+            1314)
+              timeout 90 node experiments/left_right_metadata_probe.mjs
+              timeout 90 node --jitless experiments/left_right_metadata_probe.mjs ;;
+            1077)
+              for opt in 0 2; do
+                clang --target=wasm32 -O"$opt" -Wall -Wextra -Werror -matomics -mbulk-memory -nostdlib -Wl,--no-entry,--import-memory,--shared-memory,--initial-memory=262144,--max-memory=262144,--export=__stack_pointer,--export=init,--export=read_snapshot,--export=read_begin,--export=read_end,--export=read_revision,--export=read_value,--export=publish,--export=step,--export=step_budgeted experiments/left_right_metadata_probe.c -o "$RUNNER_TEMP/probe.wasm"
+                timeout 90 node experiments/left_right_metadata_probe.mjs "$RUNNER_TEMP/probe.wasm"
+              done ;;
+            2430)
+              sudo apt-get update -qq
+              sudo apt-get install -y libssl-dev libsqlite3-dev clang
+              gcc -std=c11 -O2 -Wall -Wextra -Werror verification/theatre-durable/durable_voter.c -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter"
+              "$RUNNER_TEMP/voter"
+              clang -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all verification/theatre-durable/durable_voter.c -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter-san"
+              "$RUNNER_TEMP/voter-san" ;;
+            1216)
+              sudo apt-get update -qq
+              sudo apt-get install -y clang zlib1g-dev binutils jq
+              test "$(git hash-object tests/fixtures/time-index-storage-sizing-v1/vectors.json)" = ea67ab9993576def455cddf0837c3b20a852f78c
+              bash tests/run-time-index-storage-sizing-v1.sh | tee "$RUNNER_TEMP/guest"
+              grep -Fx 'ATTO_STORAGE_SIZING_GUEST_PASS cases=34 backend=net-nativeaot' "$RUNNER_TEMP/guest" ;;
+          esac
+          git diff --exit-code HEAD --
+          echo "QUALIFIED_SCOPED_PR=$PR"
