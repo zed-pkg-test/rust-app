@@ -17,10 +17,10 @@ jobs:
         run: |
           set -euo pipefail
           git init .
-          git -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-common-source.git 2bb612f07f86f3fa658e8cdca63fb7d5a31fbc96
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-common-source.git 6d46dd21d356365e33ce48ad4087b9ddc6797283
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = '2bb612f07f86f3fa658e8cdca63fb7d5a31fbc96'
-          test "$(git rev-parse HEAD^{tree})" = 'f9b558026f361f730f020885ea61e5bc34cafdb1'
+          test "$(git rev-parse HEAD)" = '6d46dd21d356365e33ce48ad4087b9ddc6797283'
+          test "$(git rev-parse HEAD^{tree})" = 'ca7304fb8ee1294d51694430bb56fe1b0d7bf5b3'
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Actual reference and bounded publication gates
@@ -35,6 +35,8 @@ jobs:
           grep -Fxq '{"cases":5760,"accepted":78,"rejected":5682,"controls":7}' "$RUNNER_TEMP/adapter"
           node tests/forwarding-publication-owner-v1.mjs | tee "$RUNNER_TEMP/owner"
           grep -Fxq '{"histories":46656,"transitions":279936,"commits":19390,"controls":11}' "$RUNNER_TEMP/owner"
+      - name: Latest parent snapshot regression
+        run: python3 -m unittest discover -s tests -p test_incremental_snapshot.py -v
       - name: SMT ranked shortcut proof
         run: |
           set -euo pipefail
