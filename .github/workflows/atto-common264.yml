@@ -1,0 +1,58 @@
+name: Atto parallel incremental reference qualification
+on:
+  push:
+    branches: ['ci/atto-common264-parallel-models-20261215']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact public source tree
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-common-source.git 9955888cd24914f5d7060335a7b58d88ee845332
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 9955888cd24914f5d7060335a7b58d88ee845332
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = b7fdd50684d30afc7604ab35911e0b5f23361ce2
+      - name: Execute incremental reference and model qualification
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          export PYTHONDONTWRITEBYTECODE=1
+          python -m unittest discover -s tests -p 'test_incremental*.py' -v
+          node tests/migration_reverse_reachability_model.mjs
+          node tests/migration_parallel_publication_model.mjs
+          node tests/migration_dependency_schedule_model.mjs
+          sudo apt-get update
+          sudo apt-get install -y z3
+          actual="$(z3 -T:30 -smt2 verification/formal/migration-dependency-publication.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nunsat\nsat')"
+          git diff --exit-code
+      - name: Detect independent publication and stale-revision omission mutants
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess, tempfile
+          controls=[
+            ('tests/migration_dependency_schedule_model.mjs','received_revision!==revision||',''),
+            ('tests/migration_dependency_schedule_model.mjs','!deps[id].every(d=>done.has(d))','false'),
+            ('tests/migration_parallel_publication_model.mjs','return rejected.length ?','return false ?'),
+          ]
+          with tempfile.TemporaryDirectory() as d:
+              for index,(path,old,new) in enumerate(controls):
+                  source=Path(path).read_text()
+                  assert source.count(old)==1
+                  file=Path(d)/f'mutant{index}.mjs'
+                  file.write_text(source.replace(old,new))
+                  run=subprocess.run(['node',str(file)],capture_output=True,text=True,timeout=30)
+                  if run.returncode!=1 or not any(message in run.stderr for message in ('publication mismatch','dependency closure','schedule-dependent publication','partial publication')):
+                      raise RuntimeError(f'mutant {index} not detected: {run.stderr}')
+                  print('PARALLEL_PUBLICATION_MUTANT_DETECTED',index)
+          PY
