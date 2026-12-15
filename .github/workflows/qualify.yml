@@ -1,0 +1,104 @@
+name: Theatre durable voter canonicality and readback
+on:
+  push:
+    branches: ['ci/theatre-readback-canonicality-20261215']
+permissions:
+  contents: read
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: LLVM IR and sanitizer execution
+        run: |
+          set -euo pipefail
+          clang -std=c17 -O2 -Wall -Wextra -Werror -S -emit-llvm verification/theatre-durable/durable_voter.c -o "$RUNNER_TEMP/voter.ll"
+          clang "$RUNNER_TEMP/voter.ll" -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter"
+          "$RUNNER_TEMP/voter"
+          clang -std=c17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie verification/theatre-durable/durable_voter.c -lsqlite3 -lcrypto -o "$RUNNER_TEMP/san"
+          "$RUNNER_TEMP/san"
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: GCC and Clang C++ verification
+        run: |
+          set -euo pipefail
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all verification/theatre_durable_voter.cpp -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter"
+            "$RUNNER_TEMP/voter"
+          done
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: JVM and interpreter
+        run: |
+          set -euo pipefail
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" verification/theatre-quorum-journal/DurableVoterReference.java
+          java -ea -cp "$RUNNER_TEMP" DurableVoterReference
+          java -Xint -ea -cp "$RUNNER_TEMP" DurableVoterReference
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Actual NativeAOT
+        run: |
+          set -euo pipefail
+          dotnet publish tests/host/TheatreTransactionBinding -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true -o "$RUNNER_TEMP/tx"
+          file "$RUNNER_TEMP/tx/TheatreTransactionBinding" | grep -F 'ELF 64-bit'
+          "$RUNNER_TEMP/tx/TheatreTransactionBinding"
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: Bounded persist-before-attest model
+        run: |
+          set -euo pipefail
+          node formal/theatre-persist-before-attest.mjs > "$RUNNER_TEMP/normal"
+          node --jitless formal/theatre-persist-before-attest.mjs > "$RUNNER_TEMP/jitless"
+          diff -u "$RUNNER_TEMP/normal" "$RUNNER_TEMP/jitless"
+          cat "$RUNNER_TEMP/normal"
