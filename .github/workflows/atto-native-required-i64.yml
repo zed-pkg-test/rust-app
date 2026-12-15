@@ -1,0 +1,52 @@
+name: Exact public Atto native host adapters (serial)
+on:
+  push:
+    branches: ['ci/atto-required-i64-llvm-forge-20261214-exact-slice']
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify both source manifests and compile twelve real test executions
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          for backend in llvm forge; do
+            cat "$backend/source-heads.txt"
+            count=0
+            while read -r sha path; do
+              test "$(git hash-object "$path")" = "$sha"
+              printf 'VERIFIED_BLOB %s %s\n' "$sha" "$path"
+              count=$((count+1))
+            done < "$backend/expected-git-blobs.txt"
+            test "$count" = 6
+            case "$backend" in
+              llvm) inc=llvm/src/main/cpp; tests=llvm/tests ;;
+              forge) inc=forge/shared; tests=forge/verification ;;
+            esac
+            for profile in gcc clang sanitizers; do
+              case "$profile" in
+                gcc) cxx=g++; opts=(-O2) ;;
+                clang) cxx=clang++; opts=(-O2) ;;
+                sanitizers) cxx=clang++; opts=(-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer) ;;
+              esac
+              for test_name in native_required_i64_operation_test native_required_i64_pump_test; do
+                printf 'RUN %s %s %s\n' "$backend" "$profile" "$test_name"
+                "$cxx" -std=c++17 "${opts[@]}" -Wall -Wextra -Werror -pthread -I"$inc" "$tests/$test_name.cpp" -o "$RUNNER_TEMP/$test_name"
+                ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 45 "$RUNNER_TEMP/$test_name"
+              done
+            done
+          done
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='CARRIER_HEAD_TREE %H %T'
+          echo 'HOST_ONLY_NOT_COMPILER_OR_GUEST_PARITY'

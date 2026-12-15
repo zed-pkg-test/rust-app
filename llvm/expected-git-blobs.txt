@@ -1,0 +1,6 @@
+15670b82fd28b4e7248e5878c1ba497b2cadeb6b llvm/src/main/cpp/oreslang/runtime/NativeRequiredI64Operation.hpp
+7449882c695a06c4b6bc74daeda7068912429924 llvm/tests/native_required_i64_operation_test.cpp
+f3eb9511cac53ac66f41239f4c455ea7ab0b1dca llvm/src/main/cpp/oreslang/runtime/NativeRequiredOperationScope.hpp
+dfbde32573818e9043a56a089d20db272b9ad35c llvm/src/main/cpp/oreslang/runtime/NativeSelectableI64Channel.hpp
+c3077bbcd807eaf5b30f21faf930ffd528cee6f0 llvm/src/main/cpp/oreslang/runtime/NativeRequiredI64Pump.hpp
+09c63b19bd4a82dccaf5f6bd3177f1690635faae llvm/tests/native_required_i64_pump_test.cpp
