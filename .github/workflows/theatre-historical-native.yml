@@ -1,28 +1,90 @@
-name: Theatre committed membership prefix formal qualification
+name: Proxy receipt exact identity and terminal race qualification
 on:
   push:
-    branches: ['ci/theatre-joint-committed-prefix-e91930c']
+    branches: ['ci/proxy-receipt-identity-lock-20261215']
 permissions:
   contents: read
 jobs:
-  proof:
+  verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: js
+            sha: 527c4d940d089d35aa41e731170060247810ddf2
+            tree: 2e33b9ccd21d4462605e52d03caa8686ccf0075d
+            old: 4f720a72e5f723d4fa26da12e01d8f45075f6340
+          - lane: wasm
+            sha: 6dde7c14ba18f8cc4f663ab194ab3aa24bddfa30
+            tree: c9b3acfb7539d0b6f9a674fdee8b96c7438da94d
+            old: a28e0ae438c7db85130e4414f1ac4e347f101e1f
+          - lane: forge
+            sha: 9d3bf85bc00a7227e28326b5ff9bc0d44889de14
+            tree: cd574085e950ecdc78fde1b4b005475fdac4cf3c
+            old: c042fb01cfcc64f434f083bf792b69d8e1240263
+          - lane: net
+            sha: 54ce8788ce49f76a9acc75aeea07eb7695cb5a8a
+            tree: b84a128389cca51f93ec3a5944feb2b17368eb22
+            old: 0b2087a32673a9bb4f3d9f0bbb952486065190a5
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-platform-conformance
-          ref: e91930c298f35b9dc957630499856d354894b705
-          persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y z3
-      - name: Exact public source and proof transcript
+      - name: Fetch exact public candidate and baseline without credentials
+        env:
+          LANE: ${{ matrix.lane }}
+          HEAD_SHA: ${{ matrix.sha }}
+          TREE_SHA: ${{ matrix.tree }}
+          BASE_SHA: ${{ matrix.old }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_GLOBAL: /dev/null
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = e91930c298f35b9dc957630499856d354894b705
-          test "$(git rev-parse HEAD^{tree})" = 6762902c9f3a63da95623436d4a4ca31729f00de
-          node formal/theatre-joint-committed-prefix.mjs
-          node --jitless formal/theatre-joint-committed-prefix.mjs
-          z3 -version
-          z3 -T:30 -smt2 formal/TheatreJointCommittedPrefixInduction.smt2 | tee /tmp/proof
-          { for i in {1..8}; do echo unsat; done; for i in {1..5}; do echo sat; done; } > /tmp/expected
-          diff -u /tmp/expected /tmp/proof
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/atto-source.$LANE.git" "$HEAD_SHA" "$BASE_SHA"
+          git -C src checkout --detach "$HEAD_SHA"
+          test "$(git -C src rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git -C src rev-parse HEAD^{tree})" = "$TREE_SHA"
+          echo SOURCE_HEAD_TREE "$HEAD_SHA" "$TREE_SHA"
+      - name: Node actual baseline regression and candidate
+        if: matrix.lane == 'js' || matrix.lane == 'wasm'
+        working-directory: src
+        env:
+          OLD: ${{ matrix.old }}
+        run: |
+          set -euo pipefail
+          node --test tests/proxy-receipt-gate-v1.test.mjs tests/proxy-mailbox-ticket-v1.test.mjs tests/proxy-mailbox-terminal-order.test.mjs
+          node --jitless --test tests/proxy-receipt-gate-v1.test.mjs tests/proxy-mailbox-ticket-v1.test.mjs tests/proxy-mailbox-terminal-order.test.mjs
+          git show "$OLD:src/proxy-receipt-gate-v1.mjs" > src/proxy-receipt-gate-v1.mjs
+          if node --test tests/proxy-receipt-gate-v1.test.mjs > /tmp/baseline 2>&1; then cat /tmp/baseline; exit 1; fi
+          cat /tmp/baseline
+          grep -F 'not ok 7 - identity snapshot is immune' /tmp/baseline
+      - name: Forge native GCC and Clang with UBSan
+        if: matrix.lane == 'forge'
+        working-directory: src
+        env:
+          OLD: ${{ matrix.old }}
+        run: |
+          set -euo pipefail
+          for cc in g++ clang++; do
+            for unit in proxy_receipt_gate_v1 proxy_mailbox_ticket_v1; do
+              "$cc" -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -pthread -fsanitize=undefined -I include "tests/$unit.cpp" -o "/tmp/$unit"
+              timeout 90 "/tmp/$unit"
+            done
+          done
+          git show "$OLD:include/atto/proxy_mailbox_ticket_v1.hpp" > include/atto/proxy_mailbox_ticket_v1.hpp
+          if g++ -std=c++20 -pthread -I include tests/proxy_mailbox_ticket_v1.cpp -o /tmp/old > /tmp/old-build 2>&1; then exit 1; fi
+          cat /tmp/old-build
+          grep -F 'static assertion failed' /tmp/old-build
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.lane == 'net'
+        with:
+          dotnet-version: '8.0.x'
+      - name: .NET JIT and NativeAOT
+        if: matrix.lane == 'net'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          dotnet run -c Release --project tests/Atto.ProxyReceiptGate.HostModel
+          dotnet publish tests/Atto.ProxyReceiptGate.HostModel -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true -o /tmp/proxy-aot
+          file /tmp/proxy-aot/Atto.ProxyReceiptGate.HostModel | grep 'ELF 64-bit'
+          /tmp/proxy-aot/Atto.ProxyReceiptGate.HostModel
