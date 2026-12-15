@@ -1,0 +1,64 @@
+name: Theatre committed effect verification across hosts
+on:
+  push:
+    branches: ['ci/theatre-effect-proof-native-20261215']
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: JVM and interpreted verifier
+        run: |
+          set -euo pipefail
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" verification/theatre-quorum-journal/DurableVoterReference.java
+          java -ea -cp "$RUNNER_TEMP" DurableVoterReference
+          java -Xint -ea -cp "$RUNNER_TEMP" DurableVoterReference
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: LLVM IR and sanitized native C
+        run: |
+          set -euo pipefail
+          clang -std=c17 -O2 -Wall -Wextra -Werror -S -emit-llvm verification/theatre-durable/durable_voter.c -o "$RUNNER_TEMP/voter.ll"
+          clang "$RUNNER_TEMP/voter.ll" -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter"
+          "$RUNNER_TEMP/voter"
+          clang -std=c17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie verification/theatre-durable/durable_voter.c -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter-san"
+          "$RUNNER_TEMP/voter-san"
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: Independent native compilers
+        run: |
+          set -euo pipefail
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all verification/theatre_durable_voter.cpp -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter-cxx"
+            "$RUNNER_TEMP/voter-cxx"
+          done

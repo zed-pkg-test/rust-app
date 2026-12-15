@@ -1,0 +1,3 @@
+5291a9cdb513848d8277c9a67aa53315d9889e66  verification/theatre-durable/durable_voter.c
+5291a9cdb513848d8277c9a67aa53315d9889e66  verification/theatre_durable_voter.cpp
+bc4f7ab4796b6f50eb4e0fac42cd83cd19e5b5b8  verification/theatre-quorum-journal/DurableVoterReference.java
