@@ -1,0 +1,36 @@
+name: Atto restricted persistent LLVM IR cache
+on:
+  push:
+    branches: ['ci/atto-llvm2436-persistent-20261215']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify exact public compiler tree
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 86761413d2de89dba0a5f7bf80909a32319df240
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 86761413d2de89dba0a5f7bf80909a32319df240
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = c38ae1e8ddac8a050f17c10b3d298cbd55c888db
+      - name: Compile and execute repository's exact native cache gate
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess, textwrap
+          s=Path('.github/workflows/persistent-core-ir.yml').read_text().splitlines()
+          i=s.index('      - name: Execute native cache and admission')
+          i=s.index('        run: |',i)+1
+          body=[]
+          while i<len(s) and (s[i].startswith('          ') or not s[i].strip()):
+              body.append(s[i])
+              i+=1
+          subprocess.run(['bash','-euo','pipefail','-c',textwrap.dedent('\n'.join(body))],check=True)
+          PY
