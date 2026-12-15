@@ -12,13 +12,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-platform-conformance
-          ref: 114c2245d1f23a5054d1d6782f05ff365c089074
+          ref: e3e1f2ad78d56175c35e948e2430436ec95a958c
           persist-credentials: false
       - name: Verify exact model and execute Z3
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 114c2245d1f23a5054d1d6782f05ff365c089074
-          test "$(git hash-object formal/exception-cleanup-receipt-v1.smt2)" = 8f3a0ba58e54d162310a4228762625690b6f0bef
+          test "$(git rev-parse HEAD)" = e3e1f2ad78d56175c35e948e2430436ec95a958c
+          test "$(git hash-object formal/exception-cleanup-receipt-v1.smt2)" = ccaf61ed06cbbe9a20096e8c93d69802fe50ea2a
           test "$(git hash-object formal/verify_exception_cleanup_receipt_v1.py)" = 6ba5f5c711461a1da7123811e2bef58fc44109db
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends z3
