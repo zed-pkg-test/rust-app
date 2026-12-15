@@ -1,0 +1,76 @@
+name: Atto public native descendant parity qualification
+on:
+  push:
+    branches: [ci/atto-native-descendant-parity-20261214]
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Source-free toolchain gate
+        run: |
+          set -euo pipefail
+          g++ --version
+          clang++ --version
+  exact-public:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.llvm
+            sha: d852e16f5314d6e0aeee626a2f5d562e76de9a0c
+            tree: 5b1671f176463f8aeeb1c8810513188f0c9727d4
+            include: src/main/cpp
+            test: tests/native_required_i64_operation_test.cpp
+          - repo: atto-source.forge
+            sha: 561a033ab1e6c598d806e0ce79fa0d12b5b8e57f
+            tree: ed77d6a0670fa68574837a1a3dd8e6e12d9a7bae
+            include: shared
+            test: verification/native_required_i64_operation_test.cpp
+          - repo: atto-source.llvm
+            sha: 4459db3228972d69a5767106f71d008e790712b0
+            tree: b900875721edbabf5b469c2039a30eae9935b9b2
+            include: src/main/cpp
+            test: tests/native_required_i64_pump_test.cpp
+          - repo: atto-source.forge
+            sha: 8d128598f3aed69e365155e974a7c29d658c4e10
+            tree: 2e8a61ff63bf94441f321312198da02481ca336a
+            include: shared
+            test: verification/native_required_i64_pump_test.cpp
+    steps:
+      - name: Verify immutable public source
+        env:
+          SOURCE_REPO: ${{ matrix.repo }}
+          SOURCE_SHA: ${{ matrix.sha }}
+          SOURCE_TREE: ${{ matrix.tree }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --depth=1 --no-tags "https://github.com/atto-lang/${SOURCE_REPO}.git" "$SOURCE_SHA"
+          git -c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git fsck --full --no-reflogs
+          test -z "$(git status --porcelain)"
+      - name: Execute native descendant and lifecycle regressions
+        env:
+          INC: ${{ matrix.include }}
+          TEST: ${{ matrix.test }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          for cc in g++ clang++; do
+            "$cc" -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I"$INC" "$TEST" -o "$RUNNER_TEMP/native"
+            timeout 30 "$RUNNER_TEMP/native"
+          done
+          clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -pthread -I"$INC" "$TEST" -o "$RUNNER_TEMP/native-san"
+          ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30 "$RUNNER_TEMP/native-san"
