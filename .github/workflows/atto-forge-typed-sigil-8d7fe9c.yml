@@ -1,0 +1,39 @@
+name: Forge typed sigil hardening exact candidate
+on:
+  push:
+    branches: [ci/atto-forge-typed-sigil-8d7fe9c]
+    paths: ['.github/workflows/atto-forge-typed-sigil-8d7fe9c.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact parser, compiler and rejected artifact checks
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/forge"
+          cd "$RUNNER_TEMP/forge"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git 8d7fe9c296990315ae9be7f782563e8b2e049c2f
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 8d7fe9c296990315ae9be7f782563e8b2e049c2f
+          test "$(git rev-parse HEAD^{tree})" = dc9526434173e2bf2cd68026b9a12ec72c0e53d3
+          test -z "$(git status --porcelain)"
+          c++ -std=c++20 -O1 -Wall -Wextra -Werror -pedantic -Iinclude tests/scalar_parser.cpp -o "$RUNNER_TEMP/parser"
+          "$RUNNER_TEMP/parser"
+          c++ -std=c++20 -O1 -Wall -Wextra -Werror -pedantic -Iinclude tools/forge_scalar.cpp -o "$RUNNER_TEMP/forge_scalar"
+          for decl in 'int @ bool x=true;' 'int @ mut bool x=true;' 'int @ int x=42;' 'int @ x:bool=42;' 'int @ x=true;'; do
+            printf 'fnc main():int{%s return 42;}\n' "$decl" > "$RUNNER_TEMP/alias.atto"
+            set +e
+            "$RUNNER_TEMP/forge_scalar" "$RUNNER_TEMP/alias.atto" -o "$RUNNER_TEMP/rejected.cpp" 2>"$RUNNER_TEMP/error"
+            rc=$?
+            set -e
+            test "$rc" = 2
+            test ! -e "$RUNNER_TEMP/rejected.cpp"
+          done
+          printf '%s\n' 'fnc main():int{int @ x=42;return x;}' > "$RUNNER_TEMP/alias.atto"
+          "$RUNNER_TEMP/forge_scalar" "$RUNNER_TEMP/alias.atto" -o "$RUNNER_TEMP/alias.cpp"
+          c++ -std=c++20 -O1 -Iinclude "$RUNNER_TEMP/alias.cpp" -o "$RUNNER_TEMP/guest"
+          test "$("$RUNNER_TEMP/guest")" = 42
+          echo FORGE_TYPED_SIGIL_HARDENING_PASS
