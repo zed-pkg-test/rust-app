@@ -1,0 +1,155 @@
+// Fixed five-replica host witness using the reviewed etcd Raft library.
+// In-process deterministic message delivery; separate durable files; no
+// production transport, snapshot compaction, dynamic membership, or Atto guest.
+package reference
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	raft "go.etcd.io/raft/v3"
+	pb "go.etcd.io/raft/v3/raftpb"
+)
+
+type disk struct {
+	Hard pb.HardState
+	Entries []pb.Entry
+}
+type replica struct {
+	raw *raft.RawNode
+	mem *raft.MemoryStorage
+	path string
+	disk disk
+	applied []string
+}
+type cluster struct {
+	t *testing.T
+	nodes map[uint64]*replica
+	groups map[uint64]int
+	queue []pb.Message
+}
+func must(t *testing.T, err error) {t.Helper();if err!=nil {t.Fatal(err)}}
+func persist(t *testing.T,path string,d disk){
+	t.Helper()
+	b,err:=json.Marshal(d);must(t,err)
+	f,err:=os.CreateTemp(filepath.Dir(path),".raft-");must(t,err)
+	name:=f.Name();defer os.Remove(name)
+	_,err=f.Write(b);must(t,err);must(t,f.Sync());must(t,f.Close())
+	must(t,os.Rename(name,path))
+	dir,err:=os.Open(filepath.Dir(path));must(t,err);must(t,dir.Sync());must(t,dir.Close())
+}
+func open(t *testing.T,path string,id uint64,fresh bool)*replica{
+	t.Helper()
+	r:=&replica{mem:raft.NewMemoryStorage(),path:path}
+	if !fresh{
+		b,err:=os.ReadFile(path);must(t,err);must(t,json.Unmarshal(b,&r.disk))
+		must(t,r.mem.Append(r.disk.Entries));must(t,r.mem.SetHardState(r.disk.Hard))
+		// Bootstrap config entries remain in the uncompacted log. Supply
+		// committed membership as snapshot metadata at index zero through
+		// InitialState instead of fabricating or replaying an election.
+		for _,e:=range r.disk.Entries {
+			if e.Index<=r.disk.Hard.Commit&&e.Type==pb.EntryNormal&&len(e.Data)>0{r.applied=append(r.applied,string(e.Data))}
+		}
+	}
+	store:=&fixedStore{MemoryStorage:r.mem,restored:!fresh}
+	cfg:=&raft.Config{ID:id,ElectionTick:10,HeartbeatTick:1,Storage:store,Applied:r.disk.Hard.Commit,MaxSizePerMsg:1<<20,MaxInflightMsgs:16,CheckQuorum:true,PreVote:true}
+	raw,err:=raft.NewRawNode(cfg);must(t,err);r.raw=raw
+	if fresh {
+		peers:=[]raft.Peer{{ID:1},{ID:2},{ID:3},{ID:4},{ID:5}}
+		must(t,raw.Bootstrap(peers))
+	}
+	return r
+}
+type fixedStore struct{*raft.MemoryStorage;restored bool}
+func(s *fixedStore)InitialState()(pb.HardState,pb.ConfState,error){
+	h,c,e:=s.MemoryStorage.InitialState()
+	if s.restored {c.Voters=[]uint64{1,2,3,4,5}}
+	return h,c,e
+}
+func(c *cluster)drain(){
+	c.t.Helper()
+	for round:=0;round<2000;round++{
+		progress:=false
+		for i:=uint64(1);i<=5;i++{
+			r:=c.nodes[i];if r==nil||!r.raw.HasReady(){continue};progress=true
+			rd:=r.raw.Ready()
+			if !raft.IsEmptySnap(rd.Snapshot){c.t.Fatal("unexpected snapshot")}
+			if len(rd.Entries)>0{
+				first:=rd.Entries[0].Index
+				if first==0||first>uint64(len(r.disk.Entries))+1{c.t.Fatal("log gap")}
+				if first<=r.disk.Hard.Commit{c.t.Fatal("overwrite committed prefix")}
+				r.disk.Entries=append(r.disk.Entries[:first-1],rd.Entries...)
+			}
+			if !raft.IsEmptyHardState(rd.HardState){r.disk.Hard=rd.HardState}
+			if len(rd.Entries)>0||!raft.IsEmptyHardState(rd.HardState){persist(c.t,r.path,r.disk)}
+			must(c.t,r.mem.Append(rd.Entries))
+			if !raft.IsEmptyHardState(rd.HardState){must(c.t,r.mem.SetHardState(rd.HardState))}
+			for _,e:=range rd.CommittedEntries{
+				switch e.Type{
+				case pb.EntryConfChange:
+					var cc pb.ConfChange;must(c.t,cc.Unmarshal(e.Data));r.raw.ApplyConfChange(cc)
+				case pb.EntryNormal:
+					if len(e.Data)>0{r.applied=append(r.applied,string(e.Data))}
+				default:c.t.Fatal("unexpected config change")
+				}
+			}
+			c.queue=append(c.queue,rd.Messages...)
+			r.raw.Advance(rd)
+		}
+		if len(c.queue)>0{progress=true;msgs:=c.queue;c.queue=nil
+			for _,m:=range msgs{
+				if c.nodes[m.From]==nil||c.nodes[m.To]==nil||c.groups[m.From]!=c.groups[m.To]{continue}
+				must(c.t,c.nodes[m.To].raw.Step(m))
+			}
+		}
+		if !progress{return}
+	}
+	c.t.Fatal("message drain did not quiesce")
+}
+func(c *cluster)tick(n int){for j:=0;j<n;j++{for i:=uint64(1);i<=5;i++{if r:=c.nodes[i];r!=nil{r.raw.Tick()}};c.drain()}}
+func(c *cluster)assertPrefix(want ...string){
+	c.t.Helper()
+	for i,r:=range c.nodes{
+		if r==nil{continue}
+		if fmt.Sprint(r.applied)!=fmt.Sprint(want){c.t.Fatalf("replica %d applied %v want %v",i,r.applied,want)}
+	}
+}
+func TestFiveReplicasPartitionRestart(t *testing.T){
+	c:=&cluster{t:t,nodes:map[uint64]*replica{},groups:map[uint64]int{}}
+	dir:=t.TempDir()
+	for i:=uint64(1);i<=5;i++{c.nodes[i]=open(t,filepath.Join(dir,fmt.Sprint(i)),i,true)}
+	c.drain()
+	must(t,c.nodes[1].raw.Campaign());c.drain()
+	if c.nodes[1].raw.Status().RaftState!=raft.StateLeader{t.Fatal("no first leader")}
+	must(t,c.nodes[1].raw.Propose([]byte("prepare/all")));c.drain();c.assertPrefix("prepare/all")
+	// Old leader and one follower are isolated from the three-voter majority.
+	c.groups[3]=1;c.groups[4]=1;c.groups[5]=1
+	must(t,c.nodes[1].raw.Propose([]byte("minority/forbidden")));c.drain()
+	c.assertPrefix("prepare/all")
+	// Kill old majority-side replica in the harness and reconstruct from disk.
+	path:=c.nodes[3].path;c.nodes[3]=nil
+	c.nodes[3]=open(t,path,3,false);c.drain()
+	// Wait out the prior leader's lease without triggering an uncontrolled
+	// election: tick majority nodes nine times then explicitly campaign.
+	// PreVote can refuse while a prior leader is considered alive. Tick
+	// normally until a majority leader is elected, regardless of identity.
+	var leader uint64
+	for j:=0;j<100&&leader==0;j++{
+		c.tick(1)
+		for _,i:=range []uint64{3,4,5}{if c.nodes[i].raw.Status().RaftState==raft.StateLeader{leader=i;break}}
+	}
+	if leader==0{t.Fatal("majority did not elect")}
+	must(t,c.nodes[leader].raw.Propose([]byte("decision/commit")));c.drain()
+	for _,i:=range []uint64{3,4,5}{if fmt.Sprint(c.nodes[i].applied)!="[prepare/all decision/commit]"{t.Fatalf("majority %d: %v",i,c.nodes[i].applied)}}
+	for _,i:=range []uint64{1,2}{if fmt.Sprint(c.nodes[i].applied)!="[prepare/all]"{t.Fatal("minority committed")}}
+	for i:=uint64(1);i<=5;i++{c.groups[i]=0}
+	c.tick(3);c.assertPrefix("prepare/all","decision/commit")
+	// All five are reopened from independent files. The committed prefix is
+	// recovered from persisted log + hard-state commit, never from a suffix.
+	for i:=uint64(1);i<=5;i++{path:=c.nodes[i].path;c.nodes[i]=open(t,path,i,false)}
+	c.drain();c.assertPrefix("prepare/all","decision/commit")
+	t.Log("RAFT_FIVE_REPLICA_PASS voters=5 quorum=3 minority_uncommitted=1 restart=6 guest_atto=0")
+}

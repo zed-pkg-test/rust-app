@@ -1,0 +1,3 @@
+25dc338b2edd12761bbc714804a153f291233d16  verification/theatre-raft-reference/go.mod
+c8b34b6638d78a80758182878123bf69e43aa1dd  verification/theatre-raft-reference/raft_test.go
+ce066b2a9a725943e7590c2e46f09fcdff706bca  formal/theatre-director-resource-fence.mjs

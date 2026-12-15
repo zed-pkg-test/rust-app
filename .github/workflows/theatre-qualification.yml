@@ -1,0 +1,38 @@
+name: Public Theatre Raft and Director exact blobs
+on:
+  push:
+    branches: ['ci/theatre-raft-director-20261215-a']
+permissions:
+  contents: read
+jobs:
+  raft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bind source and run actual Raft library
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+          cd verification/theatre-raft-reference
+          go version
+          go mod tidy
+          cat go.mod
+          cat go.sum
+          go test -race -count=3 -v .
+  director:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact source and model controls
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          node formal/theatre-director-resource-fence.mjs
+          node --jitless formal/theatre-director-resource-fence.mjs
