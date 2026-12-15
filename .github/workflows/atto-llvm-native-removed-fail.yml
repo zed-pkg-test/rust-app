@@ -12,15 +12,18 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.llvm
-          ref: fa4dc55f7c7eb342cbf1814a65dc4c948a461939
+          ref: e61b9742c153bd964f3497f954d1c4c3a999c319
           persist-credentials: false
       - name: Build real C++ compiler and execute native guests
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = fa4dc55f7c7eb342cbf1814a65dc4c948a461939
+          test "$(git rev-parse HEAD)" = e61b9742c153bd964f3497f954d1c4c3a999c319
           test "$(git hash-object src/main/cpp/oreslang/frontend/Parser.cpp)" = 7446e42ecdd4ca3d6388bc554220dac3c28c8b36
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends llvm-dev clang ninja-build
-          cmake -S . -B /tmp/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG" -DBUILD_TESTING=OFF
+          cmake -S . -B /tmp/build -DLLVM_DIR=$(llvm-config --cmakedir) -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG" -DBUILD_TESTING=OFF
           cmake --build /tmp/build --target oreslang-llvmc --parallel 2
-          python3 tests/native_removed_rt_fail_v1.py /tmp/build/oreslang-llvmc
+          llvm-config --version
+          clang --version
+          test "$(llvm-config --version | cut -d. -f1)" = "$(clang -dumpversion | cut -d. -f1)"
+          python3 tests/native_removed_rt_fail_v1.py /tmp/build/oreslang-llvmc "$(command -v clang)"
