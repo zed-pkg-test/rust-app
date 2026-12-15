@@ -1,0 +1,67 @@
+name: Atto declaration identity and rational parity
+on:
+  push:
+    branches: ['ci/atto-identity-rational-20261215']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 1001
+            head: f41d97226446143e1901d2d4f75fdb91a118a00b
+            tree: 24f4412630d1d9109df4901a3933215f6a501098
+          - pr: 947
+            head: b27d8bd31ac964c4cb088bf6b3ccf791e9f873e4
+            tree: 244541f9a10f8b4fa83f3a99f2a1908f023bebb5
+          - pr: 977
+            head: 2506f0469c7e898e7735c3376441e5957f2e993b
+            tree: a2c41ea08ea1136bf0cfe31f244a5d66757b49d2
+    name: js PR ${{ matrix.pr }}
+    steps:
+      - name: Verify exact public source
+        env:
+          HEAD: ${{ matrix.head }}
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git "$HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$TREE"
+          git -C source fsck --no-dangling
+          test -z "$(git -C source status --porcelain)"
+          printf 'SOURCE_HEAD_TREE %s %s\n' "$HEAD" "$TREE"
+      - name: Actual reference, solver and compiler tests
+        working-directory: source
+        env:
+          PR: ${{ matrix.pr }}
+        run: |
+          set -euo pipefail
+          case "$PR" in
+            1001)
+              test "$(git hash-object tests/declaration-framing-model.test.mjs)" = 02f8804c1d5428779afc504ad5ed114346fdd719
+              test "$(git hash-object tests/declaration-identity-framing-model.test.mjs)" = 987327a1608b084e81128d86eb733b281c24b845
+              test "$(git hash-object tests/declaration-identity-unicode-census.test.mjs)" = 3c7d4f4a23f643aecb36d445cec5dd133455276d
+              node --test tests/declaration-identity-framing-model.test.mjs tests/declaration-framing-model.test.mjs tests/declaration-identity-unicode-census.test.mjs
+              sudo apt-get update -qq
+              sudo apt-get install -y z3
+              z3 tests/formal/declaration-framing-bounds-v1.smt2 | tee "$RUNNER_TEMP/proof"
+              printf '%s\n' unsat unsat unsat unsat unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof" ;;
+            947)
+              test "$(git hash-object verification/exact-rational-i64-reference.mjs)" = c350eba1d149f46b80f8b2a46f593c6075c9a8c4
+              node verification/exact-rational-i64-reference.mjs
+              node --jitless verification/exact-rational-i64-reference.mjs ;;
+            977)
+              node --test tests/scalar-qualified-declarations.test.mjs tests/incremental-declaration-id.test.mjs tests/scalar-qualified-dag-differential.test.mjs
+              npm test
+              npm run check ;;
+          esac
+          git diff --exit-code HEAD --
+          echo "QUALIFIED_SCOPED_PR=$PR"
