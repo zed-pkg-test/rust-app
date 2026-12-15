@@ -1,0 +1,57 @@
+name: Exact Forge and LLVM browser fixed root hardening
+on:
+  push:
+    branches: [ci/atto-fixed-root-native-browser-v2]
+    paths: ['.github/workflows/atto-fixed-root-native-browser-v2.yml']
+permissions:
+  contents: read
+jobs:
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Build exact compiler and reject fixed roots without artifact
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/forge"
+          cd "$RUNNER_TEMP/forge"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git 1a0a9293e9105ee877cfea7aada8b5fa7c5aced3
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 1a0a9293e9105ee877cfea7aada8b5fa7c5aced3
+          test "$(git rev-parse HEAD^{tree})" = eccf1325a4c954c7d7dbd71e782bc51af2cefb46
+          test -z "$(git status --porcelain)"
+          c++ -std=c++20 -O1 -Wall -Wextra -Werror -pedantic -Iinclude tests/scalar_parser.cpp -o "$RUNNER_TEMP/parser"
+          "$RUNNER_TEMP/parser"
+          c++ -std=c++20 -O1 -Wall -Wextra -Werror -pedantic -Iinclude tools/forge_scalar.cpp -o "$RUNNER_TEMP/forge_scalar"
+          for decl in 'const x=1;' '@x=1;' '@ mut x=1;' 'val x=1;' 'val mut x=1;'; do
+            printf 'fnc main():int{%s set x<-42; return x;}\n' "$decl" > "$RUNNER_TEMP/alias.atto"
+            set +e
+            "$RUNNER_TEMP/forge_scalar" "$RUNNER_TEMP/alias.atto" -o "$RUNNER_TEMP/rejected.cpp" 2>"$RUNNER_TEMP/error"
+            rc=$?
+            set -e
+            test "$rc" = 2
+            test ! -e "$RUNNER_TEMP/rejected.cpp"
+            grep -E '^E_IMMUTABLE byte=[0-9]+$' "$RUNNER_TEMP/error"
+          done
+          echo FORGE_FIXED_ROOT_PASS
+  llvm-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Build exact compiler and execute scalar mutable control
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/llvm"
+          cd "$RUNNER_TEMP/llvm"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 96704e5b17747abc5775c940c808ab5f71958638
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 96704e5b17747abc5775c940c808ab5f71958638
+          test "$(git rev-parse HEAD^{tree})" = e67588421063305617deb5f8e3d05097ee7117a2
+          test -z "$(git status --porcelain)"
+          cd frontend
+          cargo test --locked --test local_sigil_alias_v2 -- --nocapture
+          cargo build --locked --bin attoc
+          printf '%s\n' 'pub fnc main(): int { let x=1; set x<-42; return x; }' > "$RUNNER_TEMP/alias.atto"
+          target/debug/attoc "$RUNNER_TEMP/alias.atto" -o "$RUNNER_TEMP/alias.wasm"
+          node -e 'const fs=require("fs");WebAssembly.instantiate(fs.readFileSync(process.argv[1]),{}).then(({instance})=>{if(instance.exports.main()!==42n && instance.exports.main()!==42)process.exit(1)})' "$RUNNER_TEMP/alias.wasm"
+          echo LLVM_BROWSER_FIXED_ROOT_PASS
