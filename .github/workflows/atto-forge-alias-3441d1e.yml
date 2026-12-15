@@ -1,0 +1,36 @@
+name: Forge exact alias native guest
+on:
+  push:
+    branches: [ci/atto-forge-alias-3441d1e]
+    paths: ['.github/workflows/atto-forge-alias-3441d1e.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact source, parser tests and compiled native guest
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/forge"
+          cd "$RUNNER_TEMP/forge"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.forge.git 3441d1e55003f158e57b54c9e12a0571b80d5801
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 3441d1e55003f158e57b54c9e12a0571b80d5801
+          test "$(git rev-parse HEAD^{tree})" = b61d0af71c3d2386abc4ee9235539d1de3e4f936
+          test -z "$(git status --porcelain)"
+          for t in scalar_lexer scalar_parser scalar_emit; do
+            c++ -std=c++20 -O1 -Wall -Wextra -Werror -pedantic -Iinclude "tests/$t.cpp" -o "$RUNNER_TEMP/$t"
+            "$RUNNER_TEMP/$t"
+          done
+          c++ -std=c++20 -O1 -Wall -Wextra -Werror -pedantic -Iinclude tools/forge_scalar.cpp -o "$RUNNER_TEMP/forge_scalar"
+          for decl in '@x=42;' '@ mut x=42;' 'val mut x=42;' 'int @x=42;'; do
+            printf 'fnc main():int{%s return x;}\n' "$decl" > "$RUNNER_TEMP/alias.atto"
+            "$RUNNER_TEMP/forge_scalar" "$RUNNER_TEMP/alias.atto" -o "$RUNNER_TEMP/alias.cpp" 2>"$RUNNER_TEMP/warnings"
+            cat "$RUNNER_TEMP/warnings"
+            if [ "$decl" = 'val mut x=42;' ]; then test "$(grep -c 'warning\[redundant_mut\]' "$RUNNER_TEMP/warnings")" = 1; else test ! -s "$RUNNER_TEMP/warnings"; fi
+            c++ -std=c++20 -O1 -Iinclude "$RUNNER_TEMP/alias.cpp" -o "$RUNNER_TEMP/guest"
+            test "$("$RUNNER_TEMP/guest")" = 42
+          done
+          echo FORGE_NATIVE_ALIAS_PASS
