@@ -1,0 +1,25 @@
+name: Committed effect authority and incremental storage
+on:
+  push:
+    branches: ['ci/theatre-effect-authority-412-20261215']
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact source and both persistence modes
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+          echo SOURCE_HEAD_TREE fd8c008b5ef3dc222eafcab4f5b4924711500834 3c255477aa2eeec1f4224eedd5a97271cfd427bd
+          cd verification/theatre-raft-reference
+          go mod verify
+          go test -mod=readonly -race -count=3 -v .
+          ATTO_RAFT_SQLITE=1 go test -mod=readonly -race -count=3 -v .
+          git diff --exit-code -- go.mod go.sum
