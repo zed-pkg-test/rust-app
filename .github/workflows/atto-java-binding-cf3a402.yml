@@ -1,0 +1,33 @@
+name: Atto Java local binding exact candidate
+on:
+  push:
+    branches: [ci/atto-java-binding-cf3a402]
+    paths: ['.github/workflows/atto-java-binding-cf3a402.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Fetch and qualify actual Java parser and checker
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          EXPECTED: cf3a4027c2d939336bb906b3c56c4d764fc5c6c1
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/atto-java"
+          cd "$RUNNER_TEMP/atto-java"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object src/main/java/dev/oreslang/parser/Parser.java)" = 1dbae36ba69afd84458d5608161fc7e18364e744
+          test "$(git hash-object src/test/java/dev/oreslang/parser/LocalNameFirstAsBindingTest.java)" = df528d9a35afaae1351f03e57d6c14f915d6b586
+          test "$(git hash-object src/test/java/dev/oreslang/BindingMutabilityContractTest.java)" = f9d0c8ffb71dc54c298aa1e7d30734237d90f300
+          java -version
+          mvn -B -Dtest=LocalNameFirstAsBindingTest,BindingMutabilityContractTest test
