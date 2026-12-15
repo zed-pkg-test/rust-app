@@ -12,12 +12,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.llvm
-          ref: e61b9742c153bd964f3497f954d1c4c3a999c319
+          ref: 539457d32853f85676254da2b00ce98634ab143e
           persist-credentials: false
       - name: Build real C++ compiler and execute native guests
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = e61b9742c153bd964f3497f954d1c4c3a999c319
+          test "$(git rev-parse HEAD)" = 539457d32853f85676254da2b00ce98634ab143e
+          test "$(git rev-parse HEAD^{tree})" = 790a01791c7fc2aae481919efa96a1d94ae40b6b
           test "$(git hash-object src/main/cpp/oreslang/frontend/Parser.cpp)" = 7446e42ecdd4ca3d6388bc554220dac3c28c8b36
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends llvm-dev clang ninja-build
