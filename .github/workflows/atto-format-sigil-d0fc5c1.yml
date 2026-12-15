@@ -1,0 +1,29 @@
+name: Atto formatter sigil exact candidate
+on:
+  push:
+    branches: [ci/atto-format-sigil-d0fc5c1]
+    paths: ['.github/workflows/atto-format-sigil-d0fc5c1.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch and test exact public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          EXPECTED: d0fc5c11fb48d28c0520a9eeb31c3cd8af8a54eb
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/atto-format"
+          cd "$RUNNER_TEMP/atto-format"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-format.rs.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object src/lib.rs)" = ec52fc1dfa9876dc4c0fd16e60282e44b3fda46b
+          test "$(git hash-object tests/local_binding_spelling_v2.rs)" = e920b9880c9284ea217d8e4f804e81a8c672f6c3
+          rustc --version
+          cargo test --locked --test local_binding_spelling_v2
+          cargo test --locked --lib
