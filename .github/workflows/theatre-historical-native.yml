@@ -1,7 +1,7 @@
-name: Actual Theatre Raft joint transition
+name: Durable Theatre Raft joint recovery
 on:
   push:
-    branches: ['ci/theatre-actual-joint-shrink-89511fe']
+    branches: ['ci/theatre-joint-durable-replay-cc0add2']
 permissions:
   contents: read
 jobs:
@@ -12,13 +12,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-common-source
-          ref: 89511fe3c2e01afcdf09481b0e7e434a8f027706
+          ref: cc0add2534526510e50396455da0aa6eff3fa11f
           persist-credentials: false
       - name: Verify exact public revision and execute full Raft regression
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "89511fe3c2e01afcdf09481b0e7e434a8f027706"
-          test "$(git rev-parse HEAD^{tree})" = "9f5e55b7cf9ec45528c99a1fbc3cab105d7c0067"
+          test "$(git rev-parse HEAD)" = "cc0add2534526510e50396455da0aa6eff3fa11f"
+          test "$(git rev-parse HEAD^{tree})" = "f4075dc7ca3347e73b256dbd235d7daa83de1353"
           cd verification/theatre-raft-reference
           go version
           go mod download
