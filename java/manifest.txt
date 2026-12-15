@@ -1,0 +1,6 @@
+633d03891cd5f0d29707f362f8b35533a06cf9ef java/src/main/java/dev/oreslang/runtime/AeadPrimitives.java
+2ebe907bfaba578320afecaf2ee265c2e3e1a609 java/src/main/java/dev/oreslang/runtime/CryptoPrimitives.java
+155e24e7983884bfcc855b37be8266f44e342adf java/src/main/java/dev/oreslang/runtime/HkdfSha256.java
+c6c385ee184b59ce36f5c4fe7d786aa846c6a3da java/src/test/standalone/dev/oreslang/runtime/AeadLifecycleHarness.java
+e7141449ed5fdeb2382d66abe450808e27e3cdad java/src/test/standalone/dev/oreslang/runtime/HkdfLengthHarness.java
+f59a2e72a1d65a982b6ee39152a1cba793d70d4e java/tests/crypto-host-v1.sh

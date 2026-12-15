@@ -1,0 +1,1 @@
+STRUCTURAL_MEMBER_REFERENCE_PASS cases=299593 accepted=2057 rejected=297536 old_false_accepts=6024

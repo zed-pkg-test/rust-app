@@ -1,0 +1,6 @@
+7b4c9e4ad2f848f3ba2e4c1aae243b32b9114916 llvm/verification/structural-member-namespace/member_namespace.cpp
+58e34e28ca792b95c9a9e0f0cee4b827760f1e1f llvm/verification/structural-member-namespace/expected.txt
+58744b154d2eb1260fcdbce76d46c49b2525a02d llvm/verification/structural-member-namespace/member_namespace.smt2
+c7ea568dd514addaf23da4e2ed273bf1f6d30255 llvm/verification/structural-member-namespace/smt_expected.txt
+024086a8f33139219a50ea104d4c588f7381c27f llvm/verification/structural-member-namespace/member_order.smt2
+661e4ac22b4108ab1efe0c75fa1e6e161dea647a llvm/verification/structural-member-namespace/order_expected.txt

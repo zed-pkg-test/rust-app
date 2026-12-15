@@ -1,0 +1,77 @@
+name: Atto scoped merge batch formal, native transfer, crypto
+on:
+  push:
+    branches: ['ci/atto-merge-batch-formal-net-java-20261214']
+permissions:
+  contents: read
+jobs:
+  verification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact source blobs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          test -z "$(git status --porcelain)"
+          for backend in llvm net java; do
+            count=0
+            while read -r sha path; do
+              test "$(git hash-object "$path")" = "$sha"
+              printf 'VERIFIED_BLOB %s %s\n' "$sha" "$path"
+              count=$((count+1))
+            done < "$backend/manifest.txt"
+            test "$count" = 6
+          done
+          git log -1 --format='CARRIER_HEAD_TREE %H %T'
+      - name: LLVM reference and SMT
+        working-directory: llvm/verification/structural-member-namespace
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 member_namespace.cpp -o "$RUNNER_TEMP/ns"
+          "$RUNNER_TEMP/ns" | tee "$RUNNER_TEMP/ns.out"
+          diff -u expected.txt "$RUNNER_TEMP/ns.out"
+          clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all member_namespace.cpp -o "$RUNNER_TEMP/ns-san"
+          "$RUNNER_TEMP/ns-san" | tee "$RUNNER_TEMP/ns-san.out"
+          diff -u expected.txt "$RUNNER_TEMP/ns-san.out"
+          timeout 30s z3 -smt2 member_namespace.smt2 | tee "$RUNNER_TEMP/ns.smt"
+          diff -u smt_expected.txt "$RUNNER_TEMP/ns.smt"
+          timeout 30s z3 -smt2 member_order.smt2 | tee "$RUNNER_TEMP/order.smt"
+          diff -u order_expected.txt "$RUNNER_TEMP/order.smt"
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Java host crypto and lifecycle
+        working-directory: java
+        run: |
+          set -euo pipefail
+          sh tests/crypto-host-v1.sh
+          mkdir -p "$RUNNER_TEMP/atto-aead"
+          javac --release 21 -d "$RUNNER_TEMP/atto-aead" src/main/java/dev/oreslang/runtime/AeadPrimitives.java src/test/standalone/dev/oreslang/runtime/AeadLifecycleHarness.java
+          java -cp "$RUNNER_TEMP/atto-aead" dev.oreslang.runtime.AeadLifecycleHarness
+          javac --release 21 -d "$RUNNER_TEMP/atto-aead" src/main/java/dev/oreslang/runtime/HkdfSha256.java src/test/standalone/dev/oreslang/runtime/HkdfLengthHarness.java
+          java -Xmx256m -cp "$RUNNER_TEMP/atto-aead" dev.oreslang.runtime.HkdfLengthHarness
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: CLR and NativeAOT channel transfer
+        working-directory: net
+        run: |
+          set -euo pipefail
+          p=verification/NativeChannelTransferProbe/NativeChannelTransferProbe.csproj
+          dotnet run --project "$p" -c Release | tee "$RUNNER_TEMP/net-clr"
+          grep -Fx 'NET_TRANSFER_PASS histories=100 opposing_attempts=200000' "$RUNNER_TEMP/net-clr"
+          dotnet publish "$p" -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/net-aot"
+          file "$RUNNER_TEMP/net-aot/NativeChannelTransferProbe"
+          "$RUNNER_TEMP/net-aot/NativeChannelTransferProbe" | tee "$RUNNER_TEMP/net-aot.out"
+          grep -Fx 'NET_TRANSFER_PASS histories=100 opposing_attempts=200000' "$RUNNER_TEMP/net-aot.out"
+          git diff --exit-code
+          echo HOST_ONLY_NOT_GUEST_PARITY
