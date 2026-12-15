@@ -22,10 +22,10 @@ jobs:
         run: |
           set -euo pipefail
           git init .
-          git -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 9adb0f3a00ef3e7e211d293cac3b7d07e623696f
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 1593e136d7bbd7d3f4e118defc2e5df637099685
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = '9adb0f3a00ef3e7e211d293cac3b7d07e623696f'
-          test "$(git rev-parse HEAD^{tree})" = 'b3d53fa5b1e6c6cbe46fddf1af608f517c5bbaab'
+          test "$(git rev-parse HEAD)" = '1593e136d7bbd7d3f4e118defc2e5df637099685'
+          test "$(git rev-parse HEAD^{tree})" = 'ccb69cda8d2d1e5d030134a77768cf404dc9c926'
           test "$(git hash-object .github/workflows/tenant-vm.yml)" = '3e3e28d6f46f5f529c0e3bbee255d48ebcb7fe25'
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
@@ -34,7 +34,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          expected="9adb0f3a00ef3e7e211d293cac3b7d07e623696f"
+          expected="1593e136d7bbd7d3f4e118defc2e5df637099685"
           actual="$(git rev-parse HEAD)"
           test "$actual" = "$expected" || { echo "Wrong checkout: expected $expected, got $actual" >&2; exit 1; }
           printf 'Source commit: %s\nSource tree: %s\n' "$actual" "$(git rev-parse HEAD^{tree})"
