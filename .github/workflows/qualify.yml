@@ -1,0 +1,25 @@
+name: Incremental SQLite Raft exact public inputs
+on:
+  push:
+    branches: ['ci/theatre-incremental-413-20261215']
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact source and both persistence modes
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+          echo SOURCE_HEAD_TREE d1a45ee45fdb8207c8918d399939251bef3d782e 555e5f3f5f828c51dd70eff7903248d0de2ac865
+          cd verification/theatre-raft-reference
+          go mod verify
+          go test -mod=readonly -race -count=3 -v .
+          ATTO_RAFT_SQLITE=1 go test -mod=readonly -race -count=3 -v .
+          git diff --exit-code -- go.mod go.sum
