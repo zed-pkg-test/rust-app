@@ -1,0 +1,167 @@
+name: Current-main Cranelift portable native scalar ABI
+on:
+  push:
+    branches: ['ci/atto-clif-native-link-current-65414c5-20261215']
+    paths: ['.github/workflows/atto-clif-current-link.yml']
+permissions: {}
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact sources and compiler regressions
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          fetch_public() {
+            local dir="$1" repo="$2" sha="$3"
+            git init "$dir"
+            git -C "$dir" -c credential.helper= -c http.extraHeader= fetch --depth=1 "https://github.com/atto-lang/$repo.git" "$sha"
+            git -C "$dir" checkout --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            git -C "$dir" log -1 --format='SOURCE_HEAD_TREE %H %T'
+            test -z "$(git -C "$dir" status --porcelain)"
+          }
+          fetch_public "$RUNNER_TEMP/forge" atto-source.forge b43de2bb80f6bf4b977f1d43b2f0ed2af2c731d0
+          fetch_public "$RUNNER_TEMP/clif" atto-source.cranelift 65414c52f6de0d2fe6bb9ff91ffaa076a5bda5dc
+          test "$(git -C "$RUNNER_TEMP/forge" rev-parse HEAD^{tree})" = 9a95692a707ac12d3f01849fa833dd3a3d8272dc
+          test "$(git -C "$RUNNER_TEMP/clif" rev-parse HEAD^{tree})" = 5c663107ce2609b6057ee2a6691c9b55c5d96346
+          cd "$RUNNER_TEMP/forge"
+          test "$(git hash-object compiler/call_native.cpp)" = 2be5fdca11415aff57a4ff0469a064ebbaf0d0bd
+          test "$(git hash-object compiler/call_native.hpp)" = 37e7e1d5cce021517017d2081371552fe368f1f3
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++20 -O2 -I. compiler/call_native.cpp tests/portable_scalar_driver.cpp -o "$RUNNER_TEMP/forge-${cxx}"
+            "$cxx" -std=c++20 -O2 -I. compiler/call_native.cpp tests/linked_object_session.cpp -o "$RUNNER_TEMP/forge-linked"
+            "$RUNNER_TEMP/forge-linked"
+          done
+          cd "$RUNNER_TEMP/clif"
+          test "$(git hash-object src/namespace_provider.rs)" = 2fdfd88473812c46ab79a4d2e5331e04b89097ef
+          test "$(git hash-object src/linked_native_object.rs)" = 868903cd7911e9f774d8beffbe1e530c6f9baf44
+          test "$(git hash-object src/linked_native.rs)" = 5f8bb961b7effd0b321f6dab59e43754ddceb4ef
+          test "$(git hash-object src/main.rs)" = b095189f72ad5395040bfabb6617dcf38366291e
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/clif-target"
+          cargo test --locked --bin orescranelift exact_qualified_consumer -- --nocapture | tee "$RUNNER_TEMP/focused"
+          grep -Fx CLIF_PORTABLE_CONSUMER_PASS "$RUNNER_TEMP/focused"
+          cargo test --locked --bin orescranelift checked_division_provider_admission -- --nocapture | tee "$RUNNER_TEMP/division"
+          grep -Fx "QUALIFIED_DIVISION_ADMISSION_PASS negatives=6" "$RUNNER_TEMP/division"
+          cargo test --locked --all-targets
+          cargo build --locked --bin orescranelift
+      - name: Four direct portable compiler pairings with no bridge
+        run: |
+          set -euo pipefail
+          unset LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT
+          clif="$RUNNER_TEMP/clif-target/debug/orescranelift"
+          forge="$RUNNER_TEMP/forge-g++"
+          bind_a=pkg_a:pkg:1.0.0:billing:value
+          bind_b=pkg_b:pkg:2.0.0:billing:value
+          sa=atto_pkg_v1_706b67_312e302e30_62696c6c696e67_76616c7565_portable_i64a0
+          sb=atto_pkg_v1_706b67_322e302e30_62696c6c696e67_76616c7565_portable_i64a0
+          provider() {
+            local backend="$1" version="$2" expr="$3" dst="$4"
+            printf 'namespace billing;\npub fnc value(): int { return %s; }\n' "$expr" > provider.atto
+            if test "$backend" = forge; then
+              "$forge" provider pkg "$version" billing value < provider.atto > provider.s
+              cc -fPIC -c provider.s -o "$dst"
+            else
+              "$clif" emit-portable-provider-object-v1 pkg "$version" billing value 0 < provider.atto > "$dst"
+            fi
+          }
+          run_expected() { local rc=0; "$1" || rc=$?; test "$rc" -eq "$2"; }
+          for consumer in forge clif; do
+            for foreign in forge clif; do
+              mkdir "$RUNNER_TEMP/portable-$consumer-$foreign"
+              cd "$RUNNER_TEMP/portable-$consumer-$foreign"
+              printf 'pub fnc main(): int { return pkg_a()+pkg_b(); }\n' > consumer.atto
+              if test "$consumer" = forge; then
+                "$forge" consumer "$bind_a" "$bind_b" < consumer.atto > consumer.s
+                "$forge" consumer "$bind_b" "$bind_a" < consumer.atto > reversed.s
+                cmp consumer.s reversed.s
+                cc -fPIC -c consumer.s -o consumer.o
+              else
+                "$clif" emit-portable-consumer-object-v1 "$bind_a" "$bind_b" < consumer.atto > consumer.o
+                "$clif" emit-portable-consumer-object-v1 "$bind_b" "$bind_a" < consumer.atto > reversed.o
+                cmp consumer.o reversed.o
+              fi
+              nm -u consumer.o | grep -E " U $sa$"
+              nm -u consumer.o | grep -E " U $sb$"
+              provider "$consumer" 1.0.0 39 a.o
+              provider "$foreign" 2.0.0 3 b.o
+              nm -g --defined-only a.o | grep -E " T $sa$"
+              nm -g --defined-only b.o | grep -E " T $sb$"
+              test "$(nm -g --defined-only a.o | wc -l)" -eq 1
+              test "$(nm -g --defined-only b.o | wc -l)" -eq 1
+              ar rcsD liba.a a.o
+              ar rcsD libb.a b.o
+              cc -shared -Wl,-z,defs,-z,noexecstack,-soname,liba.so a.o -o liba.so
+              cc -shared -Wl,-z,defs,-z,noexecstack,-soname,libb.so b.o -o libb.so
+              if cc consumer.o liba.a -o missing; then exit 1; fi
+              cc consumer.o liba.a libb.a -o static_guest
+              cc consumer.o -L. -la -lb '-Wl,-rpath,$ORIGIN' -Wl,-z,now -o dynamic_guest
+              run_expected ./static_guest 42
+              run_expected ./dynamic_guest 42
+              if readelf -d static_guest | grep -E 'NEEDED.*lib[ab]\.so'; then exit 1; fi
+              readelf -d dynamic_guest | grep -E 'NEEDED.*liba\.so'
+              readelf -d dynamic_guest | grep -E 'NEEDED.*libb\.so'
+              sha256sum consumer.atto consumer.o static_guest dynamic_guest a.o liba.so > stable
+              provider "$foreign" 2.0.0 4 b.o
+              ar rcsD libb.a b.o
+              cc -shared -Wl,-z,defs,-z,noexecstack,-soname,libb.so b.o -o libb.next.so
+              mv libb.next.so libb.so
+              run_expected ./static_guest 42
+              run_expected ./dynamic_guest 43
+              cc consumer.o liba.a libb.a -o static_relinked
+              run_expected ./static_relinked 43
+              mv libb.so good.so
+              faults=('9223372036854775807+1')
+              faults+=('1/0')
+              for expr in "${faults[@]}"; do
+                provider "$foreign" 2.0.0 "$expr" fault.o
+                cc -shared -Wl,-z,defs,-z,noexecstack,-soname,libb.so fault.o -o libb.so
+                run_expected ./dynamic_guest 125
+                cc consumer.o a.o fault.o -o static_fault
+                run_expected ./static_fault 125
+              done
+              rm libb.so
+              run_expected ./dynamic_guest 127
+              mv good.so libb.so
+              run_expected ./dynamic_guest 43
+              sha256sum -c stable
+              echo "PORTABLE_NATIVE_PASS consumer=$consumer provider=$foreign static=42/43 dynamic=42/43 faults=${#faults[@]} no_bridge=true"
+            done
+          done
+          for dir in forge clif; do test -z "$(git -C "$RUNNER_TEMP/$dir" status --porcelain)"; done
+      - name: Full-width provider output and fail-closed status controls
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/outcome"
+          cd "$RUNNER_TEMP/outcome"
+          clif="$RUNNER_TEMP/clif-target/debug/orescranelift"
+          sym=atto_pkg_v1_706b67_322e302e30_62696c6c696e67_76616c7565_portable_i64a0
+          cat > check.c <<EOF
+          #include <stdint.h>
+          #include <assert.h>
+          extern uint32_t $sym(int64_t,int64_t,int64_t,int64_t,int64_t*);
+          int main(int argc,char **argv){(void)argv;int64_t out=-17;uint32_t s=$sym(0,0,0,0,&out);assert(s==(uint32_t)(argc-1));assert(out==(argc==1?INT64_C(4294967298):-17));return 0;}
+          EOF
+          for backend in forge-g++ forge-clang++ clif; do
+            for status in 0 1 2; do
+              case "$status" in
+                0) expr=4294967298; args=();;
+                1) expr=9223372036854775807+1; args=(x);;
+                2) expr=1/0; args=(x y);;
+              esac
+              printf 'namespace billing;\npub fnc value(): int { return %s; }\n' "$expr" > source.atto
+              if test "$backend" = clif; then
+                "$clif" emit-portable-provider-object-v1 pkg 2.0.0 billing value 0 < source.atto > p.o
+              else
+                "$RUNNER_TEMP/$backend" provider pkg 2.0.0 billing value < source.atto > p.s
+                cc -fPIC -c p.s -o p.o
+              fi
+              gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined check.c p.o -o check
+              ./check "${args[@]}"
+              echo "PORTABLE_OUTCOME_PASS backend=$backend status=$status"
+            done
+          done
