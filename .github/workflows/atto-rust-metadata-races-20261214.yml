@@ -1,0 +1,32 @@
+name: Atto exact public Rust metadata races
+on:
+  push:
+    branches: ['ci/atto-rust-metadata-races-20261214']
+permissions:
+  contents: read
+jobs:
+  race:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {source: rs, head: 4c45010de567379398419d15ec923e9b6d750fac}
+          - {source: cranelift, head: e150e33aa5866382c514dd66a45c332ae0ca18a3}
+          - {source: llvm, head: f42497a281703a106725b3627a3d680cacfb48b7}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          git init -q
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.${{ matrix.source }}.git" "${{ matrix.head }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.head }}"
+          test "$(git hash-object src/left_right_metadata.rs)" = 52617292e70324cc9b938338f15c9ae9be2ba407
+          rustc --version
+          for opt in 0 3; do
+            rustc --edition=2021 --test -C opt-level="$opt" -C overflow-checks=yes src/left_right_metadata.rs -o /tmp/metadata
+            timeout 90s /tmp/metadata --nocapture --test-threads=1
+          done
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
