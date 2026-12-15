@@ -26,9 +26,9 @@ jobs:
             test -z "$(git -C "$dir" status --porcelain)"
           }
           fetch_public "$RUNNER_TEMP/forge" atto-source.forge b43de2bb80f6bf4b977f1d43b2f0ed2af2c731d0
-          fetch_public "$RUNNER_TEMP/clif" atto-source.cranelift 124fc56002864eaaf06c5490ea8fd1350dbb5902
+          fetch_public "$RUNNER_TEMP/clif" atto-source.cranelift ac1fcef37634c0f718eeb84c2dfdd72b96bc06bb
           test "$(git -C "$RUNNER_TEMP/forge" rev-parse HEAD^{tree})" = 9a95692a707ac12d3f01849fa833dd3a3d8272dc
-          test "$(git -C "$RUNNER_TEMP/clif" rev-parse HEAD^{tree})" = ae878cfaa647adeef88f8c882be24ee8ca64d8fb
+          test "$(git -C "$RUNNER_TEMP/clif" rev-parse HEAD^{tree})" = afb301a1159d4e490bb7b4d97cccec618220e7fe
           cd "$RUNNER_TEMP/forge"
           test "$(git hash-object compiler/call_native.cpp)" = 2be5fdca11415aff57a4ff0469a064ebbaf0d0bd
           test "$(git hash-object compiler/call_native.hpp)" = 37e7e1d5cce021517017d2081371552fe368f1f3
