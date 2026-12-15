@@ -1,0 +1,62 @@
+name: Atto actual delegated Wasm and real-time admission
+on:
+  push:
+    branches: [ci/atto-wasm-realtime-20261215]
+permissions:
+  contents: read
+jobs:
+  realtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.realtime
+          ref: 75d0df6fab4ec73bab7599dd82858a24396e6c4f
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Run focused regression and native C guest tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 75d0df6fab4ec73bab7599dd82858a24396e6c4f
+          test "$(git hash-object src/strict_closed_scalar.mjs)" = 96173270019108b1d0c55acf1dd9dba77bbe412b
+          test "$(git hash-object src/closed_boolean.mjs)" = 926de3f1aaeae7478f4a251253b2bf04a7aa349d
+          node --test tests/removed_rt_fail_v1.test.mjs tests/strict_closed_scalar.test.mjs tests/closed_boolean_native.test.mjs
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.wasm
+          ref: 0185a030671c5d42ec5da5b6dbb17c4f5c9c7d09
+          path: consumer
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: cb5b193cd11362e3cc913c598f3f46f169082d72
+          path: compiler
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 68419c56342d88a95aff102bd43b9b97e691fdbc
+          path: fixtures
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Build the actual browser compiler and execute its ABI
+        run: |
+          set -euo pipefail
+          test "$(git -C consumer rev-parse HEAD)" = 0185a030671c5d42ec5da5b6dbb17c4f5c9c7d09
+          test "$(git -C compiler rev-parse HEAD)" = cb5b193cd11362e3cc913c598f3f46f169082d72
+          test "$(git -C fixtures rev-parse HEAD)" = 68419c56342d88a95aff102bd43b9b97e691fdbc
+          rustup target add wasm32-unknown-unknown
+          cargo build --manifest-path compiler/Cargo.toml --locked --release --lib --target wasm32-unknown-unknown
+          artifact=compiler/target/wasm32-unknown-unknown/release/atto_compiler.wasm
+          hash=$(sha256sum "$artifact" | cut -d' ' -f1)
+          node consumer/scripts/verify-delegated-removed-rt-fail.mjs "$artifact" "$hash" fixtures/fixtures/removed-rt-fail/v1
