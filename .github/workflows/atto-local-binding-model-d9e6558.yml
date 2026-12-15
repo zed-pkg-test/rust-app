@@ -1,0 +1,28 @@
+name: Atto public local binding alias model d9e6558 (MODEL_ONLY)
+on:
+  push:
+    branches: [ci/atto-local-binding-model-d9e6558]
+    paths: ['.github/workflows/atto-local-binding-model-d9e6558.yml']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch public exact source without credentials
+        env:
+          EXPECTED: d9e6558cf3091b93fd5b80571be974f3b31354a9
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/atto-model"
+          cd "$RUNNER_TEMP/atto-model"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-spec.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object conformance/local-binding-alias-reference.mjs)" = 2987b6eaacef0b4ca042fdd2e6cb047ee353b263
+          node conformance/local-binding-alias-reference.mjs > "$RUNNER_TEMP/local-bindings.json"
+          cat "$RUNNER_TEMP/local-bindings.json"
+          node --input-type=module -e 'import assert from "node:assert/strict"; import fs from "node:fs"; assert.deepEqual(JSON.parse(fs.readFileSync(process.argv[1],"utf8")), {status:"MODEL_ONLY",spellings:10,states:384,checks:5382,controls:6})' "$RUNNER_TEMP/local-bindings.json"
