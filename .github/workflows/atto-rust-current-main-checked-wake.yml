@@ -1,0 +1,52 @@
+name: Atto public Rust current-main qualification
+on:
+  push:
+    branches: [ci/atto-rust-current-main-checked-wake-20261214]
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Source-free capacity
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          node --version
+  exact-public:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Verify immutable public source
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git 44be881c83b215080bb4b5b5a1558b28ab46e923
+          git -c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 44be881c83b215080bb4b5b5a1558b28ab46e923
+          test "$(git rev-parse 'HEAD^{tree}')" = 9162562909346f4bdacb90efbcca3b18ac325fe3
+          git fsck --full --no-reflogs
+          test -z "$(git status --porcelain)"
+      - name: Compile current-main Rust library
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          cargo check --locked --lib
+      - name: Execute checked-wake Wasm regressions
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          cargo test --locked --test task_checked_wake_epoch
+      - name: Execute library regression suite
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          cargo test --locked --lib
