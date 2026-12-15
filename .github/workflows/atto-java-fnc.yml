@@ -14,10 +14,10 @@ jobs:
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init source
-          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git 01ad98ca7a91ee3372f195b71ceab0d1319f511f
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.java.git fda394f3357acfeb1e10ec898a4d0a1c928ce17c
           git -C source checkout --detach FETCH_HEAD
-          test "$(git -C source rev-parse HEAD)" = 01ad98ca7a91ee3372f195b71ceab0d1319f511f
-          test "$(git -C source rev-parse 'HEAD^{tree}')" = dc972882d459cb318dbdf1f9caa64f273ffb698f
+          test "$(git -C source rev-parse HEAD)" = fda394f3357acfeb1e10ec898a4d0a1c928ce17c
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = 45814058fc43224855693e7a8ba6a892bee3fc0b
           git -C source fsck --no-dangling
           test -z "$(git -C source status --porcelain)"
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
