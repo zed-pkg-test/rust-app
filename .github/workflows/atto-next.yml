@@ -1,0 +1,85 @@
+name: Atto next compiler parity batch
+on:
+  push:
+    branches: ['ci/atto-next-compiler-parity-20261214']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: js
+            pr: 1280
+            head: 068450b130837b243373bb6fadf3226f43a707cb
+            tree: 0b18c7efc6cebe29223e422354868e4ba278532d
+          - backend: js
+            pr: 1291
+            head: 01d86fc20f1fedeafb8d209f979e897bee660e3a
+            tree: 010dd181a0c02f42133d8f12f12ba347d51cd267
+          - backend: net
+            pr: 1199
+            head: 1255cedf870d6f0bf32779ce2bdc8d6984b6620c
+            tree: e3ec730ab5c609de6c68ad99e6bdab505c702fec
+          - backend: forge
+            pr: 1277
+            head: 43a29d34aa7a1779d6bb4e4d7c6a754f8734f9e9
+            tree: ca9df1f6d52e26ca1f3d746be3aa40b5431a97d3
+    name: ${{ matrix.backend }} #${{ matrix.pr }}
+    steps:
+      - name: Fetch and verify exact public Git tree without credentials
+        env:
+          BACKEND: ${{ matrix.backend }}
+          SOURCE_HEAD: ${{ matrix.head }}
+          SOURCE_TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain)"
+          git -C source fsck --no-dangling
+          printf 'SOURCE_HEAD_TREE %s %s\n' "$SOURCE_HEAD" "$SOURCE_TREE"
+      - if: matrix.backend == 'net'
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute focused production compiler and regressions
+        working-directory: source
+        env:
+          BACKEND: ${{ matrix.backend }}
+          PR: ${{ matrix.pr }}
+        run: |
+          set -euo pipefail
+          case "$PR" in
+            1280) node --test tests/checked-scalar-constructor-expressions.test.mjs; node --jitless --test tests/checked-scalar-constructor-expressions.test.mjs ;;
+            1291) node --test tests/explicit-fnc-scalar.test.mjs; node --jitless --test tests/explicit-fnc-scalar.test.mjs ;;
+            1199)
+              sudo apt-get update -qq
+              sudo apt-get install -y clang zlib1g-dev binutils file z3
+              z3 -T:30 verification/formal/constructor-snapshot-order.smt2 | tee "$RUNNER_TEMP/order"
+              printf '%s\n' unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/order"
+              z3 -T:30 verification/formal/constructor-unused-rhs-overflow.smt2 | tee "$RUNNER_TEMP/overflow"
+              printf '%s\n' unsat unsat sat sat | diff - "$RUNNER_TEMP/overflow"
+              bash verification/assert-linux-class-computed-initializers.sh | tee "$RUNNER_TEMP/constructor.log"
+              grep -Fx 'NET_CLASS_COMPUTED_SUMMARY positive=4 runtime_traps=1 negative=6 failures=0' "$RUNNER_TEMP/constructor.log" ;;
+            1277)
+              sudo apt-get update -qq
+              sudo apt-get install -y z3
+              cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DATTO_FORGE_SANITIZERS=ON
+              cmake --build "$RUNNER_TEMP/build" --target forge_scalar placement_plan_budget_test pointer_local_typed_test oresforge_constructor_init_reference -j2
+              ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure -R 'placement_plan_budget_test|pointer_local_typed_test|pointer_local_native_guests|constructor_init' --no-tests=error
+              for f in verification/formal/placement-constructor-order.smt2 verification/formal/placement-owner-budget.smt2; do
+                timeout 60 z3 "$f" | tee "$RUNNER_TEMP/$(basename "$f").out"
+                test "$(grep -c '^unsat$' "$RUNNER_TEMP/$(basename "$f").out")" -gt 0
+                ! grep -E 'unknown|error' "$RUNNER_TEMP/$(basename "$f").out"
+              done ;;
+          esac
+          git diff --exit-code HEAD --
+          echo "QUALIFIED_SCOPED_PR=$PR"
