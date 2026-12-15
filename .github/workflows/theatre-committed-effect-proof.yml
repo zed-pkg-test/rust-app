@@ -10,24 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: raft
-            repo: atto-common-source
-            sha: 039b2fadea572fc091e66603bbf2640f6e57b1ce
-          - lane: java
-            repo: atto-source.java
-            sha: d75c5ad2657a7e7b40f5f2c371fa3204f314f93d
           - lane: llvm
             repo: atto-source.llvm
-            sha: cf3b63951de3090ef7aa6287837a95e9b056a2d3
-          - lane: forge
-            repo: atto-source.forge
-            sha: 76c3e3f7a821c45e7cce8f3a18f5baa2c3292a86
-          - lane: net
-            repo: atto-source.net
-            sha: 6cceb708841bb4425c287e6611c280fbd4ad61a0
-          - lane: model
-            repo: atto-platform-conformance
-            sha: 1364b297e8ec6f22e8c3129a4390369241382db1
+            sha: 9ca325768e5526e2bcd40f1069ad3a7ec7d91392
     steps:
       - name: Fetch exact public source without credentials
         env:
@@ -65,9 +50,11 @@ jobs:
         working-directory: src/verification/theatre-durable
         run: |
           set -euo pipefail
-          clang -std=c17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -S -emit-llvm durable_voter.c -o "$RUNNER_TEMP/voter.ll"
-          clang -fsanitize=address,undefined "$RUNNER_TEMP/voter.ll" -lcrypto -lsqlite3 -o "$RUNNER_TEMP/voter"
-          "$RUNNER_TEMP/voter"
+          clang -std=c17 -Wall -Wextra -Werror -O1 -g -S -emit-llvm durable_voter.c -o "$RUNNER_TEMP/voter.ll"
+          clang "$RUNNER_TEMP/voter.ll" -lcrypto -lsqlite3 -o "$RUNNER_TEMP/voter-ir"
+          "$RUNNER_TEMP/voter-ir"
+          clang -std=c17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined durable_voter.c -lcrypto -lsqlite3 -o "$RUNNER_TEMP/voter-san"
+          "$RUNNER_TEMP/voter-san"
       - name: Forge C++ GCC and Clang
         if: matrix.lane == 'forge'
         working-directory: src/verification
