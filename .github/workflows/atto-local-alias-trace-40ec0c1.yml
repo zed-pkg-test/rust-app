@@ -1,0 +1,30 @@
+name: Exact Atto local alias initializer SMT trace
+on:
+  push:
+    branches: [ci/atto-local-alias-trace-40ec0c1]
+    paths: ['.github/workflows/atto-local-alias-trace-40ec0c1.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Exact public source and strict Z3 results
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/model"
+          cd "$RUNNER_TEMP/model"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 40ec0c1b8eed8de4039306f8157644810895e17d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 40ec0c1b8eed8de4039306f8157644810895e17d
+          test "$(git rev-parse HEAD^{tree})" = 9140944dca0d778e0d3d86370b47c43ef2e6fa3c
+          test -z "$(git status --porcelain)"
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y z3
+          z3 -version
+          timeout 30s z3 -smt2 formal/local-alias-initializer-trace-v2.smt2 > "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          echo MODEL_ONLY_ALIAS_TRACE_PASS
