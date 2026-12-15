@@ -1,0 +1,41 @@
+name: Atto exact target-cache real guest regression
+on:
+  push:
+    branches: ['ci/atto-target-cache-1667-20261215']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch and verify exact public source
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git 13180675f67db12bdf694a314f2c72242b8db9a9
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 13180675f67db12bdf694a314f2c72242b8db9a9
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = b8d2f46a2fda7f7c8758f7b21e8db26ff3145e20
+      - name: Native compiler regression and exact guest census
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          rustc --version
+          node --version
+          cargo test --locked --test incremental_build --test incremental_refresh_refinement --test static_import_graph
+          cargo test --locked --lib incremental::tests::target_scoped_edit_and_revert_cache_hits_execute_guests -- --exact --nocapture | tee "$RUNNER_TEMP/target-cache.log"
+          grep -Fx 'INCREMENTAL_TARGET_EDIT_PASS hits=8 misses=4 guests=12' "$RUNNER_TEMP/target-cache.log"
+          grep -E 'test result: ok\. 1 passed; 0 failed;' "$RUNNER_TEMP/target-cache.log"
+          git diff --exit-code
+      - name: Target identity formal transcript
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+          actual="$(z3 verification/formal/incremental-target-cache.smt2)"
+          printf '%s\n' "$actual"
+          test "$actual" = "$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat')"
