@@ -1,0 +1,65 @@
+name: Atto placement and Rust recovery
+on:
+  push:
+    branches: ['ci/atto-forge-rust-recovery-20261214']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: forge
+            head: 43a29d34aa7a1779d6bb4e4d7c6a754f8734f9e9
+            tree: ca9df1f6d52e26ca1f3d746be3aa40b5431a97d3
+          - backend: rs
+            head: d6a9b4629cc28377bd853adef20d9cfa9a277e43
+            tree: 260a343040b4482d3077b1759fa52176c5545341
+    name: ${{ matrix.backend }}
+    steps:
+      - name: Fetch exact public source and check tree
+        env:
+          BACKEND: ${{ matrix.backend }}
+          SOURCE_HEAD: ${{ matrix.head }}
+          SOURCE_TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git -C source status --porcelain)"
+          git -C source fsck --no-dangling
+          printf 'SOURCE_HEAD_TREE %s %s\n' "$SOURCE_HEAD" "$SOURCE_TREE"
+      - name: Execute native or Rust tests
+        working-directory: source
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -euo pipefail
+          case "$BACKEND" in
+            forge)
+              sudo apt-get update -qq
+              sudo apt-get install -y z3
+              z3 verification/formal/placement-constructor-order.smt2 | tee "$RUNNER_TEMP/order"
+              printf '%s\n' unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/order"
+              z3 verification/formal/placement-owner-budget.smt2 | tee "$RUNNER_TEMP/budget"
+              printf '%s\n' sat unsat sat unsat sat | diff - "$RUNNER_TEMP/budget"
+              cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DATTO_FORGE_SANITIZERS=ON
+              cmake --build "$RUNNER_TEMP/build" --target forge_scalar placement_plan_budget_test pointer_local_typed_test oresforge_constructor_init_reference -j2
+              for test in placement_plan_budget_test pointer_local_typed_test pointer_local_native_guests forge_constructor_init_host_only; do
+                ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure -R "^$test$" --no-tests=error
+              done ;;
+            rs)
+              cargo check --locked --lib
+              cargo test --locked --test placement_preview --test nominal_enum_local_dispatch_v1 --test actor_placement --test actor_placement_owned --test task_checked_wake_epoch
+              cargo test --locked --lib
+              cargo test --locked --no-run ;;
+          esac
+          git diff --exit-code HEAD --
+          echo "QUALIFIED_SCOPED_BACKEND=$BACKEND"
