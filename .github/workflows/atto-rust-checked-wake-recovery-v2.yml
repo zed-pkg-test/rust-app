@@ -1,0 +1,76 @@
+name: Atto public Rust checked wake recovery qualification
+on:
+  push:
+    branches: [ci/atto-rust-checked-wake-recovery-v2-20261214]
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Source-free Rust and Node probe
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          node --version
+  exact-public:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Verify exact public Git tree
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git d432e77d5cf1f448028829010d0c799858672669
+          git -c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d432e77d5cf1f448028829010d0c799858672669
+          test "$(git rev-parse 'HEAD^{tree}')" = ebefccb1bf22b6916ecd480d3b68061665a39b11
+          git fsck --full --no-reflogs
+          test -z "$(git status --porcelain)"
+      - name: Compile and execute Rust checked wake guest regressions
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          cargo check --locked --lib
+          cargo test --locked --test task_checked_wake_epoch
+      - name: Rust library regression suite
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          cargo test --locked --lib
+  reconciliation:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Inspect real three-way integration without pushing source changes
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/reconcile"
+          cd "$RUNNER_TEMP/reconcile"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --no-tags https://github.com/atto-lang/atto-source.rs.git 44be881c83b215080bb4b5b5a1558b28ab46e923 d432e77d5cf1f448028829010d0c799858672669
+          git -c core.hooksPath=/dev/null checkout -q --detach 44be881c83b215080bb4b5b5a1558b28ab46e923
+          test "$(git rev-parse HEAD)" = 44be881c83b215080bb4b5b5a1558b28ab46e923
+          test "$(git rev-parse 'd432e77d5cf1f448028829010d0c799858672669^{tree}')" = ebefccb1bf22b6916ecd480d3b68061665a39b11
+          git merge-base HEAD d432e77d5cf1f448028829010d0c799858672669
+          set +e
+          git -c user.name=CI -c user.email=ci@example.invalid -c core.hooksPath=/dev/null merge --no-commit --no-ff d432e77d5cf1f448028829010d0c799858672669
+          result=$?
+          set -e
+          printf 'MERGE_RESULT=%s\n' "$result"
+          git diff --name-only --diff-filter=U
+          git ls-files -u
+          test "$result" -eq 0
