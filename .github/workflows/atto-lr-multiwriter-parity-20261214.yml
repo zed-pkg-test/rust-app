@@ -1,0 +1,77 @@
+name: Atto exact public left-right qualification
+on:
+  push:
+    branches: ['ci/atto-lr-multiwriter-parity-20261214']
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [llvm, forge]
+        config:
+          - {runner: ubuntu-24.04, arch: x86_64, flags: '-O1 -g -fsanitize=thread -fno-omit-frame-pointer -no-pie'}
+          - {runner: ubuntu-24.04-arm, arch: aarch64, flags: '-O2'}
+          - {runner: ubuntu-24.04-arm, arch: aarch64, flags: '-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie'}
+    runs-on: ${{ matrix.config.runner }}
+    timeout-minutes: 10
+    steps:
+      - run: |
+          set -euo pipefail
+          test "$(uname -m)" = "${{ matrix.config.arch }}"
+          case "${{ matrix.source }}" in
+            llvm) head=29e11853b26c87cff9a3f8f1d6230bc300147be4; inc=src/main/cpp/oreslang/runtime;;
+            forge) head=4b27ad0ab1cc52510b582a2e11f613140ebbab4a; inc=runtime;;
+            *) exit 2;;
+          esac
+          cd "$(mktemp -d)"
+          git init -q
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.${{ matrix.source }}.git" "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          test "$(git hash-object "$inc/LeftRightSnapshotV1.h")" = 171b2b4714cd787a8c56badae77d2c70a566b36d
+          test "$(git hash-object "$inc/VersionedLeftRightSnapshotV1.h")" = 38bb6dbabcbdf496c5565fdb5195212b4c4b0acb
+          test "$(git hash-object "$inc/OwnedVersionedLeftRightSnapshotV1.h")" = 06828cc89ccd80c78a04ecd4d490756110259bfe
+          test "$(git hash-object tests/left_right_multiwriter.cpp)" = cb61dcc4138f4ab8a9b51cb44004dce56f7bb314
+          test "$(git hash-object tests/left_right_comparison.cpp)" = c04d47a3eb371b66cd628723dfa13b6a741cf7c4
+          export TSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1
+          g++ -std=c++17 -pthread -Wall -Wextra -Werror ${{ matrix.config.flags }} -I "$inc" tests/left_right_multiwriter.cpp -o /tmp/race
+          timeout 90s /tmp/race
+          g++ -std=c++17 -pthread -Wall -Wextra -Werror ${{ matrix.config.flags }} -I "$inc" tests/left_right_comparison.cpp -o /tmp/compare
+          timeout 180s /tmp/compare --latency > /tmp/latency.csv
+          test "$(wc -l < /tmp/latency.csv)" -eq 73
+          awk -F, 'NR>1 { if (NF!=19 || $8!=$3 || $14!=$4 || $9>$10 || $10>$11 || $11>$12 || $12>$13 || $15>$16 || $16>$17 || $17>$18 || $18>$19) exit 1 }' /tmp/latency.csv
+          echo LATENCY_PASS cases=72
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
+  shared:
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [js, wasm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - run: |
+          set -euo pipefail
+          case "${{ matrix.source }}" in
+            js) head=4ccf30b73ba99f198101524b2642026d00098846; blob=35ac523849f633da8a2992ed03b471e01d99aec6;;
+            wasm) head=462a0bf66d3063a4c39a6f0fcbefeb78cc24f004; blob=2f02c2ed62e46fec7f495e638d75a559f7bfc3c4;;
+            *) exit 2;;
+          esac
+          cd "$(mktemp -d)"
+          git init -q
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.${{ matrix.source }}.git" "$head"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$head"
+          test "$(git hash-object experiments/left_right_metadata_probe.mjs)" = "$blob"
+          if [ "${{ matrix.source }}" = js ]; then
+            timeout 60s node experiments/left_right_metadata_probe.mjs
+          else
+            test "$(git hash-object experiments/left_right_metadata_probe.c)" = 73455119b4b00b4695f22c2539ce57559669b239
+            for opt in 0 2; do
+              clang --target=wasm32 -O"$opt" -Wall -Wextra -Werror -matomics -mbulk-memory -nostdlib -Wl,--no-entry,--import-memory,--shared-memory,--initial-memory=262144,--max-memory=262144,--export=__stack_pointer,--export=init,--export=read_snapshot,--export=read_revision,--export=read_value,--export=publish,--export=step,--export=step_budgeted experiments/left_right_metadata_probe.c -o "/tmp/probe-O$opt.wasm"
+              timeout 60s node experiments/left_right_metadata_probe.mjs "/tmp/probe-O$opt.wasm"
+            done
+          fi
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
