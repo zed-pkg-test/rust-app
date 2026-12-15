@@ -21,6 +21,7 @@ jobs:
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = '6d46dd21d356365e33ce48ad4087b9ddc6797283'
           test "$(git rev-parse HEAD^{tree})" = 'ca7304fb8ee1294d51694430bb56fe1b0d7bf5b3'
+          git status --porcelain --untracked-files=all
           test -z "$(git status --porcelain --untracked-files=all)"
           git log -1 --format='SOURCE_HEAD_TREE %H %T'
       - name: Actual reference and bounded publication gates
@@ -36,7 +37,7 @@ jobs:
           node tests/forwarding-publication-owner-v1.mjs | tee "$RUNNER_TEMP/owner"
           grep -Fxq '{"histories":46656,"transitions":279936,"commits":19390,"controls":11}' "$RUNNER_TEMP/owner"
       - name: Latest parent snapshot regression
-        run: python3 -m unittest discover -s tests -p test_incremental_snapshot.py -v
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p test_incremental_snapshot.py -v
       - name: SMT ranked shortcut proof
         run: |
           set -euo pipefail
