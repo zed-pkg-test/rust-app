@@ -1,0 +1,29 @@
+name: Native LLVM exact local alias guest
+on:
+  push:
+    branches: [ci/atto-native-llvm-sigil-1bfc1aa]
+    paths: ['.github/workflows/atto-native-llvm-sigil-1bfc1aa.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Exact source, real native LLVM compiler and guest tests
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/llvm"
+          cd "$RUNNER_TEMP/llvm"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.llvm.git 1bfc1aac4f171763d3e38bffca762bab4c327772
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 1bfc1aac4f171763d3e38bffca762bab4c327772
+          test "$(git rev-parse HEAD^{tree})" = 18af92c100057d9c6e768a7de7bae6a13f93c914
+          test -z "$(git status --porcelain)"
+          node --check tests/native-local-sigil-v2.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang llvm-dev cmake ninja-build
+          cmake -G Ninja -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLLVM_DIR="$(llvm-config --cmakedir)"
+          cmake --build "$RUNNER_TEMP/build" --target oreslang-llvmc --parallel 2
+          ORESLANG_LLVMC="$RUNNER_TEMP/build/oreslang-llvmc" node tests/native-local-sigil-v2.mjs
+          ORESLANG_LLVMC="$RUNNER_TEMP/build/oreslang-llvmc" node tests/implicit_const_scalar_execution.mjs
