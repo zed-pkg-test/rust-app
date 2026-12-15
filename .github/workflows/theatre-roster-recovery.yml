@@ -1,0 +1,91 @@
+name: Theatre roster recovery and proof parity
+on: [push]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: raft
+            repo: atto-common-source
+            sha: bee1e8406572247ce6a0f8ba65e9931859361c7e
+          - lane: rust
+            repo: atto-source.rs
+            sha: d29e0970eb87c8ced5ad2b8665c0e94dba39c4ab
+          - lane: cranelift
+            repo: atto-source.cranelift
+            sha: a9d1a6a14aea6819b46ef0c378c2bf2e0d2e3ee7
+          - lane: js
+            repo: atto-source.js
+            sha: d24c255239b72976f12a0928114e6a4ea867d4f3
+          - lane: wasm
+            repo: atto-source.wasm
+            sha: a90da17804b9531ae7c980d0d74fd38dfd637346
+          - lane: model
+            repo: atto-platform-conformance
+            sha: 6714449668e57b6f40465a7a1fd99238979fdfdd
+    steps:
+      - name: Fetch exact public source without credentials
+        env:
+          SOURCE: ${{ matrix.repo }}
+          EXPECTED: ${{ matrix.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/$SOURCE.git "$EXPECTED"
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = "$EXPECTED"
+          git -C src fsck --no-dangling
+          echo SOURCE_HEAD_TREE "$(git -C src rev-parse HEAD)" "$(git -C src rev-parse 'HEAD^{tree}')"
+      - name: Raft fixed roster snapshot regression
+        if: matrix.lane == 'raft'
+        working-directory: src/verification/theatre-raft-reference
+        run: |
+          set -euo pipefail
+          go mod verify
+          go test -mod=readonly -race -count=3 -v .
+          ATTO_RAFT_SQLITE=1 go test -mod=readonly -race -count=3 -v .
+      - name: Rust and Cranelift signed quorum regression
+        if: matrix.lane == 'rust' || matrix.lane == 'cranelift'
+        working-directory: src
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          if [ "$LANE" = rust ]; then cd verification/signed-quorum; else cd verification/theatre-transaction-binding; fi
+          cargo generate-lockfile
+          sha256sum Cargo.lock
+          cargo test --locked --all-targets -- --nocapture
+          cargo test --locked --release --all-targets -- --nocapture
+      - name: Historical JS roster and committed effect proof
+        if: matrix.lane == 'js'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          for flag in '' '--jitless'; do
+            node $flag verification/theatre-durable/historical-roster.mjs
+            node $flag verification/theatre-durable/committed-effect-proof.mjs
+          done
+      - name: Wasm exact wire and cleanup
+        if: matrix.lane == 'wasm'
+        working-directory: src/verification/theatre-committed-effect
+        run: |
+          set -euo pipefail
+          for opt in 0 3; do
+            clang --target=wasm32 -std=c17 -Wall -Wextra -Werror -pedantic -O"$opt" -ffreestanding -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=effect_input -Wl,--export=effect_message -Wl,--export=effect_encode -Wl,--export=effect_gate -Wl,--export-memory effect.c -o "$RUNNER_TEMP/effect.wasm"
+            node test.mjs "$RUNNER_TEMP/effect.wasm"
+          done
+      - name: Historical descriptor retention model
+        if: matrix.lane == 'model'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          node formal/theatre-roster-retention.mjs
+          node --jitless formal/theatre-roster-retention.mjs
