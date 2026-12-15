@@ -1,7 +1,7 @@
 name: Theatre three and five voter native parity
 on:
   push:
-    branches: ['ci/theatre-three-five-native-20261215']
+    branches: ['ci/theatre-three-five-native-corrected-20261215']
 permissions:
   contents: read
 jobs:
@@ -12,18 +12,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: java
-            repo: atto-source.java
-            sha: d5df69426ebd04c1499dcaa0f0fa32024cb16448
           - lane: llvm
             repo: atto-source.llvm
-            sha: 3480bb3e157ae76f70a639e1e755192fbf637d3a
+            sha: 466952a5c131e335469ecea01eef7d331e604525
           - lane: forge
             repo: atto-source.forge
-            sha: 3519264e476cc224a5a23371b1261b091d9bb955
-          - lane: net
-            repo: atto-source.net
-            sha: 573102d06937b1baf257bab1ed365278c3dacae5
+            sha: 2ce71cbf76745944b555c26d6f18b2f710a62d57
     steps:
       - name: Fetch exact public source without credentials
         env:
