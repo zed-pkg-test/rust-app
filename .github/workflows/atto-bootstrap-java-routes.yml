@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.java
-          ref: 3fcffca3127ff2a95187a9cde651b4148eed24d4
+          ref: 6360546684df968b1b4e3dd644e9cae7ab8e5679
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -45,7 +45,7 @@ jobs:
       - name: Execute reference checks and JVM compiler tests
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 3fcffca3127ff2a95187a9cde651b4148eed24d4
-          test "$(git rev-parse HEAD^{tree})" = 7cba37b4b8df71c6af306eee87df33da0ba39a36
+          test "$(git rev-parse HEAD)" = 6360546684df968b1b4e3dd644e9cae7ab8e5679
+          test "$(git rev-parse HEAD^{tree})" = 3b49356584085207c96800ca886bdde3ba060005
           bash tools/formal-standalone/verify-effects.sh
           mvn -B -Dtest=CheckedPathProjectionV1Test,ExceptionalSiteInventoryV1Test,PanicUnwindDeferTest test
