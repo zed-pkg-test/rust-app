@@ -1,7 +1,7 @@
-name: Atto exact Java and NET incremental current-main qualification
+name: Atto NET six native guests and Java dependency retry
 on:
   push:
-    branches: ['ci/atto-net-java-incremental-main-20261215']
+    branches: ['ci/atto-net1222-java-retry-20261215']
 permissions: {}
 jobs:
   qualify:
@@ -20,7 +20,7 @@ jobs:
           export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
           case "$LANE" in
             java) repo=atto-source.java; sha=dfcad89b94a75e1ff0b2883497e77af6712a36f5; tree=0ab97e51c526938865526fb19ddfa4a006dbed3f ;;
-            net) repo=atto-source.net; sha=a4df1fa9c6f3489bb32ea0b1e0b841b6fab9a72d; tree=8dd7d200bf5c33a6c8a655fe3f87362cae09c0c5 ;;
+            net) repo=atto-source.net; sha=9f476edc30ed0012280ee1b76202c15fc86e7d58; tree=79bed09b61e46859811731afb3b138946ff9f8d7 ;;
           esac
           mkdir -p "$RUNNER_TEMP/git-home"
           git init "$RUNNER_TEMP/source"
@@ -41,7 +41,11 @@ jobs:
         run: |
           set -euo pipefail
           java --version
-          mvn -B -ntp -Dores.runtime.carriers=native -DfailIfNoTests=true -Dtest=IncrementalCleanBuildHistoryTest,IncrementalGuestDifferentialTest,IncrementalCacheResetTest,IncrementalCacheClearRaceTest,IncrementalPackageLayoutIsolationTest,StrictAttoLinkedGraphTest test
+          for attempt in 1 2 3; do
+            if mvn -B -ntp -Dores.runtime.carriers=native -DfailIfNoTests=true -Dtest=IncrementalCleanBuildHistoryTest,IncrementalGuestDifferentialTest,IncrementalCacheResetTest,IncrementalCacheClearRaceTest,IncrementalPackageLayoutIsolationTest,StrictAttoLinkedGraphTest test 2>&1 | tee "$RUNNER_TEMP/mvn.log"; then break; fi
+            if ! grep -F 'HTTP Status: 429' "$RUNNER_TEMP/mvn.log" || [ "$attempt" = 3 ]; then exit 1; fi
+            sleep "$((attempt * 30))"
+          done
           for item in IncrementalCleanBuildHistoryTest:2 IncrementalGuestDifferentialTest:1 IncrementalCacheResetTest:2 IncrementalCacheClearRaceTest:1 IncrementalPackageLayoutIsolationTest:10 StrictAttoLinkedGraphTest:8; do
             report="target/surefire-reports/TEST-dev.oreslang.${item%:*}.xml"
             test -s "$report"
