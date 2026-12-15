@@ -1,0 +1,28 @@
+name: Atto JS binding aliases exact candidate
+on:
+  push:
+    branches: [ci/atto-js-binding-17667b9]
+    paths: ['.github/workflows/atto-js-binding-17667b9.yml']
+permissions:
+  contents: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch public exact source and execute focused real compiler tests
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          EXPECTED: 17667b904910fb07a800f168905328627a9ac824
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/atto-js"
+          cd "$RUNNER_TEMP/atto-js"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object src/program-v2.mjs)" = ac96e78da881cfed2e3680c608362d2169b68be2
+          test "$(git hash-object tests/local-binding-spellings-v2.test.mjs)" = 0a76f02e65003ef900a6bea794a29556106f46db
+          node --version
+          node --test tests/local-binding-spellings-v2.test.mjs tests/binding-arrow-int.test.mjs tests/attached-binding-replacement.test.mjs tests/attached-fixed-binding.test.mjs tests/attached-fixed-binding-differential.test.mjs
