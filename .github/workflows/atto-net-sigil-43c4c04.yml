@@ -1,0 +1,41 @@
+name: Exact .NET structured local alias qualification
+on:
+  push:
+    branches: [ci/atto-net-sigil-43c4c04]
+    paths: ['.github/workflows/atto-net-sigil-43c4c04.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Exact source and actual managed and NativeAOT tests
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/net"
+          cd "$RUNNER_TEMP/net"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.net.git 43c4c042d5f59dac6d9c30ffec68988bab1b7a39
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 43c4c042d5f59dac6d9c30ffec68988bab1b7a39
+          test "$(git rev-parse HEAD^{tree})" = 87b1e537054e6be0217a7e1930ca42613c480b12
+          test -z "$(git status --porcelain)"
+          dotnet run --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj -c Release
+          sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file
+          mkdir -p "$RUNNER_TEMP/alias"
+          printf '%s\n' 'fnc inc(int n):int{return n+1;}fnc main():int{val mut x=inc(41);return x;}' > "$RUNNER_TEMP/alias/guest.atto"
+          bash scripts/publish-linux.sh "$RUNNER_TEMP/alias/guest.atto" artifacts/alias-native --structured
+          guest=artifacts/alias-native/linux-x64/oreslang-app
+          bash verification/assert-linux-native-release.sh "$guest"
+          test "$("$guest")" = 42
+          compiler=artifacts/compiler/linux-x64/oresnet
+          for decl in '@x=42;' '@ mut x=42;' 'int @ x=42;' 'val mut x=42;'; do
+            printf 'fnc main():int{%s return x;}\n' "$decl" > "$RUNNER_TEMP/alias/check.atto"
+            "$compiler" check-structured "$RUNNER_TEMP/alias/check.atto" 2>"$RUNNER_TEMP/warnings"
+            cat "$RUNNER_TEMP/warnings"
+            if [ "$decl" = 'val mut x=42;' ]; then test "$(grep -c 'warning\[redundant_mut\]' "$RUNNER_TEMP/warnings")" = 1; else test ! -s "$RUNNER_TEMP/warnings"; fi
+          done
+          echo NET_NATIVE_ALIAS_PASS
