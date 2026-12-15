@@ -1,0 +1,44 @@
+name: Theatre committed effect JS and Rust
+on:
+  push:
+    branches: ['ci/theatre-effect-js-rust-20261215']
+permissions:
+  contents: read
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: Normal and JITless verification
+        run: |
+          set -euo pipefail
+          for f in committed-effect-proof-v1 settled-outbox-v1; do
+            node verification/theatre-durable/$f.mjs
+            node --jitless verification/theatre-durable/$f.mjs
+          done
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: Full signed quorum Rust debug and release
+        run: |
+          set -euo pipefail
+          cd verification/signed-quorum
+          cargo test -- --nocapture
+          cargo test --locked --release -- --nocapture
