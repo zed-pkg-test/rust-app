@@ -1,0 +1,80 @@
+name: Atto removed-operation exact native frontend qualification
+on:
+  push:
+    branches: [ci/atto-removed-fail-native-20261215]
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            sha: 6a3fcabb966619bd1069c009f9abdf9b3d395cbb
+            dir: .
+            blob: 9a41d270649023f235dda94877c751d8ae04614b
+          - repo: atto-source.llvm
+            sha: 22b5881338a31b33cadd62598b34735b35469662
+            dir: frontend
+            blob: 03692fd6ec54868801667a4891d7df8707efdbbd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: atto-lang/${{ matrix.repo }}
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - name: Execute exact lexer unit tests and build compiler
+        working-directory: ${{ matrix.dir }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+          test "$(git hash-object src/lexer.rs)" = "${{ matrix.blob }}"
+          rustc --version
+          cargo test --lib removed_rt_fail_v1_tests -- --nocapture
+          cargo build --bin attoc
+  java:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 052883912477c90321f44a0433076f4c1378ab53
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Execute production Java lexer and parser tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 052883912477c90321f44a0433076f4c1378ab53
+          test "$(git hash-object src/main/java/dev/oreslang/parser/Lexer.java)" = 94ea9d49678e5e58b9ad1ebf40196345802b9ac2
+          mvn -B -Dtest=RemovedRtFailLexerTest test
+  forge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: atto-lang/atto-source.forge
+          ref: b33333902b4cd31e2a1c173dcf0d2a28a982c6e2
+          persist-credentials: false
+      - name: Execute exact C++ lexer regression with sanitizers
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = b33333902b4cd31e2a1c173dcf0d2a28a982c6e2
+          test "$(git hash-object include/atto/scalar_lexer.hpp)" = 96c960068bb616de4d6bf668219a0c147a98759b
+          test "$(git hash-object include/atto/scalar_parser.hpp)" = cf34801ba247131665318b663df1198b6c736160
+          test "$(git hash-object tests/scalar_lexer.cpp)" = 8985bc733da941f7ca5987996a4c8eabc4749686
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude tests/scalar_lexer.cpp -o /tmp/lexer
+            /tmp/lexer
+            echo "$cxx lexer PASS"
+          done
+          g++ -std=c++20 -O1 -Iinclude tests/scalar_parser.cpp -o /tmp/parser
+          /tmp/parser
+          echo "parser suite PASS"
