@@ -1,0 +1,66 @@
+name: Atto incremental proof and differential qualification
+on:
+  push:
+    branches: ['ci/atto-incremental-proof-next-20261214']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 200
+            head: dd7bc1ecb29014e05bc41c43514cb2bc972af75e
+            tree: fe194eec90ffe3f77419928169457caf4305bb7b
+          - pr: 302
+            head: 9ad3c263c89819102c60240a8340ae6d68a0cecd
+            tree: 6ff072b6ee3eee8a8ea57f4942bca75f537ff9f9
+    name: proof ${{ matrix.pr }}
+    steps:
+      - name: Fetch exact public source
+        env:
+          SOURCE_HEAD: ${{ matrix.head }}
+          SOURCE_TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-common-source.git "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git -C source fsck --no-dangling
+          test -z "$(git -C source status --porcelain)"
+          printf 'SOURCE_HEAD_TREE %s %s\n' "$SOURCE_HEAD" "$SOURCE_TREE"
+      - name: Execute exact differential and formal gates
+        working-directory: source
+        env:
+          PR: ${{ matrix.pr }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          if test "$PR" = 200; then
+            python3 -m unittest discover -s tests -p 'test_incremental*.py' -v
+            python3 -O -m unittest discover -s tests -p 'test_incremental_reverse_exhaustive.py' -v
+            z3 verification/formal/incremental-snapshot-byte-budget.smt2 | tee "$RUNNER_TEMP/budget"
+            printf '%s\n' unsat unsat unsat unsat unsat sat sat | diff - "$RUNNER_TEMP/budget"
+          else
+            python3 verification/formal/incremental-two-writer-publication.py
+            python3 -O verification/formal/incremental-two-writer-publication.py
+            python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          f=Path('.github/workflows/incremental-reference-stack.yml').read_text()
+          start=f.index("          import subprocess\n", f.index('Replay eight abstract SMT'))
+          end=f.index("          PY\n",start)
+          code='\n'.join(line[10:] for line in f[start:end].splitlines())
+          exec(compile(code,'exact source-owned SMT gate','exec'))
+          PY
+          fi
+          git diff --exit-code HEAD --
+          echo "QUALIFIED_SCOPED_PR=$PR"
