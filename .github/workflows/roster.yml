@@ -1,0 +1,78 @@
+name: Atto revised roster and stride qualification
+on:
+  push:
+    branches: ['ci/atto-roster-stride-20261215']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: llvm
+            pr: 2430
+            head: 466952a5c131e335469ecea01eef7d331e604525
+            tree: 0cc2f7cc68cf986a37f9b1e09785c174b1640b37
+          - backend: forge
+            pr: 1295
+            head: 2ce71cbf76745944b555c26d6f18b2f710a62d57
+            tree: 8aa4f1b4cd3bf8915a0ff9fd7f57541006247b31
+          - backend: js
+            pr: 1315
+            head: 50e0f916c10a25021d035ea30e5d60dc3a6795bb
+            tree: 51acbb540196017ffa0d8ed1f6ddb3b2e446d68a
+          - backend: js
+            pr: 1316
+            head: 4605d5fd0172bb3d4c3e60de51189e6357e7f9c8
+            tree: 2600477c14b842d1492da5fe29b3887e1115614e
+    name: ${{ matrix.backend }} PR ${{ matrix.pr }}
+    steps:
+      - name: Verify exact public source
+        env:
+          BACKEND: ${{ matrix.backend }}
+          HEAD: ${{ matrix.head }}
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$TREE"
+          test -z "$(git -C source status --porcelain)"
+          git -C source fsck --no-dangling
+      - name: Actual qualification
+        working-directory: source
+        env:
+          PR: ${{ matrix.pr }}
+        run: |
+          set -euo pipefail
+          case "$PR" in
+            2430|1295)
+              sudo apt-get update -qq
+              sudo apt-get install -y libssl-dev libsqlite3-dev clang
+              if test "$PR" = 2430; then
+                gcc -std=c11 -O2 -Wall -Wextra -Werror verification/theatre-durable/durable_voter.c -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter"
+                clang -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all verification/theatre-durable/durable_voter.c -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter-san"
+              else
+                g++ -std=c++20 -O2 -Wall -Wextra -Werror verification/theatre_durable_voter.cpp -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter"
+                clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all verification/theatre_durable_voter.cpp -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter-san"
+              fi
+              "$RUNNER_TEMP/voter"
+              "$RUNNER_TEMP/voter-san" ;;
+            1315)
+              test "$(git hash-object tests/fixtures/time-index-strided-storage-v1/kernels.atto)" = 897392d6e2d98c78edea6d42a770c8436478c5da
+              test "$(git hash-object tests/fixtures/time-index-strided-storage-v1/main-suffix.atto)" = 08a5dc18387cd5a19ad8df1add6842c02c832846
+              test "$(git hash-object tests/fixtures/time-index-strided-storage-v1/vectors.json)" = 8819e4babb39ca0cb81fa9ac0a6f675c84cf9347
+              node --test tests/time-index-strided-storage-v1.test.mjs
+              node --jitless --test tests/time-index-strided-storage-v1.test.mjs ;;
+            1316)
+              node --test tests/removed-rt-fail-v1.test.mjs
+              node --jitless --test tests/removed-rt-fail-v1.test.mjs ;;
+          esac
+          git diff --exit-code HEAD --
+          echo "QUALIFIED_SCOPED_PR=$PR"
