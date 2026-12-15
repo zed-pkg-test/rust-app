@@ -1,0 +1,36 @@
+name: Atto exact public output lease parity
+on:
+  push:
+    branches: ['ci/atto-output-lease-parity-20261214']
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {source: js, head: 57e3c2ed467acd1247b9d46520347fb62c8d3d36, blob: 13b3647f2d9fd885c1d1f4a9e16b3049ff1d9d1d}
+          - {source: wasm, head: b1d63916536e3abb4aea1ac5e890569b6cd883ef, blob: df3b22ba9fed63b68f3686f54d9c3273db945d61}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          git init -q
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= fetch --no-tags --depth=1 "https://github.com/atto-lang/atto-source.${{ matrix.source }}.git" "${{ matrix.head }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.head }}"
+          test "$(git hash-object experiments/left_right_metadata_probe.mjs)" = "${{ matrix.blob }}"
+          node --version
+          if [ "${{ matrix.source }}" = js ]; then
+            timeout 60s node experiments/left_right_metadata_probe.mjs
+          else
+            test "$(git hash-object experiments/left_right_metadata_probe.c)" = 0b5b6a116338501ec389fb8001773c94c5aedec4
+            for opt in 0 2; do
+              clang --target=wasm32 -O"$opt" -Wall -Wextra -Werror -matomics -mbulk-memory -nostdlib -Wl,--no-entry,--import-memory,--shared-memory,--initial-memory=262144,--max-memory=262144,--export=__stack_pointer,--export=init,--export=read_snapshot,--export=read_begin,--export=read_end,--export=read_revision,--export=read_value,--export=publish,--export=step,--export=step_budgeted experiments/left_right_metadata_probe.c -o "/tmp/probe-O$opt.wasm"
+              timeout 60s node experiments/left_right_metadata_probe.mjs "/tmp/probe-O$opt.wasm"
+            done
+          fi
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
