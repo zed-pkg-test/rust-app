@@ -1,0 +1,30 @@
+name: Atto exact relative borrow evidence qualification
+on:
+  push:
+    branches: ['ci/atto-borrow969-refinement-20261215']
+permissions: {}
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact public tree without credentials
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+          mkdir -p "$RUNNER_TEMP/git-home"
+          git init "$RUNNER_TEMP/source"
+          HOME="$RUNNER_TEMP/git-home" git -C "$RUNNER_TEMP/source" -c credential.helper= -c http.extraheader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.rs.git 9d3fed31687c5f8f6728b8c0fb373148c01d3984
+          git -C "$RUNNER_TEMP/source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse HEAD)" = 9d3fed31687c5f8f6728b8c0fb373148c01d3984
+          test "$(git -C "$RUNNER_TEMP/source" rev-parse 'HEAD^{tree}')" = a5c538ff3858929ba5925e2f8fb5c784bba3c777
+      - name: Execute compiler, provenance and incremental regression
+        working-directory: ${{ runner.temp }}/source
+        run: |
+          set -euo pipefail
+          cargo check --locked --lib --bins
+          cargo test --locked --lib borrow_export:: -- --nocapture
+          cargo test --locked --test borrow_export_l3 --test incremental_build --test static_import_graph --test package_cli -- --nocapture
+          rustup target add wasm32-unknown-unknown
+          cargo check --locked --lib --target wasm32-unknown-unknown
+          git diff --exit-code
