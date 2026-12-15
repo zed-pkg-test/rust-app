@@ -1,0 +1,11 @@
+877b1adf57f160b15133a475f2d5c2b67dffd345  verification/signed-quorum/Cargo.toml
+c9b3f2fbb68866e56d060fbf94038ffc69968db9  verification/signed-quorum/src/decision_journal.rs
+239511ef80913a679ffacd7ab82638f9367d56e5  verification/signed-quorum/src/durable_acceptor.rs
+dfc870c588c130733dea7ab3df5b48f4cad6fd7f  verification/signed-quorum/src/lib.rs
+d3aab296f8e351b98df03e096abac490ea85612e  verification/signed-quorum/src/transaction_binding.rs
+4f89c06d0e3e3a6e30faeb7433f2d8f71f8f118c  verification/signed-quorum/src/transaction_binding/durable_composition.rs
+634fb7e615dace113529a51644c7b473ec486019  verification/signed-quorum/src/transaction_binding/signed_prepare.rs
+8737d7c14539787dca9ad1a546ea91fa547a970b  verification/signed-quorum/tests/decision_domain_registry.rs
+1ff6c68f9c21bb79c69cbdac3dc1385c3eb1a371  verification/signed-quorum/tests/distributed_reservation_sqlite.rs
+10ade18b95bd56bede48e6bc916aac145dce0ea1  verification/signed-quorum/tests/transaction_acceptor_takeover.rs
+4f4b58a38a05b05d9e739783ef32084d8600198a  verification/signed-quorum/tests/committed_effect_proof.rs

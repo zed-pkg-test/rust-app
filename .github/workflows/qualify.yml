@@ -1,0 +1,22 @@
+name: Theatre reconciled Rust committed-effect proof
+on:
+  push:
+    branches: ['ci/theatre-effect-rust-reconciled-20261215']
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact blobs and full debug release qualification
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+          cd verification/signed-quorum
+          cargo test -- --nocapture
+          cargo test --locked --release -- --nocapture
