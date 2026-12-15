@@ -1,0 +1,81 @@
+name: Atto public LLVM pump and Rust recovery qualification
+on:
+  push:
+    branches: [ci/atto-native-rust-recovery-public-20261214]
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Source-free native and Rust tools
+        run: |
+          set -euo pipefail
+          g++ --version
+          clang++ --version
+          rustc --version
+          cargo --version
+          node --version
+  exact-public:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.llvm
+            sha: 6bbdaf93e8480f2b43c560ddbe01d5134982ce30
+            tree: f79ffb87fb17af85aa38a4194ce66bf7cfe7ad48
+          - repo: atto-source.rs
+            sha: bd3c5b0c74312c91557921a3278b1c15479b0aef
+            tree: 850e0fed601f8fa2070077dda7a2436e3e6aaafd
+          - repo: atto-source.rs
+            sha: 3c883f6d12dc1e8e30725a02074c18197dce0008
+            tree: 3ff82186d6301588138c5d61f684e0e047caecd9
+    steps:
+      - name: Verify immutable public source tree without credentials
+        env:
+          SOURCE_REPO: ${{ matrix.repo }}
+          SOURCE_SHA: ${{ matrix.sha }}
+          SOURCE_TREE: ${{ matrix.tree }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir src
+          cd src
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --depth=1 --no-tags "https://github.com/atto-lang/${SOURCE_REPO}.git" "$SOURCE_SHA"
+          git -c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git fsck --full --no-reflogs
+          test -z "$(git status --porcelain)"
+          printf 'EXACT_PUBLIC_COMMIT=%s TREE=%s\n' "$SOURCE_SHA" "$SOURCE_TREE"
+      - name: Execute LLVM pump native suite
+        if: matrix.repo == 'atto-source.llvm'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          for cc in g++ clang++; do
+            "$cc" -std=c++17 -O2 -Wall -Wextra -Werror -pthread -Isrc/main/cpp tests/native_required_i64_pump_test.cpp -o "$RUNNER_TEMP/pump"
+            timeout 30 "$RUNNER_TEMP/pump"
+          done
+          clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -pthread -Isrc/main/cpp tests/native_required_i64_pump_test.cpp -o "$RUNNER_TEMP/pump-san"
+          ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30 "$RUNNER_TEMP/pump-san"
+      - name: Compile Rust library at exact revision
+        if: matrix.repo == 'atto-source.rs'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          cargo check --locked --lib
+      - name: Run Rust checked wake generated guest regression
+        if: matrix.repo == 'atto-source.rs'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          cargo test --locked --test task_checked_wake_epoch
