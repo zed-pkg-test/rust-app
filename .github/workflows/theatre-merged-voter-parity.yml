@@ -1,0 +1,87 @@
+name: Theatre merged durable voter exact-head qualification
+on: [push]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: java
+            repo: atto-source.java
+            sha: 7ba139abd7c2c4ed8b87f4931dd6684423f4ffc6
+          - lane: llvm
+            repo: atto-source.llvm
+            sha: ae4bf90ed925a2c293cfd226a5eefbf94df41c3d
+          - lane: forge
+            repo: atto-source.forge
+            sha: ade4f9294be17dab00c874ebebe13579c9b6d09f
+          - lane: smt
+            repo: atto-platform-conformance
+            sha: f0102b634a140b65da0e802856271f7b375b9ad5
+          - lane: wasm
+            repo: atto-source.wasm
+            sha: 209b135843d7bca9bc91b26337036c7990a3f68d
+    steps:
+      - name: Fetch exact public source without credentials
+        env:
+          SOURCE: ${{ matrix.repo }}
+          EXPECTED: ${{ matrix.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/$SOURCE.git "$EXPECTED"
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = "$EXPECTED"
+          git -C src fsck --no-dangling
+          echo SOURCE_HEAD_TREE "$(git -C src rev-parse HEAD)" "$(git -C src rev-parse 'HEAD^{tree}')"
+      - name: Java durable voter
+        if: matrix.lane == 'java'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP" verification/theatre-quorum-journal/DurableVoterReference.java
+          java -ea -cp "$RUNNER_TEMP" DurableVoterReference
+          java -Xint -ea -cp "$RUNNER_TEMP" DurableVoterReference
+      - name: LLVM emitted IR and sanitized durable voters
+        if: matrix.lane == 'llvm'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          clang -std=c17 -O2 -Wall -Wextra -Werror -S -emit-llvm verification/theatre-durable/durable_voter.c -o "$RUNNER_TEMP/voter.ll"
+          clang "$RUNNER_TEMP/voter.ll" -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter"
+          "$RUNNER_TEMP/voter"
+          clang -std=c17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-pie -no-pie verification/theatre-durable/durable_voter.c -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter-san"
+          "$RUNNER_TEMP/voter-san"
+      - name: Forge GCC and Clang durable voters
+        if: matrix.lane == 'forge'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=undefined verification/theatre_durable_voter.cpp -lsqlite3 -lcrypto -o "$RUNNER_TEMP/voter"
+            "$RUNNER_TEMP/voter"
+          done
+      - name: Z3 prefix guard obligations
+        if: matrix.lane == 'smt'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y z3
+          node ci/check-theatre-raft-prefix-guards.mjs
+      - name: Freestanding Wasm authenticated selection
+        if: matrix.lane == 'wasm'
+        working-directory: src/verification/theatre-voter-selection
+        run: |
+          set -euo pipefail
+          for opt in 0 3; do
+            clang --target=wasm32 -std=c17 -Wall -Wextra -Werror -O"$opt" -ffreestanding -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=vote_records -Wl,--export=vote_ballot -Wl,--export=vote_fallback -Wl,--export=vote_selected -Wl,--export=vote_select -Wl,--export-memory voter.c -o "$RUNNER_TEMP/voter.wasm"
+            node test.mjs "$RUNNER_TEMP/voter.wasm"
+          done
