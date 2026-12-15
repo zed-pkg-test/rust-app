@@ -1,0 +1,96 @@
+name: Theatre multi-resource and instance certificate qualification
+on:
+  push:
+    branches: ['qualify-theatre-multi-resource-parity-20261215e']
+permissions:
+  contents: read
+jobs:
+  common:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: 1d2dcd284db373e228e88c47e47cbab2e298c438
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "1d2dcd284db373e228e88c47e47cbab2e298c438"
+          test "$(git hash-object verification/theatre-raft-reference/multi_resource_test.go)" = "3fe9dd24ff5bf63943f3a27ffe20d6b501c3fec5"
+          cd verification/theatre-raft-reference
+          go test -v -count=1 ./...
+          ATTO_RAFT_SQLITE=1 go test -v -count=1 ./...
+          go test -race -v -count=1 -run 'TestMultiResourceReservation|TestMultiResourceCrashCuts' ./...
+          git diff --exit-code
+  rs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 34adad7ec70df1f00a6b237d302fda927a68276d
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "34adad7ec70df1f00a6b237d302fda927a68276d"
+          test "$(git hash-object verification/signed-quorum/src/lib.rs)" = "369d41aca0aba2681d401ce88536c1022e919008"
+          cargo test --release --manifest-path verification/signed-quorum/Cargo.toml -- --nocapture
+          git diff --exit-code
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: b0ff15039da06cfffce366578ab0e65216d7c92c
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "b0ff15039da06cfffce366578ab0e65216d7c92c"
+          test "$(git hash-object verification/theatre-transaction-binding/src/voter.rs)" = "4f54657235f6490ceebb85ba8fbbb0b1ebfe9ee6"
+          cargo test --release --manifest-path verification/theatre-transaction-binding/Cargo.toml -- --nocapture
+          git diff --exit-code
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: 17bfb9fb11e46e2c2092354721e3896b6e2c588f
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "17bfb9fb11e46e2c2092354721e3896b6e2c588f"
+          test "$(git hash-object tests/host/TheatreTransactionBinding/DurableVoter.cs)" = "fec6591dedb2a1827d6f06897c7b9df9613d8bef"
+          dotnet run --project tests/host/TheatreTransactionBinding -c Release
+          dotnet publish tests/host/TheatreTransactionBinding -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/aot"
+          "$RUNNER_TEMP/aot/TheatreTransactionBinding"
+          git diff --exit-code
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 1b6781b972f6366f0d8401a9f4f644c509bab37a
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "1b6781b972f6366f0d8401a9f4f644c509bab37a"
+          test "$(git hash-object formal/TheatreMultiResourcePrefixInduction.smt2)" = "4c42fa77af2bab85edc2b735c7bdb55ade4931b6"
+          test "$(git hash-object .github/workflows/theatre-multi-resource-prefix.yml)" = "72cd952c2a36893f94191e24717ae1c4d3d30fc4"
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -T:30 -smt2 formal/TheatreMultiResourcePrefixInduction.smt2 | tee "$RUNNER_TEMP/proof"
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\nsat\n' | diff - "$RUNNER_TEMP/proof"
+          git diff --exit-code
