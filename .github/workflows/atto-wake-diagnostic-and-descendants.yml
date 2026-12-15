@@ -1,0 +1,70 @@
+name: Atto public checked wake diagnostic and channel descendant qualification
+on:
+  push:
+    branches: [ci/atto-wake-diagnostic-and-descendants-20261214]
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Source-free toolchain gate
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          node --version
+  exact-public:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.rs
+            sha: 812037b517ea9a878f58d4e52ad72f5c96005324
+            tree: 4be074ab040903e479ac026f810cd516b5903118
+          - repo: atto-source.js
+            sha: 070417b67a0af36decffbebcd480a20ce97d21be
+            tree: 54c28189cddbfd1f0273d7fe04e7d7b4649b8d61
+    steps:
+      - name: Verify exact public source tree
+        env:
+          SOURCE_REPO: ${{ matrix.repo }}
+          SOURCE_SHA: ${{ matrix.sha }}
+          SOURCE_TREE: ${{ matrix.tree }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --depth=1 --no-tags "https://github.com/atto-lang/${SOURCE_REPO}.git" "$SOURCE_SHA"
+          git -c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git fsck --full --no-reflogs
+          test -z "$(git status --porcelain)"
+      - name: Compile Rust library and run checked-wake Wasm tests
+        if: matrix.repo == 'atto-source.rs'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          cargo check --locked --lib
+          cargo test --locked --test task_checked_wake_epoch
+      - name: Execute Rust library tests
+        if: matrix.repo == 'atto-source.rs'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          cargo test --locked --lib
+      - name: Execute JS production-source and channel runtime tests
+        if: matrix.repo == 'atto-source.js'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          node -e 'if(Number(process.versions.node.split(".")[0])<22)process.exit(1)'
+          timeout 90 node --test tests/nb-bang-source-profile.test.mjs tests/nb-bang-pump-profile.test.mjs tests/required-pump-completion.test.mjs tests/required-scope-failfast.test.mjs tests/required-channel-descendants.test.mjs tests/required-i64-operation-v1.test.mjs tests/required-i64-pump-v1.test.mjs tests/required-root-shutdown.test.mjs
