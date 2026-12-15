@@ -1,0 +1,77 @@
+name: Qualify four public Theatre settled publication candidates
+on:
+  push:
+    branches: ['qualify-theatre-settled-publication-four-20261215']
+permissions:
+  contents: read
+jobs:
+  rs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 09c152fb244120217d3135f80ce35831f3be28ce
+          persist-credentials: false
+      - name: Exact commit and parity tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "09c152fb244120217d3135f80ce35831f3be28ce"
+          test "$(git hash-object verification/signed-quorum/src/lib.rs)" = "c034136ed1e8b0258565d498c9f4e7d8d91dd699"
+          cargo test --release --manifest-path verification/signed-quorum/Cargo.toml -- --nocapture
+          git diff --exit-code
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: 53b3b11f5cfac27e781cc4601a6cca063c4e81d5
+          persist-credentials: false
+      - name: Exact commit and parity tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "53b3b11f5cfac27e781cc4601a6cca063c4e81d5"
+          test "$(git hash-object verification/theatre-transaction-binding/src/voter.rs)" = "8848bbf3ccaaeb347c902a87830eafda1791e123"
+          cargo test --release --manifest-path verification/theatre-transaction-binding/Cargo.toml -- --nocapture
+          git diff --exit-code
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: a97c38134b906a1b6cb3f34a70b627225d2cbd9e
+          persist-credentials: false
+      - name: Exact commit and parity tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "a97c38134b906a1b6cb3f34a70b627225d2cbd9e"
+          test "$(git hash-object tests/host/TheatreTransactionBinding/DurableVoter.cs)" = "3d19235bbe3c2c5244b1c7e6b8479fea93686453"
+          dotnet --list-sdks
+          dotnet run --project tests/host/TheatreTransactionBinding -c Release
+          dotnet publish tests/host/TheatreTransactionBinding -c Release -r linux-x64 -p:PublishAot=true -o "$RUNNER_TEMP/aot"
+          "$RUNNER_TEMP/aot/TheatreTransactionBinding"
+          git diff --exit-code
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.forge
+          ref: d8de485d032f62272dc38179bf6b089b70746aa2
+          persist-credentials: false
+      - name: Exact commit and parity tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "d8de485d032f62272dc38179bf6b089b70746aa2"
+          test "$(git hash-object verification/theatre_settled_publication_v1.cpp)" = "cd9fa449966cd5375e4f2a72a752e4fe7adca580"
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++20 -Wall -Wextra -Werror -O2 -fsanitize=undefined verification/theatre_settled_publication_v1.cpp -lcrypto -o "$RUNNER_TEMP/settled"
+            "$RUNNER_TEMP/settled"
+          done
+          git diff --exit-code
