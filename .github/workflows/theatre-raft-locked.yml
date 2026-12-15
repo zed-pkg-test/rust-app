@@ -1,0 +1,25 @@
+name: Locked public Raft witness
+on:
+  push:
+    branches: ['ci/theatre-raft-locked-20261215-b']
+permissions:
+  contents: read
+jobs:
+  raft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact locked source and race-enabled test
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+          echo SOURCE_HEAD_TREE b5fe23ab9322870e5d60df98426373140c64a5f4 6385ed53a61daca57dd8cd9545619f5d8410f971
+          cd verification/theatre-raft-reference
+          go version
+          go mod verify
+          go test -mod=readonly -race -count=3 -v .
+          git diff --exit-code -- go.mod go.sum

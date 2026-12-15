@@ -1,0 +1,3 @@
+1644e26695f547203f3ec212e54f477ab10e855f  verification/theatre-raft-reference/go.mod
+a860cd1d9361a076f72dd9325917395d1c87f466  verification/theatre-raft-reference/go.sum
+c8b34b6638d78a80758182878123bf69e43aa1dd  verification/theatre-raft-reference/raft_test.go
