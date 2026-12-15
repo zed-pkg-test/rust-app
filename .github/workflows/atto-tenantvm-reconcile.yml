@@ -1,0 +1,125 @@
+name: Atto exact TenantVM reconciled head qualification
+on:
+  push:
+    branches: ['ci/atto-tenantvm-reconcile-2dae3ee-20261215']
+    paths: ['.github/workflows/atto-tenantvm-reconcile.yml']
+permissions: {}
+jobs:
+  tenant-vm:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - name: Fetch exact PUBLIC source without credentials
+        shell: bash
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          git init .
+          git -c credential.helper= -c http.extraHeader= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.llvm.git 2dae3ee5d94c2e710557852be48e41fd5778a358
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = '2dae3ee5d94c2e710557852be48e41fd5778a358'
+          test "$(git rev-parse HEAD^{tree})" = '7d87241d426388570093bf8c2a61cf35d13b046e'
+          test "$(git hash-object .github/workflows/tenant-vm.yml)" = '3e3e28d6f46f5f529c0e3bbee255d48ebcb7fe25'
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+
+      - name: Verify checkout identity and native runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="2dae3ee5d94c2e710557852be48e41fd5778a358"
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$expected" || { echo "Wrong checkout: expected $expected, got $actual" >&2; exit 1; }
+          printf 'Source commit: %s\nSource tree: %s\n' "$actual" "$(git rev-parse HEAD^{tree})"
+          printf 'Runner architecture: %s\n' "$(uname -m)"
+          case "${{ matrix.os }}:$(uname -m):${{ runner.arch }}" in
+            ubuntu-24.04:x86_64:X64|ubuntu-24.04-arm:aarch64:ARM64) ;;
+            *) echo "Wrong native runner architecture for ${{ matrix.os }}: $(uname -m) / ${{ runner.arch }}" >&2; exit 1 ;;
+          esac
+          uname -a
+          lscpu | head -n 25 || true
+          {
+            echo "### Tenant VM exact-checkout evidence"
+            echo "- Source commit: \`$actual\`"
+            echo "- Git tree: \`$(git rev-parse HEAD^{tree})\`"
+            echo "- Runner: \`${{ runner.os }} / ${{ runner.arch }}\`"
+            echo "- Kernel architecture: \`$(uname -m)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Install toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-18 lld-18 llvm-18-dev libzstd-dev wabt cmake cargo
+          sudo ln -sf /usr/bin/clang-18 /usr/local/bin/clang
+          sudo ln -sf /usr/bin/clang++-18 /usr/local/bin/clang++
+      - name: Build the compiler, for real .atto source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build/compiler -DCMAKE_BUILD_TYPE=Release -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm
+          cmake --build build/compiler --target oreslang-llvmc -j4
+          test -x build/compiler/oreslang-llvmc
+          {
+            echo "### Toolchain and compiled guest source"
+            echo "- Compiler binary SHA256: \`$(sha256sum build/compiler/oreslang-llvmc | awk '{print $1}')\`"
+            for cmd in clang clang++ cmake wat2wasm wasm2c python3 llvm-config-18 wasm-ld-18; do
+              echo "- $cmd: \`$($cmd --version 2>&1 | sed -n '1p')\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Plain build and all tenant VM tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S tests/tenant-vm -B build/tv -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DTENANT_VM_REQUIRE_FULL_COVERAGE=ON -DTENANT_VM_ATTO_COMPILER="$PWD/build/compiler/oreslang-llvmc"
+          cmake --build build/tv -j4
+          ctest --test-dir build/tv -N | tee build/tv/test-inventory.txt
+          for suite in tenant_vm_test tenant_vm_lowered_test tenant_vm_source_contract_test tenant_vm_admission_test; do
+            if ! grep -Eq "Test +#[0-9]+: ${suite}$" build/tv/test-inventory.txt; then
+              echo "Missing required tenant VM suite: ${suite}" >&2
+              exit 1
+            fi
+          done
+          # -V preserves the per-executable case totals, including the real
+          # compiler-generated guest cases. Missing cases are a failed gate.
+          ctest --test-dir build/tv --verbose --output-on-failure | tee build/tv/test-execution.log
+          grep -Eq '^[0-9]+: 51 cases, 0 failed$' build/tv/test-execution.log || { echo "Native host case total or result mismatch" >&2; exit 1; }
+          grep -Eq '^[0-9]+: 25 cases, 0 failed$' build/tv/test-execution.log || { echo "Lowered guest case total or result mismatch" >&2; exit 1; }
+          # Require each upgrade regression to have passed, not merely a total.
+          for case_name in host_send_rejects_sibling_regions_and_boundary_spans confidential_compute_request_never_falls_back_to_plain_vm hot_upgrade_switches_code_and_keeps_state an_inflight_turn_finishes_on_the_old_code upgrade_refuses_unsafe_changes upgrade_under_load_stress atto_hot_upgrade_keeps_actor_state; do
+            grep -Eq "^[0-9]+: \\[ +OK +\\] ${case_name}( |$)" build/tv/test-execution.log || {
+              echo "Missing passing upgrade regression: ${case_name}" >&2; exit 1;
+            }
+          done
+          grep -Fq 'SOURCE_CONTRACT_PASS' build/tv/test-execution.log || { echo "Missing source contract execution proof" >&2; exit 1; }
+          grep -Fq 'ADMISSION_PASS' build/tv/test-execution.log || { echo "Missing admission execution proof" >&2; exit 1; }
+          {
+            echo "### Required executable gate totals"
+            echo "- Native host: 51/51 cases passed (including sender-region isolation)"
+            echo "- Lowered guests: 25/25 cases passed"
+            echo "- Source-contract and admission: pass markers present"
+            echo "- Plain suite: all registered CTest tests ran"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: ASan and UBSan
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S tests/tenant-vm -B build/tv-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DTENANT_VM_SANITIZE=ON -DTENANT_VM_REQUIRE_FULL_COVERAGE=ON -DTENANT_VM_ATTO_COMPILER="$PWD/build/compiler/oreslang-llvmc"
+          cmake --build build/tv-asan -j4
+          TENANT_VM_FUZZ_ROUNDS=400 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir build/tv-asan --output-on-failure -E admission
+      - name: TSan
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S tests/tenant-vm -B build/tv-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DTENANT_VM_TSAN=ON
+          cmake --build build/tv-tsan --target tenant_vm_test -j4
+          TENANT_VM_FUZZ_ROUNDS=60 TSAN_OPTIONS=halt_on_error=1 build/tv-tsan/tenant_vm_test
