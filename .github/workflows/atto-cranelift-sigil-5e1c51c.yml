@@ -1,0 +1,26 @@
+name: Cranelift exact scalar alias native guest
+on:
+  push:
+    branches: [ci/atto-cranelift-sigil-5e1c51c]
+    paths: ['.github/workflows/atto-cranelift-sigil-5e1c51c.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact source and actual native compiler
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/cranelift"
+          cd "$RUNNER_TEMP/cranelift"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 5e1c51cde8b87e81cf6e204e0d6010c23a14211e
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 5e1c51cde8b87e81cf6e204e0d6010c23a14211e
+          test "$(git rev-parse HEAD^{tree})" = 5e61d5c7a075aa8071d9ca50307f6fc3dca9f78b
+          test -z "$(git status --porcelain)"
+          cargo test --locked --bin orescranelift local_sigil_v2_tests -- --nocapture
+          cargo build --locked --release --bin orescranelift
+          bash verification/local-sigil-v2.sh "$PWD/target/release/orescranelift"
+          bash verification/federated-scalar-v1.sh "$PWD/target/release/orescranelift"
