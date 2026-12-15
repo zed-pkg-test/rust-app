@@ -10,21 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: raft
-            repo: atto-common-source
-            sha: d44bc287477b0645e0514c3b897e7a932be4f2d3
-          - lane: java
-            repo: atto-source.java
-            sha: 175cf9a7bf6981b94d004c40529b8ea489343664
-          - lane: llvm
-            repo: atto-source.llvm
-            sha: 5bdcb1714b79f29233d9d292dcee0261c59c09c6
-          - lane: forge
-            repo: atto-source.forge
-            sha: 9015ce53c6f21f2ed03d9ce9b53f0be30a23ecb1
-          - lane: net
-            repo: atto-source.net
-            sha: 93f81e4581d28aa0b52d1ecea6d27cec4e198e8c
+          - lane: model
+            repo: atto-platform-conformance
+            sha: 4237d80d83f5fa0057e59b1531e692534d9a3fde
     steps:
       - name: Fetch exact public source without credentials
         env:
@@ -93,5 +81,5 @@ jobs:
         working-directory: src
         run: |
           set -euo pipefail
-          node formal/theatre-persist-before-attest.mjs
-          node --jitless formal/theatre-persist-before-attest.mjs
+          node formal/theatre-compact-snapshot-admission.mjs
+          node --jitless formal/theatre-compact-snapshot-admission.mjs
