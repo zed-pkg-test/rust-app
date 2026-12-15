@@ -1,0 +1,50 @@
+name: Atto Forge reconciled removed operation
+on:
+  push:
+    branches: [ci/atto-forge-removed-fail-reconciled-20261215]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: atto-lang/atto-source.forge
+          ref: e7652c3a5d521ccb7a6b9a4e6545db492822b4a3
+          persist-credentials: false
+      - name: Verify integrated tree and exercise both production parser paths
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e7652c3a5d521ccb7a6b9a4e6545db492822b4a3
+          test "$(git rev-parse HEAD^{tree})" = 0bebc7ffff93dc56e3f42b75dfd018348327a5b4
+          test "$(git hash-object include/atto/scalar_lexer.hpp)" = 96c960068bb616de4d6bf668219a0c147a98759b
+          test "$(git hash-object include/atto/scalar_parser.hpp)" = cf34801ba247131665318b663df1198b6c736160
+          test "$(git hash-object tests/scalar_lexer.cpp)" = 8985bc733da941f7ca5987996a4c8eabc4749686
+          cat >/tmp/probe.cpp <<'EOF'
+          #include "atto/scalar_parser.hpp"
+          #include <cassert>
+          #include <iostream>
+          using namespace atto::forge::scalar;
+          int main() {
+            for (auto source : {"pub fnc main(): int { rt fail(\"bad\"); return 42; }",
+                  "pub fnc main(): int { return 42; rt /* outer /* nested */ */ fail(\"bad\"); }",
+                  "pub fnc main(): int { rt // comment\n fail(\"bad\"); return 42; }"}) {
+              auto a=parse_source(source);
+              auto b=parse_verified_strict_i64(source);
+              assert(a.error==ParseError::removed_rt_fail && b.error==ParseError::removed_rt_fail);
+              assert(parse_error_name(a.error)=="E_REMOVED_RT_FAIL");
+            }
+            std::cout<<"six production parser negative assertions passed\n";
+          }
+          EOF
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude tests/scalar_lexer.cpp -o /tmp/lexer
+            /tmp/lexer
+            "$cxx" -std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude /tmp/probe.cpp -o /tmp/probe
+            /tmp/probe
+          done
+          g++ -std=c++20 -O1 -Iinclude tests/scalar_parser.cpp -o /tmp/parser
+          /tmp/parser
+          echo "full scalar parser regression passed"
