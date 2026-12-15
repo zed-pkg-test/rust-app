@@ -1,0 +1,44 @@
+name: Atto remaining production frontend admission
+on:
+  push:
+    branches: [ci/atto-remaining-frontend-20261215]
+permissions:
+  contents: read
+jobs:
+  cranelift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: 06861c4e91ec68c9c7c380d92ea84b2ee3817b86
+          persist-credentials: false
+      - name: Compile and execute production parser regression
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 06861c4e91ec68c9c7c380d92ea84b2ee3817b86
+          test "$(git hash-object src/frontend.rs)" = e8eca125f6a39edcbe72efaf275117c07563ebb6
+          rustc --version
+          cargo test --locked --bin orescranelift removed_rt_fail_v1_tests -- --nocapture | tee /tmp/test.log
+          grep -E 'test result: ok. 1 passed; 0 failed' /tmp/test.log
+  net:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: dec81c16377674f816fb1e0c1fb06955cd45321c
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and execute the actual scalar and structured parsers
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = dec81c16377674f816fb1e0c1fb06955cd45321c
+          test "$(git hash-object compiler/Ores.Net.Compiler.Core/ContextualTaskBoundary.cs)" = 33cb718b6f7bc4e253fcb29d290441e71a0999a8
+          test "$(git hash-object compiler/Ores.Net.Compiler.Core/Syntax.cs)" = 19364499596aa1371517cb227cc368050ec7d6a7
+          test "$(git hash-object compiler/Ores.Net.Compiler.Core/StructuredSource.cs)" = 2c19af9619fbb33a96f92a6bce7a0f67f8c65615
+          dotnet run --project verification/RemovedRtFail/RemovedRtFail.csproj -c Release
