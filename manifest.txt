@@ -1,0 +1,2 @@
+d0c96021f69c59bbfa7040ebcaae4334324bb8b1  formal/theatre-lease-clock-interval.smt2
+cf1081ccb92b154227fc865dccbb3dad1a2ed9ee  ci/check-theatre-lease-clock-interval.mjs
