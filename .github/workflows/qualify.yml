@@ -1,0 +1,47 @@
+name: Theatre NativeAOT effect verifier and formal composition
+on:
+  push:
+    branches: ['ci/theatre-effect-net-model-20261215']
+permissions:
+  contents: read
+jobs:
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Actual NativeAOT executable
+        run: |
+          set -euo pipefail
+          dotnet publish tests/host/TheatreTransactionBinding -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true -o "$RUNNER_TEMP/tx"
+          file "$RUNNER_TEMP/tx/TheatreTransactionBinding" | grep -F 'ELF 64-bit'
+          "$RUNNER_TEMP/tx/TheatreTransactionBinding"
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact public blobs
+        run: |
+          set -euo pipefail
+          while read -r sha path; do test "$(git hash-object --no-filters "$path")" = "$sha"; done < manifest.txt
+          cat manifest.txt
+      - name: Exhaustive model and defect controls
+        run: |
+          set -euo pipefail
+          node formal/theatre-committed-effect-authority.mjs > "$RUNNER_TEMP/normal"
+          node --jitless formal/theatre-committed-effect-authority.mjs > "$RUNNER_TEMP/jitless"
+          diff -u "$RUNNER_TEMP/normal" "$RUNNER_TEMP/jitless"
+          cat "$RUNNER_TEMP/normal"

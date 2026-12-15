@@ -1,0 +1,5 @@
+e810d7fb583cf54093e96be44a7d8a82eaa38127  tests/host/TheatreTransactionBinding/DurableVoter.cs
+5e927629558dc5cfa5b9709094812c5113be5c7e  tests/host/TheatreTransactionBinding/Program.cs
+feee58e803e1914daaf64131b18194bc85b105e9  tests/host/TheatreTransactionBinding/SignedPrepare.cs
+d9fc220b9972e3d083c95655a1921b4518d1d790  tests/host/TheatreTransactionBinding/TheatreTransactionBinding.csproj
+99f39276e6e89a669bd2723b55dcbf2653d07eb9  formal/theatre-committed-effect-authority.mjs
