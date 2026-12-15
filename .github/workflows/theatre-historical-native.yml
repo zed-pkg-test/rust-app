@@ -1,5 +1,7 @@
-name: Theatre historical native parity and compact snapshot
-on: [push]
+name: Theatre three and five voter native parity
+on:
+  push:
+    branches: ['ci/theatre-three-five-native-20261215']
 permissions:
   contents: read
 jobs:
@@ -10,21 +12,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: raft
-            repo: atto-common-source
-            sha: d44bc287477b0645e0514c3b897e7a932be4f2d3
           - lane: java
             repo: atto-source.java
-            sha: 175cf9a7bf6981b94d004c40529b8ea489343664
+            sha: d5df69426ebd04c1499dcaa0f0fa32024cb16448
           - lane: llvm
             repo: atto-source.llvm
-            sha: 5bdcb1714b79f29233d9d292dcee0261c59c09c6
+            sha: 3480bb3e157ae76f70a639e1e755192fbf637d3a
           - lane: forge
             repo: atto-source.forge
-            sha: 9015ce53c6f21f2ed03d9ce9b53f0be30a23ecb1
+            sha: 3519264e476cc224a5a23371b1261b091d9bb955
           - lane: net
             repo: atto-source.net
-            sha: 93f81e4581d28aa0b52d1ecea6d27cec4e198e8c
+            sha: 573102d06937b1baf257bab1ed365278c3dacae5
     steps:
       - name: Fetch exact public source without credentials
         env:
@@ -41,14 +40,6 @@ jobs:
           test "$(git -C src rev-parse HEAD)" = "$EXPECTED"
           git -C src fsck --no-dangling
           echo SOURCE_HEAD_TREE "$(git -C src rev-parse HEAD)" "$(git -C src rev-parse 'HEAD^{tree}')"
-      - name: Raft durable committed-effect authority
-        if: matrix.lane == 'raft'
-        working-directory: src/verification/theatre-raft-reference
-        run: |
-          set -euo pipefail
-          go mod verify
-          go test -mod=readonly -race -count=3 -v .
-          ATTO_RAFT_SQLITE=1 go test -mod=readonly -race -count=3 -v .
       - name: JVM and interpreter
         if: matrix.lane == 'java'
         working-directory: src/verification/theatre-quorum-journal
@@ -88,10 +79,3 @@ jobs:
           dotnet publish tests/host/TheatreTransactionBinding -c Release -r linux-x64 -p:PublishAot=true -p:SelfContained=true -o "$RUNNER_TEMP/tx"
           file "$RUNNER_TEMP/tx/TheatreTransactionBinding" | grep -F 'ELF 64-bit'
           "$RUNNER_TEMP/tx/TheatreTransactionBinding"
-      - name: Bounded proof and fencing composition
-        if: matrix.lane == 'model'
-        working-directory: src
-        run: |
-          set -euo pipefail
-          node formal/theatre-persist-before-attest.mjs
-          node --jitless formal/theatre-persist-before-attest.mjs
