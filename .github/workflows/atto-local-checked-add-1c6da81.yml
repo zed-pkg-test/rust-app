@@ -1,0 +1,30 @@
+name: Exact eager checked local arithmetic model
+on:
+  push:
+    branches: [ci/atto-local-checked-add-1c6da81]
+    paths: ['.github/workflows/atto-local-checked-add-1c6da81.yml']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Exact tree and solver transcript
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/model"
+          cd "$RUNNER_TEMP/model"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 1c6da81cfbefe9ed8666bda532d8ee4d2c87b9ef
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 1c6da81cfbefe9ed8666bda532d8ee4d2c87b9ef
+          test "$(git rev-parse HEAD^{tree})" = 4229d45ef60f05055ba2a709060883f13c413ff7
+          test -z "$(git status --porcelain)"
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y z3
+          z3 -version
+          timeout 30s z3 -smt2 formal/local-alias-eager-checked-add-v2.smt2 > "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          echo MODEL_ONLY_EAGER_CHECKED_ADD_PASS
