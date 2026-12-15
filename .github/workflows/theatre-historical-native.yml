@@ -1,51 +1,44 @@
-name: Theatre proxy batch native Java red green
+name: Protected route physical admission exact-head red green
 on:
   push:
-    branches: ['ci/theatre-proxy-batch-6b17192']
+    branches: ['ci/proxy-route-claim-e66f906']
 permissions:
   contents: read
 jobs:
-  proxy-batch:
-    runs-on: ubuntu-latest
+  route:
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.java
-          ref: 6b1719266a683d1f4cebfef11b1fa62b69b4386e
+          ref: e66f9066584ad107bb451ba8789440048ef5d2c8
           path: candidate
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.java
-          ref: 2004583764e09ea45607fc83e8d85077817f1fcb
+          ref: bb2abfd530ec97728458ff6145685cfe1d4a02cf
           path: baseline
           persist-credentials: false
-      - name: Verify exact sources and run native Java red green
-        shell: bash
+      - name: Exact route coordinator and mailbox JUnit red green
         run: |
           set -euo pipefail
-          test "$(git -C candidate rev-parse HEAD)" = 6b1719266a683d1f4cebfef11b1fa62b69b4386e
-          test "$(git -C candidate rev-parse HEAD^{tree})" = 2d66fbfffbb4c7c83fb90e6b87018518c92fdd60
-          test "$(git -C baseline rev-parse HEAD)" = 2004583764e09ea45607fc83e8d85077817f1fcb
+          test "$(git -C candidate rev-parse HEAD)" = e66f9066584ad107bb451ba8789440048ef5d2c8
+          test "$(git -C candidate rev-parse HEAD^{tree})" = 070956d3b909fc63679a24dc97efb87ef891da7a
+          test "$(git -C baseline rev-parse HEAD)" = bb2abfd530ec97728458ff6145685cfe1d4a02cf
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           java -version
           mvn -B -q dependency:get -Dartifact=org.junit.platform:junit-platform-console-standalone:1.11.4
           jar="$HOME/.m2/repository/org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar"
-          src=src/main/java/dev/oreslang/runtime/LogicalActorProxyMailboxV1.java
-          testsrc=src/test/java/dev/oreslang/runtime/LogicalActorProxyMailboxV1Test.java
-          cls=dev.oreslang.runtime.LogicalActorProxyMailboxV1Test
-          mkdir -p /tmp/proxy-red /tmp/proxy-green
-          javac -cp "$jar" -d /tmp/proxy-red "baseline/$src" "candidate/$testsrc"
-          set +e
-          java -jar "$jar" execute --disable-ansi-colors --class-path /tmp/proxy-red --select-method "$cls#atomicTurnBatchSnapshotsCallerListExactlyOnce" --fail-if-no-tests > /tmp/red.log 2>&1
-          status=$?
-          set -e
+          src=src/main/java/dev/oreslang/runtime
+          tests=src/test/java/dev/oreslang/runtime
+          cls=dev.oreslang.runtime.ActorRouteCoordinatorV1Test
+          mkdir -p /tmp/red /tmp/green
+          javac -cp "$jar" -d /tmp/red baseline/$src/{ActorRouteCoordinatorV1,ActorUpgradeEpochGate,LogicalActorProxyMailboxV1}.java candidate/$tests/ActorRouteCoordinatorV1Test.java
+          if java -jar "$jar" execute --disable-ansi-colors --class-path /tmp/red --select-method "$cls#protectedRouteUnclaimedCompletionCannotReleaseDebtOrUpgrade" --fail-if-no-tests > /tmp/red.log 2>&1; then cat /tmp/red.log; exit 1; fi
           cat /tmp/red.log
-          test "$status" = 1
-          grep -F 'validate and copy the same list element' /tmp/red.log
-          echo BASELINE_REGRESSION_REPRODUCED
-          javac -cp "$jar" -d /tmp/proxy-green "candidate/$src" "candidate/$testsrc"
-          java -jar "$jar" execute --disable-ansi-colors --class-path /tmp/proxy-green --select-class "$cls" --fail-if-no-tests
-          echo PROXY_BATCH_NATIVE_JAVA_PASS
+          grep -F 'Expected java.lang.SecurityException to be thrown, but nothing was thrown' /tmp/red.log
+          javac -cp "$jar" -d /tmp/green candidate/$src/{ActorRouteCoordinatorV1,ActorUpgradeEpochGate,LogicalActorProxyMailboxV1}.java candidate/$tests/{ActorRouteCoordinatorV1Test,LogicalActorProxyMailboxV1Test}.java
+          java -jar "$jar" execute --disable-ansi-colors --class-path /tmp/green --select-class "$cls" --select-class dev.oreslang.runtime.LogicalActorProxyMailboxV1Test --fail-if-no-tests
