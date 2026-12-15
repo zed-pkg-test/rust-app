@@ -1,0 +1,32 @@
+name: Exact public Atto local alias spec contract
+on:
+  push:
+    branches: [ci/atto-spec-local-alias-8f1d84b]
+    paths: ['.github/workflows/atto-spec-local-alias-df946db.yml']
+permissions:
+  contents: read
+jobs:
+  spec:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact public spec and run source-only contract checks
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          EXPECTED: 8f1d84b4703a3c43f4cfdea891fed9c772b88174
+        run: |
+          set -eu
+          git init "$RUNNER_TEMP/atto-spec"
+          cd "$RUNNER_TEMP/atto-spec"
+          git -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-spec.git "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test -z "$(git status --porcelain)"
+          test "$(git hash-object spec/27-implicit-const-and-const-mut.md)" = 37f4500cc6c3f2a6a02e2b08096d27f84917b840
+          test "$(git hash-object tests/implicit-const-contract.test.mjs)" = e86f128aba4c99fc3c765e6070bd19a564634e18
+          test "$(git hash-object tests/explicit-initialization-contract.test.mjs)" = 14f4861b2b6da8c1421c1c977ab4e419d14f54cd
+          node --test tests/implicit-const-contract.test.mjs tests/explicit-initialization-contract.test.mjs
+          python3 tools/spec-lint/verify_raw_checkout.py --self-test
+          python3 tools/spec-lint/verify_raw_checkout.py .
+          cargo test --locked --offline --manifest-path tools/spec-lint/Cargo.toml
+          cargo run --locked --offline --quiet --manifest-path tools/spec-lint/Cargo.toml -- .
