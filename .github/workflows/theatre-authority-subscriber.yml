@@ -1,0 +1,71 @@
+name: Theatre authority and subscriber crash boundaries
+on: [push]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: raft
+            repo: atto-common-source
+            sha: 04c7a54f087c1f05e23a383cd0b95ec5a0f402cb
+          - lane: rust
+            repo: atto-source.rs
+            sha: d4bd2fc670098ede02a752dea90d5af11dfe7d35
+          - lane: js
+            repo: atto-source.js
+            sha: 82fec4ff77b191e658bc2f898bf19666bf8b9688
+          - lane: model
+            repo: atto-platform-conformance
+            sha: 783c41e8f0c67af562d499124bda1fd8a1300353
+    steps:
+      - name: Fetch exact public source without credentials
+        env:
+          SOURCE: ${{ matrix.repo }}
+          EXPECTED: ${{ matrix.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/$SOURCE.git "$EXPECTED"
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = "$EXPECTED"
+          git -C src fsck --no-dangling
+          echo SOURCE_HEAD_TREE "$(git -C src rev-parse HEAD)" "$(git -C src rev-parse 'HEAD^{tree}')"
+      - name: Raft control and file/SQLite stores
+        if: matrix.lane == 'raft'
+        working-directory: src/verification/theatre-raft-reference
+        run: |
+          set -euo pipefail
+          go mod verify
+          go test -mod=readonly -race -count=3 -v .
+          ATTO_RAFT_SQLITE=1 go test -mod=readonly -race -count=3 -v .
+      - name: Signed Rust resource authority
+        if: matrix.lane == 'rust'
+        working-directory: src/verification/signed-quorum
+        run: |
+          set -euo pipefail
+          cargo generate-lockfile
+          sha256sum Cargo.lock
+          cargo test --locked --all-targets -- --nocapture
+          cargo test --locked --release --all-targets -- --nocapture
+      - name: Subscriber crash cuts and compaction
+        if: matrix.lane == 'js'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          node --experimental-sqlite verification/theatre-durable/compaction-v1.mjs
+          node --experimental-sqlite --jitless verification/theatre-durable/compaction-v1.mjs
+      - name: Subscriber crash bounded model
+        if: matrix.lane == 'model'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          node formal/theatre-subscriber-crash-ack.mjs
+          node --jitless formal/theatre-subscriber-crash-ack.mjs
