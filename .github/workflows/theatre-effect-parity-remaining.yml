@@ -10,9 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: model
-            repo: atto-platform-conformance
-            sha: 6f3b9cfd4cf44883b04ca0aa0d73f40064af90fb
+          - lane: js
+            repo: atto-source.js
+            sha: dc2ed69b224d7278ef15061487e784d4166cecd9
     steps:
       - name: Fetch exact public source without credentials
         env:
@@ -72,10 +72,3 @@ jobs:
           iverilog -g2012 -s tb -o "$RUNNER_TEMP/effect-net" "$RUNNER_TEMP/effect-net.v" effect_tb.sv
           vvp "$RUNNER_TEMP/effect-net"
           bash prove.sh
-      - name: Historical roster bounded enumeration
-        if: matrix.lane == 'model'
-        working-directory: src
-        run: |
-          set -euo pipefail
-          node formal/theatre-historical-effect-roster.mjs
-          node --jitless formal/theatre-historical-effect-roster.mjs
