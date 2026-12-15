@@ -1,0 +1,26 @@
+name: Atto native LLVM removed operation
+on:
+  push:
+    branches: [ci/atto-llvm-native-removed-fail-20261215]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: fa4dc55f7c7eb342cbf1814a65dc4c948a461939
+          persist-credentials: false
+      - name: Build real C++ compiler and execute native guests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = fa4dc55f7c7eb342cbf1814a65dc4c948a461939
+          test "$(git hash-object src/main/cpp/oreslang/frontend/Parser.cpp)" = 7446e42ecdd4ca3d6388bc554220dac3c28c8b36
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends llvm-dev clang ninja-build
+          cmake -S . -B /tmp/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG" -DBUILD_TESTING=OFF
+          cmake --build /tmp/build --target oreslang-llvmc --parallel 2
+          python3 tests/native_removed_rt_fail_v1.py /tmp/build/oreslang-llvmc
