@@ -1,0 +1,27 @@
+name: Atto program-v2 removed operation exact-head
+on:
+  push:
+    branches: [ci/atto-program-v2-removed-fail-20261215]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: atto-lang/atto-source.js
+          ref: 886591b9ce4105c244b5d2ef5a13fd0939d4f180
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact candidate and execute production compiler
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "886591b9ce4105c244b5d2ef5a13fd0939d4f180"
+          test "$(git hash-object src/program-v2.mjs)" = "3b3a171f9756b7dd3b1e089e68b740e507c4a487"
+          test "$(git hash-object tests/removed-rt-fail-v1.test.mjs)" = "659f34735ac4d2a53c71f46d8e9b0dff60d40f53"
+          node --test tests/removed-rt-fail-v1.test.mjs
+          npm run check
