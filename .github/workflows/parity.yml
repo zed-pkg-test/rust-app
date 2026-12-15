@@ -1,0 +1,105 @@
+name: Atto compiler parity and wrapper proof
+on:
+  push:
+    branches: ['ci/atto-compiler-parity-batch-20261214c']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: js
+            pr: 1032
+            head: aaa67d68d1db913915322ca2e5787210465ae08f
+            tree: 69af9b224641d6fa8f2132fd58bfafcb89f0b492
+          - backend: js
+            pr: 1022
+            head: 19661b990e76e1848eb93d677511d12fd2b896d4
+            tree: e1f704c151e4f5e76c50e7e32defcc1807b4f065
+          - backend: js
+            pr: 1020
+            head: d1a8ae132710bde1ab0efaf65db279845a29afea
+            tree: bbee89671b03b8ce56629df1f32ff7334d8be4be
+          - backend: js
+            pr: 1005
+            head: c27dc49c20f969a9ded40774ee25f3c1a3b683f8
+            tree: d0a9d0da43d763c36b50c0c43012117ec2cf2243
+          - backend: net
+            pr: 1022
+            head: b1ce8a384f7e9d6bcc06922653e53b0e6ed00ea7
+            tree: b2c0d76373014be880946c1059a701eb1cbef388
+          - backend: forge
+            pr: 1011
+            head: b19ca221c5bd0cd242535cc72f7e60c933d20c18
+            tree: d2b8aeec89cf72daa88f67c3e808b16ac1fb14c8
+    name: ${{ matrix.backend }} PR ${{ matrix.pr }}
+    steps:
+      - name: Exact public source identity
+        env:
+          BACKEND: ${{ matrix.backend }}
+          SOURCE_HEAD: ${{ matrix.head }}
+          SOURCE_TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 "https://github.com/atto-lang/atto-source.$BACKEND.git" "$SOURCE_HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_HEAD"
+          test "$(git -C source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git -C source fsck --no-dangling
+          test -z "$(git -C source status --porcelain)"
+          printf 'SOURCE_HEAD_TREE %s %s\n' "$SOURCE_HEAD" "$SOURCE_TREE"
+      - if: matrix.backend == 'net'
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Execute actual guests, reference and proof gates
+        working-directory: source
+        env:
+          BACKEND: ${{ matrix.backend }}
+          PR: ${{ matrix.pr }}
+        run: |
+          set -euo pipefail
+          case "$BACKEND:$PR" in
+            js:1032)
+              test "$(git hash-object src/multi-pool-reservation-ledger-v1.mjs)" = fc9709b260575562d2cc9aa76faaa6a2ce977043
+              node tests/cross-pool-u64-parity.mjs | tee "$RUNNER_TEMP/normal"
+              node --jitless tests/cross-pool-u64-parity.mjs | tee "$RUNNER_TEMP/jitless"
+              grep -Fx 'JS_CROSS_POOL_PASS cases=64000 accepted=10136 denied=53864 zero_admissions=3584' "$RUNNER_TEMP/normal"
+              cmp "$RUNNER_TEMP/normal" "$RUNNER_TEMP/jitless" ;;
+            js:1022)
+              test "$(git hash-object contracts/conformance/line-ending-guest-v1.json)" = 8502f060767c510d3552545a8110489fc63c76dc
+              node --test tests/line-ending-guest-v1.test.mjs
+              node --jitless --test tests/line-ending-guest-v1.test.mjs ;;
+            js:1020)
+              node --test tests/checked-add-order-reference.test.mjs tests/checked-add-order-guest.test.mjs | tee "$RUNNER_TEMP/add"
+              grep -F 'JS_CHECKED_ADD_ORDER_GUEST_PASS grouping=1458 error_precedence=1458' "$RUNNER_TEMP/add"
+              sudo apt-get update -qq
+              sudo apt-get install -y z3
+              timeout 60 z3 formal/CheckedI64FirstErrorOrder.smt2 | tee "$RUNNER_TEMP/proof"
+              printf '%s\n' unsat unsat unsat sat sat sat | diff - "$RUNNER_TEMP/proof" ;;
+            js:1005)
+              node --test tests/scalar-denotation-graph-parity.test.mjs tests/denote-scalar-types-v2.test.mjs tests/primitive-boolean-alias-program-v2.test.mjs ;;
+            net:1022)
+              dotnet run --project verification/Ores.Net.HardwareMailboxProbe/Ores.Net.HardwareMailboxProbe.csproj -c Release
+              dotnet run --project verification/Ores.Net.StructuredBitAndProbe/Ores.Net.StructuredBitAndProbe.csproj -c Release ;;
+            forge:1011)
+              sudo apt-get update -qq
+              sudo apt-get install -y z3 clang
+              g++ -std=c++20 -O2 -Wall -Wextra -Werror -Icompiler verification/wrapper_graph_test.cpp -o "$RUNNER_TEMP/graph"
+              "$RUNNER_TEMP/graph" | grep -Fx 'WRAPPER_GRAPH_PASS accepted=543 rejected=64993 boundaries=5'
+              clang++ -std=c++20 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Icompiler verification/wrapper_graph_test.cpp -o "$RUNNER_TEMP/graph-san"
+              "$RUNNER_TEMP/graph-san" | grep -Fx 'WRAPPER_GRAPH_PASS accepted=543 rejected=64993 boundaries=5'
+              timeout 60 z3 verification/forge-wrapper-depth.smt2 | tee "$RUNNER_TEMP/proof"
+              printf '%s\n' unsat unsat sat | diff - "$RUNNER_TEMP/proof"
+              cmake -S . -B build-wrapper -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+              cmake --build build-wrapper --target oresforge --parallel 2
+              python3 verification/forge-wrapper-native.py build-wrapper/oresforge | grep -Fx 'FORGE_WRAPPER_NATIVE_PASS guests=14 denials=1' ;;
+          esac
+          git diff --exit-code HEAD --
+          echo "QUALIFIED_SCOPED_PR=$BACKEND:$PR"
