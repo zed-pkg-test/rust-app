@@ -1,7 +1,7 @@
-name: Theatre committed membership prefix formal qualification
+name: Proxy settlement authority exact-head induction
 on:
   push:
-    branches: ['ci/theatre-joint-committed-prefix-e91930c']
+    branches: ['ci/proxy-settlement-induction-b94b295']
 permissions:
   contents: read
 jobs:
@@ -12,17 +12,17 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-platform-conformance
-          ref: e91930c298f35b9dc957630499856d354894b705
+          ref: b94b295b33f06b18a48f3d0a7d3c828e96c2a27e
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y z3
-      - name: Exact public source and proof transcript
+      - name: Exact head and tree, relation and SMT transcript
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = e91930c298f35b9dc957630499856d354894b705
-          test "$(git rev-parse HEAD^{tree})" = 6762902c9f3a63da95623436d4a4ca31729f00de
-          node formal/theatre-joint-committed-prefix.mjs
-          node --jitless formal/theatre-joint-committed-prefix.mjs
+          test "$(git rev-parse HEAD)" = b94b295b33f06b18a48f3d0a7d3c828e96c2a27e
+          test "$(git rev-parse HEAD^{tree})" = 568e6b208bfce361cb895cc4732843d7abb95b0c
+          node formal/proxy-settlement-authority-linearization.mjs
+          node --jitless formal/proxy-settlement-authority-linearization.mjs
           z3 -version
-          z3 -T:30 -smt2 formal/TheatreJointCommittedPrefixInduction.smt2 | tee /tmp/proof
+          z3 -T:30 -smt2 formal/ProxySettlementAuthorityInduction.smt2 | tee /tmp/actual
           { for i in {1..8}; do echo unsat; done; for i in {1..5}; do echo sat; done; } > /tmp/expected
-          diff -u /tmp/expected /tmp/proof
+          diff -u /tmp/expected /tmp/actual
