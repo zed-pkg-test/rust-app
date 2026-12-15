@@ -1,0 +1,10 @@
+a1d78e1bc068ab77a726783e26cecfebf17921da  verification/theatre-raft-reference/disk_record.go
+1644e26695f547203f3ec212e54f477ab10e855f  verification/theatre-raft-reference/go.mod
+a860cd1d9361a076f72dd9325917395d1c87f466  verification/theatre-raft-reference/go.sum
+49b110fe7dd3ce047caa4a8e501d06f339979ee5  verification/theatre-raft-reference/process_test.go
+dd125390311b68ed90823eeda692f807a2fb1a09  verification/theatre-raft-reference/raft_test.go
+beaaaa6421adfbd0e747259ee715ba24d782090c  verification/theatre-raft-reference/resource_effect_test.go
+e4cf32078b8e5fba61a2903e75b690c26c271866  verification/theatre-raft-reference/settlement_test.go
+230a019c09b38f7248b6bcc473b92d02bc38a0a3  verification/theatre-raft-reference/snapshot_test.go
+7c9a519b75835bc1d9b43f958becee631fcba883  verification/theatre-raft-reference/sqlite_store.go
+a0b684122ef845743c9439a43c35b74ed293a287  verification/theatre-raft-reference/sqlite_store_test.go
