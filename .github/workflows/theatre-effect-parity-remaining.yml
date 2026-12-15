@@ -1,0 +1,86 @@
+name: Theatre remaining effect proof parity
+on: [push]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: rust
+            repo: atto-source.rs
+            sha: 52481803ac895dd35ac500a449101135796529bb
+          - lane: cranelift
+            repo: atto-source.cranelift
+            sha: b2244d5dd8b5957afcd33d2e07126c6ae477df8f
+          - lane: js
+            repo: atto-source.js
+            sha: 8134b52aefbdab34ac6c8e2865b83294cb1453e6
+          - lane: wasm
+            repo: atto-source.wasm
+            sha: 8f4c79a42bb2e282953a3c0f289012eb5760fad4
+          - lane: hdl
+            repo: atto-source.hdl
+            sha: 15ad6276a0a238701881a9b0e23dfcc7b2a4f40a
+    steps:
+      - name: Fetch exact public source without credentials
+        env:
+          SOURCE: ${{ matrix.repo }}
+          EXPECTED: ${{ matrix.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          git init src
+          git -C src -c credential.helper= fetch --depth=1 https://github.com/atto-lang/$SOURCE.git "$EXPECTED"
+          git -C src checkout --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = "$EXPECTED"
+          git -C src fsck --no-dangling
+          echo SOURCE_HEAD_TREE "$(git -C src rev-parse HEAD)" "$(git -C src rev-parse 'HEAD^{tree}')"
+      - name: Rust or Cranelift reference regression
+        if: matrix.lane == 'rust' || matrix.lane == 'cranelift'
+        working-directory: src
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          if [ "$LANE" = rust ]; then cd verification/signed-quorum; else cd verification/theatre-transaction-binding; fi
+          cargo generate-lockfile
+          sha256sum Cargo.lock
+          cargo test --locked --all-targets -- --nocapture
+          cargo test --locked --release --all-targets -- --nocapture
+      - name: JS exact wire and crash regressions
+        if: matrix.lane == 'js'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          for flag in '' '--jitless'; do
+            node $flag verification/theatre-durable/committed-effect-proof.mjs
+            node $flag --experimental-sqlite verification/theatre-durable/compaction-v1.mjs
+          done
+      - name: Actual Wasm encoding and gate
+        if: matrix.lane == 'wasm'
+        working-directory: src/verification/theatre-committed-effect
+        run: |
+          set -euo pipefail
+          for opt in 0 3; do
+            clang --target=wasm32 -std=c17 -Wall -Wextra -Werror -O"$opt" -ffreestanding -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=effect_input -Wl,--export=effect_message -Wl,--export=effect_encode -Wl,--export=effect_gate -Wl,--export-memory effect.c -o "$RUNNER_TEMP/effect.wasm"
+            node test.mjs "$RUNNER_TEMP/effect.wasm"
+          done
+      - name: Actual RTL, synthesized netlist and SAT
+        if: matrix.lane == 'hdl'
+        working-directory: src/verification/theatre-committed-effect
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y yosys iverilog
+          iverilog -g2012 -s tb -o "$RUNNER_TEMP/effect" effect_gate.sv effect_tb.sv
+          vvp "$RUNNER_TEMP/effect"
+          yosys -Q -p "read_verilog -sv effect_gate.sv; synth -top committed_effect_gate; write_verilog -noattr $RUNNER_TEMP/effect-net.v"
+          iverilog -g2012 -s tb -o "$RUNNER_TEMP/effect-net" "$RUNNER_TEMP/effect-net.v" effect_tb.sv
+          vvp "$RUNNER_TEMP/effect-net"
+          bash prove.sh
