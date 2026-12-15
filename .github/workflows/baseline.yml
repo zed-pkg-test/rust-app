@@ -1,0 +1,42 @@
+name: Atto exact baseline diagnostic comparison
+on:
+  push:
+    branches: ['ci/atto-js-encoder-baseline-20261215']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact candidate and baseline diagnostic receipts
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          fetch_exact() {
+            git init "$1"
+            git -C "$1" -c credential.helper= fetch --depth=1 https://github.com/atto-lang/atto-source.js.git "$2"
+            git -C "$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$2"
+            test "$(git -C "$1" rev-parse 'HEAD^{tree}')" = "$3"
+            git -C "$1" fsck --no-dangling
+            test -z "$(git -C "$1" status --porcelain)"
+          }
+          fetch_exact baseline 8b3cbd27a8e98d0058376d008344270fa43e43d0 2207535441a16e4dcad0f3f46654522cf1570cbf
+          fetch_exact candidate 2506f0469c7e898e7735c3376441e5957f2e993b a2c41ea08ea1136bf0cfe31f244a5d66757b49d2
+          for dir in baseline candidate; do
+            set +e
+            (cd "$dir" && node --test tests/core-adt-match-conformance.test.mjs tests/core-adt-match-diagnostics.test.mjs) > "$RUNNER_TEMP/$dir.log" 2>&1
+            rc=$?
+            set -e
+            test "$rc" = 1
+            cat "$RUNNER_TEMP/$dir.log"
+            grep -E '^not ok |^  error: |^# (tests|pass|fail|skipped) ' "$RUNNER_TEMP/$dir.log" > "$RUNNER_TEMP/$dir.summary"
+          done
+          diff -u "$RUNNER_TEMP/baseline.summary" "$RUNNER_TEMP/candidate.summary"
+          test "$(grep -c '^not ok ' "$RUNNER_TEMP/candidate.summary")" = 2
+          echo 'PREEXISTING_ADT_DIAGNOSTICS_MATCH failures=2'
+          cd candidate
+          node --test tests/scalar-qualified-declarations.test.mjs tests/incremental-declaration-id.test.mjs tests/scalar-qualified-dag-differential.test.mjs
+          npm run check
+          git diff --exit-code HEAD --
