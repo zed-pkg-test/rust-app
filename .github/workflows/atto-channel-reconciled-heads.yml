@@ -1,0 +1,124 @@
+name: Atto public reconciled channel and checked wake heads
+on:
+  push:
+    branches: [ci/atto-channel-reconciled-heads-20261214]
+permissions: {}
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Source-free toolchain gate
+        run: |
+          set -euo pipefail
+          g++ --version
+          clang++ --version
+          node --version
+          cargo --version
+          dotnet --list-sdks
+  exact-public:
+    needs: capacity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: atto-source.llvm
+            sha: 041e32f0fc349f9f1a2f8b85da1fbcb7850be3fa
+            tree: 6c64f69f20560a0cb7c939626251bd9d6ee8e112
+            include: src/main/cpp
+            test: tests/native_required_i64_operation_test.cpp
+          - repo: atto-source.llvm
+            sha: cc47245aca59335b1fdcb7a14917c104062f9126
+            tree: 41e9d20af78381a2fb53922b06474c3d812eb2a2
+            include: src/main/cpp
+            test: tests/native_required_i64_pump_test.cpp
+          - repo: atto-source.forge
+            sha: c9a323810db72cd66d6d3dfd609e7c20bb05e05a
+            tree: 5a9faf6403ea69e62c18105699ecf598cdfd193e
+            include: shared
+            test: verification/native_required_i64_operation_test.cpp
+          - repo: atto-source.forge
+            sha: 20017147dd6f5806f0a5a411025b6e1cb529db3a
+            tree: 99fdc8b68a2b2929adcb734fdf99e189502e11ae
+            include: shared
+            test: verification/native_required_i64_pump_test.cpp
+          - repo: atto-source.js
+            sha: 4ba69f945d8328945169c1cf9ab6b5b0a9425b25
+            tree: 4add66af1884ae1e075eafd79d4d98af5eb524f2
+          - repo: atto-source.rs
+            sha: 5962d96b74ecf2a68d2f1cbe0f4ac390d140bfdf
+            tree: f2bf4257a83f766f21d1de89b3a32a1097656242
+          - repo: atto-source.net
+            sha: 68648144c07570ec86dd30273cb0fe1fe82b4a57
+            tree: 53a985bb9ee4d6b52586869c094db74f83bdd78b
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        if: matrix.repo == 'atto-source.net'
+        with:
+          dotnet-version: 10.0.405
+      - name: Verify public immutable commit and tree
+        env:
+          SOURCE_REPO: ${{ matrix.repo }}
+          SOURCE_SHA: ${{ matrix.sha }}
+          SOURCE_TREE: ${{ matrix.tree }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src"
+          git init -q
+          git -c credential.helper= -c core.hooksPath=/dev/null fetch --depth=1 --no-tags "https://github.com/atto-lang/${SOURCE_REPO}.git" "$SOURCE_SHA"
+          git -c core.hooksPath=/dev/null checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git fsck --full --no-reflogs
+          test -z "$(git status --porcelain)"
+          git ls-tree -r HEAD | wc -l
+          printf 'EXACT_PUBLIC_COMMIT=%s TREE=%s\n' "$SOURCE_SHA" "$SOURCE_TREE"
+      - name: Execute native required-channel regressions
+        if: matrix.repo == 'atto-source.llvm' || matrix.repo == 'atto-source.forge'
+        env:
+          INC: ${{ matrix.include }}
+          TEST: ${{ matrix.test }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          for cc in g++ clang++; do
+            "$cc" -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I"$INC" "$TEST" -o "$RUNNER_TEMP/native"
+            timeout 30 "$RUNNER_TEMP/native"
+          done
+          clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -pthread -I"$INC" "$TEST" -o "$RUNNER_TEMP/native-san"
+          ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30 "$RUNNER_TEMP/native-san"
+      - name: Execute JS production-source and channel runtime regressions
+        if: matrix.repo == 'atto-source.js'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          node -e 'if(Number(process.versions.node.split(".")[0])<22)process.exit(1)'
+          timeout 90 node --test tests/nb-bang-source-profile.test.mjs tests/nb-bang-pump-profile.test.mjs tests/required-pump-completion.test.mjs tests/required-scope-failfast.test.mjs tests/required-channel-descendants.test.mjs tests/required-i64-operation-v1.test.mjs tests/required-i64-pump-v1.test.mjs tests/required-root-shutdown.test.mjs
+      - name: Compile Rust and execute checked-wake and library tests
+        if: matrix.repo == 'atto-source.rs'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          cargo check --locked --lib
+          cargo test --locked --test task_checked_wake_epoch
+          cargo test --locked --lib
+      - name: Execute .NET CoreCLR transfer suite
+        if: matrix.repo == 'atto-source.net'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          timeout 180 dotnet run --project verification/NativeChannelTransferProbe/NativeChannelTransferProbe.csproj -c Release
+      - name: Execute .NET NativeAOT transfer suite
+        if: matrix.repo == 'atto-source.net'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/src"
+          timeout 480 dotnet publish verification/NativeChannelTransferProbe/NativeChannelTransferProbe.csproj -c Release -r linux-x64 -p:PublishAot=true -p:InvariantGlobalization=true -warnaserror -o "$RUNNER_TEMP/native"
+          file "$RUNNER_TEMP/native/NativeChannelTransferProbe"
+          timeout 120 "$RUNNER_TEMP/native/NativeChannelTransferProbe"
