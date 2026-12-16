@@ -1,0 +1,23 @@
+name: Theatre independent history qualification
+on:
+  push:
+    branches: ['qualify-theatre-serial-history-20261215h']
+permissions:
+  contents: read
+jobs:
+  history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-db
+          ref: 201918728a042ffb3550a3d975018aae129e07b9
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "201918728a042ffb3550a3d975018aae129e07b9"
+          test "$(git hash-object tests/test_live_cursor_theatre_partial_reservations.py)" = "e16539f5685234e6c12df9f760b5752c6cb32cc3"
+          python3 tests/test_live_cursor_theatre_partial_reservations.py -v
+          python3 -O tests/test_live_cursor_theatre_partial_reservations.py -v
+          git diff --exit-code
