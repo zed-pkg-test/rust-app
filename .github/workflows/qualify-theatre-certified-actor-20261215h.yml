@@ -1,0 +1,109 @@
+name: Theatre certified actor effect qualification
+on:
+  push:
+    branches: ['qualify-theatre-certified-actor-20261215h']
+permissions:
+  contents: read
+jobs:
+  common:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: f93e87ffa223a410c8c378983117dee28810b2d1
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "f93e87ffa223a410c8c378983117dee28810b2d1"
+          test "$(git hash-object verification/theatre-raft-reference/effect_authority_test.go)" = "ba02133b2ab0e5aa8a787c90bc536110b94b89b1"
+          cd verification/theatre-raft-reference
+          go test -v -count=1 ./...
+          ATTO_RAFT_SQLITE=1 go test -v -count=1 ./...
+          go test -race -v -count=1 -run TestCommittedEffectAuthority ./...
+          git diff --exit-code
+  db:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-db
+          ref: 51ae9a2eb616b5660c6936df6257b451cda0eb9d
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "51ae9a2eb616b5660c6936df6257b451cda0eb9d"
+          test "$(git hash-object tests/test_live_cursor_theatre_partial_reservations.py)" = "89dfc0f4cf47938efece3ce799f99f0601e8f8d2"
+          python3 tests/test_live_cursor_theatre_partial_reservations.py -v
+          python3 -O tests/test_live_cursor_theatre_partial_reservations.py -v
+          git diff --exit-code
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 7d8d6ea1e44f94b92d5e5a27bec44bf663e7ba82
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "7d8d6ea1e44f94b92d5e5a27bec44bf663e7ba82"
+          test "$(git hash-object src/test/java/dev/oreslang/runtime/TheatreActorSettlementTest.java)" = "143581e5499e8e1fbb25acae006f50625ea31ea9"
+          export JAVA_HOME="${JAVA_HOME_25_X64:?JDK 25 required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -ntp -Dores.runtime.carriers=native -Dtest=TheatreActorSettlementTest -DfailIfNoTests=true test
+          grep -F 'tests="1"' target/surefire-reports/TEST-dev.oreslang.runtime.TheatreActorSettlementTest.xml
+          for marker in 'failures="0"' 'errors="0"' 'skipped="0"'; do grep -F "$marker" target/surefire-reports/TEST-dev.oreslang.runtime.TheatreActorSettlementTest.xml; done
+          git diff --exit-code
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 4f34348fd5b4a3c7d5f81c220d44807176a0ad84
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "4f34348fd5b4a3c7d5f81c220d44807176a0ad84"
+          test "$(git hash-object tests/native_theatre_actor_settlement.c)" = "741b06080ff1e81629d898b8bc6cc322499f8bfb"
+          test "$(git hash-object .github/workflows/theatre-actor-settlement.yml)" = "6f3d2d61e360bb80d1c7db4452eb2c1136f9476f"
+          for cc in gcc clang; do
+            tmp=$(mktemp -d)
+            "$cc" -std=c11 -O2 -Wall -Wextra -Werror -pedantic -pthread runtime/actor_runtime.c tests/native_theatre_actor_settlement.c -lsqlite3 -lcrypto -o "$tmp/test"
+            timeout 45 "$tmp/test" "$tmp/a.db" "$tmp/b.db" "$tmp/c.db"
+            rm -rf "$tmp"
+          done
+          tmp=$(mktemp -d)
+          clang -std=c11 -O1 -g -Wall -Wextra -Werror -pedantic -pthread -fsanitize=address,undefined -fno-pie -no-pie runtime/actor_runtime.c tests/native_theatre_actor_settlement.c -lsqlite3 -lcrypto -o "$tmp/test"
+          timeout 45 "$tmp/test" "$tmp/a.db" "$tmp/b.db" "$tmp/c.db"
+          rm -rf "$tmp"
+          git diff --exit-code
+  formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: fd1541a6d6bafd054b7f8c7a390acdc1a579eb09
+          persist-credentials: false
+      - name: Exact source qualification
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "fd1541a6d6bafd054b7f8c7a390acdc1a579eb09"
+          test "$(git hash-object formal/TheatreResourceEffectAuthority.smt2)" = "22e54c8c93500fe9d1d3b21d444aefea7987bc73"
+          test "$(git hash-object .github/workflows/theatre-resource-effect-authority.yml)" = "f48f53fd9035dbe927a45116780c602d56f5acaa"
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 -T:30 -smt2 formal/TheatreResourceEffectAuthority.smt2 | tee "$RUNNER_TEMP/proof"
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\nsat\nsat\n' | diff - "$RUNNER_TEMP/proof"
+          git diff --exit-code
