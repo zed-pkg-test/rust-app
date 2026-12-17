@@ -1,0 +1,60 @@
+name: Theatre frame interop
+on:
+  push:
+    branches: [verify/theatre-wire-195-v3]
+permissions:
+  contents: read
+jobs:
+  frames:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify source blobs
+        run: |
+          set -euo pipefail
+          # 89f3596dc78dd521417257db423cf55869cd6a02
+          test "$(git hash-object verification/theatre-durable/committed-effect-proof.mjs)" = 19c2b587663febe80f7b492402b3da282e73ada7
+          # f0b131fbaea728b5b8280f991ff219a70c93e8e8
+          test "$(git hash-object verification/theatre-committed-effect/test.mjs)" = 30af8369a2fb793b412ef9af1eec58f3b7dbaafc
+          # a6b912b3a1d9139167258dcb4bf813930670d957
+          test "$(git hash-object verification/theatre_durable_voter.cpp)" = 963f620240121bf801984cedcd7b7e83f70ed1a6
+          # 0d3aef99ba85ba94f3e7caba59a9055275eb68ca
+          test "$(git hash-object verification/signed-quorum/tests/committed_effect_proof.rs)" = 72f4ad863ff39316d9a1b2907100a9e5ec99446a
+          # 10997dfd462430875326aa13edd107c14270e97a
+          test "$(git hash-object verification/theatre-transaction-binding/tests/committed_effect_proof.rs)" = 1b57a3ba8912832ee4987e0df8fecc04957c73cc
+          # 6cd1c96f506db4b69dfb7e538759e18ce57ac737
+          test "$(git hash-object formal/TheatreReceiptMask.smt2)" = 7581b4fbb56f523f3332f81ef044cbde154462fb
+          # 0d3aef99ba85ba94f3e7caba59a9055275eb68ca
+          test "$(git hash-object verification/signed-quorum/Cargo.toml)" = 877b1adf57f160b15133a475f2d5c2b67dffd345
+          # 10997dfd462430875326aa13edd107c14270e97a
+          test "$(git hash-object verification/theatre-transaction-binding/Cargo.toml)" = aa98634461903c5b5dace3700acb702e426bd355
+          # f0b131fbaea728b5b8280f991ff219a70c93e8e8
+          test "$(git hash-object verification/theatre-committed-effect/effect.c)" = 2f289726413593d2cf411f8a6d427cf4cebab135
+      - name: JS and Wasm
+        run: |
+          set -euo pipefail
+          node verification/theatre-durable/committed-effect-proof.mjs
+          clang --target=wasm32 -O2 -nostdlib -fno-builtin -Wl,--no-entry -Wl,--export-all verification/theatre-committed-effect/effect.c -o /tmp/effect.wasm
+          node verification/theatre-committed-effect/test.mjs /tmp/effect.wasm
+      - name: Forge sanitized
+        run: |
+          set -euo pipefail
+          clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all verification/theatre_durable_voter.cpp -lsqlite3 -lcrypto -o /tmp/forge
+          /tmp/forge
+      - name: Rust and Cranelift
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          for manifest in verification/signed-quorum/Cargo.toml verification/theatre-transaction-binding/Cargo.toml; do
+            cargo test --release --manifest-path "$manifest" --test committed_effect_proof -- --nocapture | tee /tmp/results
+            grep -F 'test raft_effect_frames ... ok' /tmp/results
+          done
+      - name: Receipt proof
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y z3
+          z3 -T:30 -smt2 formal/TheatreReceiptMask.smt2 | tee /tmp/proof
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\n' | diff - /tmp/proof
