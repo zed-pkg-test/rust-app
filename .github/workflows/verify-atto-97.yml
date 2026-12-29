@@ -13,10 +13,10 @@ jobs:
         with:
           persist-credentials: false
           repository: zed-pkg/zed-e2e
-          ref: 491616c5b4bb4fe174b92f37737c51e9eb9ef39f
+          ref: e07f3a7c873691a27a299ac359175d2bfe3ad85f
       - run: |
           test "$(git hash-object suites/cli/atto-isolated-install.sh)" = 5137911dad7dfb276063a39fa4cb1b7538c3bc8c
-          test "$(git hash-object .github/workflows/qualify-atto.yml)" = bf6e4dc97e38cfc80b4420f4a88b0724ad596ed6
+          test "$(git hash-object .github/workflows/qualify-atto.yml)" = f979adc4ef317514e687e253d8484dd1fc05daf6
           git rev-parse HEAD HEAD^{tree}
           git ls-tree HEAD suites/cli/atto-isolated-install.sh .github/workflows/qualify-atto.yml
       - run: bash -n suites/cli/atto-isolated-install.sh
@@ -36,19 +36,19 @@ jobs:
           path: atto-c
       - name: Build pinned checked Atto C11 compiler and reference Wasm emitter
         run: |
-          test "$(git rev-parse HEAD)" = "491616c5b4bb4fe174b92f37737c51e9eb9ef39f"
+          test "$(git rev-parse HEAD)" = "e07f3a7c873691a27a299ac359175d2bfe3ad85f"
           test "$(git -C cli rev-parse HEAD)" = e14942d0dc7b77250bf26469938545f879fd9466
           test "$(git -C atto-c rev-parse HEAD)" = 088acdb4a77d581b623cc6ef18ed1214967a7861
           cargo build --locked --manifest-path atto-c/Cargo.toml --bin attoc-c
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: atto-lang/atto-source.rs
-          ref: 5428eae679dc4732df1b4ae7d56b8f83bdde9804
+          ref: 71aa2776dc172f364199495b5ee17feac0941bcd
           persist-credentials: false
           path: atto-rs
       - name: Build pinned relative-file linking compiler
         working-directory: atto-rs
         run: |
-          test "$(git rev-parse HEAD)" = 5428eae679dc4732df1b4ae7d56b8f83bdde9804
+          test "$(git rev-parse HEAD)" = 71aa2776dc172f364199495b5ee17feac0941bcd
           cargo build --locked --bin attoc
       - run: ATTOC="$PWD/atto-rs/target/debug/attoc" ATTO_C_ROOT="$PWD/atto-c" ZED_BIN="$PWD/cli/target/debug/zed" bash suites/cli/atto-isolated-install.sh
