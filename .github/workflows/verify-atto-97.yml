@@ -1,7 +1,7 @@
 name: Zed atto isolated roundtrip
 on:
-  push:
-    branches: ['ci/zed-atto-import-97-491616c5b']
+  pull_request:
+    branches: ['ci/zed-atto-import-97-491616c5b-base']
 permissions:
   contents: read
 jobs:
