@@ -1,0 +1,22 @@
+name: Verify public Zed multirepo
+on:
+  pull_request:
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-e2e.git b00f8c842b1aa6d8697339762079e344c9df7dee
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = b00f8c842b1aa6d8697339762079e344c9df7dee
+          git rev-parse HEAD^{tree}
+          git init -q cli
+          cd cli
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git eac3986aa6aedc6270634278e5f9920f3ad5ac11
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = eac3986aa6aedc6270634278e5f9920f3ad5ac11
+          cargo build --locked --bin zed
+      - run: ZED_BIN="$PWD/cli/target/debug/zed" bash suites/cli/multirepo-artifact-boundary.sh
