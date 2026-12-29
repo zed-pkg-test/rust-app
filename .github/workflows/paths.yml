@@ -1,0 +1,20 @@
+name: Verify public Zed Atto paths
+on:
+  pull_request:
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 8d66fc2177e3435e989347fee4a791de184af046
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 8d66fc2177e3435e989347fee4a791de184af046
+          git rev-parse HEAD^{tree}
+          git ls-files -s src/attolang.rs tests/attolang_paths_cli.rs src/main.rs src/cli.rs
+      - run: python3 scripts/audit-github-actions.py
+      - run: cargo test --locked --test attolang_paths_cli
+      - run: cargo test --locked --lib
+      - run: cargo fmt --all -- --check
