@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cli: [d352d18d7868ab83ef0b165ed2a310f58bc426e3, 2dd7ef73412d1de9975806cc110b817fc7f2b7f4]
+        cli: [5d43ecdf1403a1183b9d15d27578c895b26c5d1c]
     steps:
       - run: |
           set -euo pipefail
@@ -22,6 +22,8 @@ jobs:
           git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git ${{ matrix.cli }}
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = ${{ matrix.cli }}
+          cargo fmt --all -- --check
+          cargo test --locked --lib
           cargo build --locked --bin zed
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
       - run: zed --version
