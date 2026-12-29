@@ -1,0 +1,56 @@
+name: Public Zed locked npm verification
+on:
+  push:
+    branches: [ci/npm-19b9e5246f32]
+permissions: {}
+concurrency:
+  group: zed-npm-19b9e5246f32
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out public tree without credentials
+        run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 19b9e5246f322cae3f76d65ec124746dcf45dd96
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 19b9e5246f322cae3f76d65ec124746dcf45dd96
+          git rev-parse HEAD^{tree}
+      - run: python3 -m unittest -v tests/workflow_policy_test.py && python3 scripts/audit-github-actions.py
+      - run: cargo build --locked --bin zed-npm-ci
+      - run: python3 scripts/check-npm-ci.py target/debug/zed-npm-ci
+      - name: Download a pinned public tarball and run Node without npm
+        run: |
+          set -euo pipefail
+          binary="$PWD/target/debug/zed-npm-ci"
+          cd "$(mktemp -d)"
+          echo '{"name":"zed-real","version":"1.0.0","dependencies":{"ms":"2.1.3"}}' > package.json
+          cat > package-lock.json <<'LOCK'
+          {
+            "name": "zed-real",
+            "version": "1.0.0",
+            "lockfileVersion": 3,
+            "requires": true,
+            "packages": {
+              "": {
+                "name": "zed-real",
+                "version": "1.0.0",
+                "dependencies": {
+                  "ms": "2.1.3"
+                }
+              },
+              "node_modules/ms": {
+                "version": "2.1.3",
+                "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+                "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
+                "license": "MIT"
+              }
+            }
+          }
+          LOCK
+          sha256sum package.json package-lock.json > before
+          PATH="" "$binary"
+          sha256sum -c before
+          node -e 'require("node:assert/strict").equal(require("ms")("42s"),42000)'
