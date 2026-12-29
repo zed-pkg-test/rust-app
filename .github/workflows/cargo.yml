@@ -1,0 +1,20 @@
+name: Verify public Zed Rust install
+on:
+  pull_request:
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 8883ca42c270b60277be89c8ca3fefb7fd0025c5
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 8883ca42c270b60277be89c8ca3fefb7fd0025c5
+          git rev-parse HEAD^{tree}
+          git ls-files -s src/bin/zed-cargo-vendor.rs scripts/check-cargo-vendor.py
+      - run: python3 scripts/audit-github-actions.py
+      - run: cargo fmt --all -- --check
+      - run: cargo build --locked --bin zed-cargo-vendor
+      - run: python3 scripts/check-cargo-vendor.py target/debug/zed-cargo-vendor
