@@ -1,0 +1,53 @@
+name: Zed atto isolated roundtrip
+on:
+  pull_request:
+    branches: ['ci/zed-atto-export-98-ea94a2bcb-base']
+permissions:
+  contents: read
+jobs:
+  roundtrip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          repository: zed-pkg/zed-e2e
+          ref: ea94a2bcbbaa579216b12663c81c97613248f957
+      - run: |
+          test "$(git hash-object suites/cli/atto-isolated-install.sh)" = a32e9f850c64e72946c0630a8afcdd463bb3388f
+          test "$(git hash-object .github/workflows/qualify-atto.yml)" = 0513539b2c64ff3eefc992bde1044da0287b0e57
+          test "$(git hash-object suites/cli/attolang_frozen_exec.py)" = 5f7414be66c1b3f5bb55f33d6d0853726968144e
+      - run: bash -n suites/cli/atto-isolated-install.sh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: zed-pkg/zed-cli
+          ref: eac3986aa6aedc6270634278e5f9920f3ad5ac11
+          persist-credentials: false
+          path: cli
+      - working-directory: cli
+        run: cargo build --locked --bin zed
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: atto-lang/atto-source.c
+          ref: 088acdb4a77d581b623cc6ef18ed1214967a7861
+          persist-credentials: false
+          path: atto-c
+      - name: Build pinned checked Atto C11 compiler and reference Wasm emitter
+        run: |
+          test "$(git rev-parse HEAD)" = "ea94a2bcbbaa579216b12663c81c97613248f957"
+          test "$(git -C cli rev-parse HEAD)" = eac3986aa6aedc6270634278e5f9920f3ad5ac11
+          test "$(git -C atto-c rev-parse HEAD)" = 088acdb4a77d581b623cc6ef18ed1214967a7861
+          cargo build --locked --manifest-path atto-c/Cargo.toml --bin attoc-c
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 3852fc625c1b3eb8e88abb49bc43cfa5c04c0ad3
+          persist-credentials: false
+          path: atto-rs
+      - name: Build pinned relative-file linking compiler
+        working-directory: atto-rs
+        run: |
+          test "$(git rev-parse HEAD)" = 3852fc625c1b3eb8e88abb49bc43cfa5c04c0ad3
+          cargo build --locked --bin attoc
+      - run: ATTOC="$PWD/atto-rs/target/debug/attoc" ATTO_C_ROOT="$PWD/atto-c" ZED_BIN="$PWD/cli/target/debug/zed" bash suites/cli/atto-isolated-install.sh
