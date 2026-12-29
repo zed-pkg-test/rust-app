@@ -9,9 +9,9 @@ jobs:
     steps:
       - run: |
           git init -q
-          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 2df53fcf0209cb38ee3d2508ed7b444714a58b06
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 046da019943bf16b806018ac1d669ade8309924d
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 2df53fcf0209cb38ee3d2508ed7b444714a58b06
+          test "$(git rev-parse HEAD)" = 046da019943bf16b806018ac1d669ade8309924d
           git rev-parse HEAD^{tree}
           git ls-files -s src/npm_ci src/bin/zed-npm-ci.rs src/main.rs src/cli.rs
       - run: python3 scripts/audit-github-actions.py
