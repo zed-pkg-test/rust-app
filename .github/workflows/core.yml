@@ -1,0 +1,28 @@
+name: Public core dependency verification
+on:
+  pull_request:
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        cli: [d352d18d7868ab83ef0b165ed2a310f58bc426e3, 2dd7ef73412d1de9975806cc110b817fc7f2b7f4]
+    steps:
+      - run: |
+          set -euo pipefail
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-lib-core.git 5c97485dc133cd4f53aab2766c48484da4959428
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 5c97485dc133cd4f53aab2766c48484da4959428
+          git init -q .zed-cli-source
+          cd .zed-cli-source
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git ${{ matrix.cli }}
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = ${{ matrix.cli }}
+          cargo build --locked --bin zed
+          echo "$PWD/target/debug" >> "$GITHUB_PATH"
+      - run: zed --version
+      - run: bash .githooks/pre-push --ci
