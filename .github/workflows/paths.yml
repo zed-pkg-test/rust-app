@@ -9,9 +9,9 @@ jobs:
     steps:
       - run: |
           git init -q
-          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git d00ed4f1a7bc9542db0e23886c7c23aea370c0ba
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 6e43be97ae3e4eb66095434ffc9995c4ab25f88e
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = d00ed4f1a7bc9542db0e23886c7c23aea370c0ba
+          test "$(git rev-parse HEAD)" = 6e43be97ae3e4eb66095434ffc9995c4ab25f88e
           git rev-parse HEAD^{tree}
           git ls-files -s src/attolang.rs tests/attolang_paths_cli.rs src/main.rs src/cli.rs
       - run: python3 scripts/audit-github-actions.py
