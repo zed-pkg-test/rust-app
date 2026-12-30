@@ -1,0 +1,84 @@
+name: Verify public Zed stack
+on: pull_request
+permissions: {}
+jobs:
+  client96:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-clients.git 4994b7d0fea1b4641ffe7769ec8c489cb0fe85a1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4994b7d0fea1b4641ffe7769ec8c489cb0fe85a1
+      - run: python3 -m unittest -v tests.test_validate_client_matrix
+      - run: python3 scripts/validate-client-matrix.py
+      - run: python3 scripts/check-published-target-boundaries.py
+      - run: cargo test --locked --manifest-path clients/rust/Cargo.toml
+  client97:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-clients.git f80d935a6a03c9a7a1e90f579e45af76a42b63f7
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = f80d935a6a03c9a7a1e90f579e45af76a42b63f7
+      - run: python3 -m unittest -v tests.test_validate_client_matrix
+      - run: python3 scripts/validate-client-matrix.py
+      - run: python3 scripts/check-published-target-boundaries.py
+      - run: cargo test --locked --manifest-path clients/rust/Cargo.toml
+  artifacts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-clients.git 4994b7d0fea1b4641ffe7769ec8c489cb0fe85a1
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4994b7d0fea1b4641ffe7769ec8c489cb0fe85a1
+      - run: echo "ZED_PKG_REGISTRY=file://$RUNNER_TEMP/zed-registry" >> "$GITHUB_ENV"
+      - run: echo "ZED_PKG_INTERACTIVE=false" >> "$GITHUB_ENV"
+      - name: Install checksum-pinned Zed v0.3.0
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/zed.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/zed-pkg/zed-cli/releases/download/v0.3.0/zed-x86_64-unknown-linux-musl.tar.gz \
+            -o "$archive"
+          echo "e380240c96242ab3b29e0e9d14c95ba946d086f20f0732e34d0e5cf47513efc7  $archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/zed-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/zed-bin"
+          echo "$RUNNER_TEMP/zed-bin" >> "$GITHUB_PATH"
+
+      - name: Seed the registry with the locked zed-interfaces release
+        run: |
+          set -euo pipefail
+          field() { sed -n "s/^$1 = \"\(.*\)\"$/\1/p" .zpkg.lock; }
+          test "$(grep -c '^\[\[package\]\]$' .zpkg.lock)" = 1
+          test "$(field org)/$(field name)" = "zed-pkg/zed-interfaces"
+          version="$(field version)"
+          sha256="$(field sha256)"
+          registry="$RUNNER_TEMP/zed-registry"
+          package="$registry/packages/zed-pkg/zed-interfaces"
+          release="https://github.com/zed-pkg/zed-interfaces/releases/download/v$version/zpkg-zed-pkg-zed-interfaces-$version"
+          rm -rf "$registry"
+          mkdir -p "$package/versions" "$registry/artifacts"
+          curl --fail --silent --show-error --location --retry 3 "$release.tar.gz" -o "$registry/artifacts/$sha256.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 "$release.json" -o "$package/versions/$version.json"
+          echo "$sha256  $registry/artifacts/$sha256.tar.gz" | shasum -a 256 --check
+          jq --exit-status --arg sha "$sha256" '.sha256 == $sha' "$package/versions/$version.json"
+          jq --null-input --arg version "$version" '{
+            org: "zed-pkg", name: "zed-interfaces", description: "",
+            vcs: "git", repo_url: "https://github.com/zed-pkg/zed-interfaces",
+            versions: [$version], latest: $version
+          }' > "$package/package.json"
+
+      - name: Validate authored package contract
+        run: zed validate
+
+      - name: Build deterministic package artifact
+        run: zed pack
+
+      - name: Round-trip artifact and execute publish smoke test
+        run: zed r2g
