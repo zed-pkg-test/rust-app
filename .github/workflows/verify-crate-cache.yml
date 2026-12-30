@@ -1,0 +1,19 @@
+name: Verify Zed shared crate cache
+on:
+  pull_request:
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git cae97614c3fe6af022a7a1d68704c74f296db32c
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = cae97614c3fe6af022a7a1d68704c74f296db32c
+          git rev-parse HEAD^{tree}
+          git ls-files -s src/cargo_vendor.rs scripts/check-cargo-shared-cache.py docs/cargo-shared-cache.md
+      - run: cargo build --locked --bin zed-cargo-vendor
+      - run: python3 scripts/check-cargo-shared-cache.py target/debug/zed-cargo-vendor
+      - run: python3 scripts/check-cargo-vendor.py target/debug/zed-cargo-vendor
