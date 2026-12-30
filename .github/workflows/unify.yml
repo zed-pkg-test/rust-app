@@ -6,21 +6,85 @@ env:
   ZED_INTERFACES_POLYGLOT_REF: 9aa495b561515fe79c720599d9c2f43266e59f22
 
 jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - shell: bash
+        run: |
+          git init -q zed-lib
+          git -C zed-lib fetch --depth=1 https://github.com/zed-pkg/zed-lib-core.git 81ac04ecf1cf140647f66c24017d16be54616a4f
+          git -C zed-lib checkout --detach FETCH_HEAD
+          test "$(git -C zed-lib rev-parse HEAD)" = 81ac04ecf1cf140647f66c24017d16be54616a4f
+          git init -q zed-interfaces
+          git -C zed-interfaces fetch --depth=1 https://github.com/zed-pkg/zed-interfaces.git "$ZED_INTERFACES_POLYGLOT_REF"
+          git -C zed-interfaces checkout --detach FETCH_HEAD
+      - name: Verify immutable interfaces pin
+        run: test "$(git -C zed-interfaces rev-parse HEAD)" = "$ZED_INTERFACES_POLYGLOT_REF"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        with:
+          components: rustfmt,clippy
+
+      - name: Verify zed-orm-core as a Git dependency
+        working-directory: zed-lib
+        run: |
+          consumer="$RUNNER_TEMP/zed-orm-core-consumer"
+          mkdir -p "$consumer/src"
+          printf '%s\n' \
+            '[package]' \
+            'name = "zed-orm-core-consumer"' \
+            'version = "0.0.0"' \
+            'edition = "2021"' \
+            '' \
+            '[dependencies]' \
+            "zed-orm-core = { git = \"file://$GITHUB_WORKSPACE/zed-lib\", rev = \"$(git rev-parse HEAD)\" }" \
+            > "$consumer/Cargo.toml"
+          printf '%s\n' 'fn main() {}' > "$consumer/src/main.rs"
+          cargo generate-lockfile --manifest-path "$consumer/Cargo.toml"
+          cargo check --locked --manifest-path "$consumer/Cargo.toml"
+
+      - name: Format
+        working-directory: zed-lib
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        working-directory: zed-lib
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        working-directory: zed-lib
+        run: cargo test --locked --all-targets
+
+      - name: Schema-aware conformance corpus
+        working-directory: zed-lib
+        run: cargo test --locked --test conformance
+
+      # Rust is the oracle for generated version cases. Regeneration must leave
+      # the version files unchanged and must not consume the namespace corpus.
+      - name: Generated version corpus is up to date
+        working-directory: zed-lib
+        run: |
+          cargo run --locked --example generate_fuzz_corpus
+          git diff --exit-code conformance/ \
+            || (echo "generated version corpus is stale; regenerate and commit" && exit 1)
+
   lock:
     name: zed-lock ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025]
+        os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - shell: bash
         run: |
           git init -q zed-lib
-          git -C zed-lib fetch --depth=1 https://github.com/zed-pkg/zed-lib-core.git a5fe3f93c9da58d0b1fc98f8ae1d05b88604d8fc
+          git -C zed-lib fetch --depth=1 https://github.com/zed-pkg/zed-lib-core.git 81ac04ecf1cf140647f66c24017d16be54616a4f
           git -C zed-lib checkout --detach FETCH_HEAD
-          test "$(git -C zed-lib rev-parse HEAD)" = a5fe3f93c9da58d0b1fc98f8ae1d05b88604d8fc
+          test "$(git -C zed-lib rev-parse HEAD)" = 81ac04ecf1cf140647f66c24017d16be54616a4f
           git init -q zed-interfaces
           git -C zed-interfaces fetch --depth=1 https://github.com/zed-pkg/zed-interfaces.git "$ZED_INTERFACES_POLYGLOT_REF"
           git -C zed-interfaces checkout --detach FETCH_HEAD
@@ -52,3 +116,63 @@ jobs:
         working-directory: zed-lib
         run: cargo test --locked -p zed-lock --all-targets -- --nocapture
 
+  dart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - shell: bash
+        run: |
+          git init -q zed-lib
+          git -C zed-lib fetch --depth=1 https://github.com/zed-pkg/zed-lib-core.git 81ac04ecf1cf140647f66c24017d16be54616a4f
+          git -C zed-lib checkout --detach FETCH_HEAD
+          test "$(git -C zed-lib rev-parse HEAD)" = 81ac04ecf1cf140647f66c24017d16be54616a4f
+          git init -q zed-interfaces
+          git -C zed-interfaces fetch --depth=1 https://github.com/zed-pkg/zed-interfaces.git "$ZED_INTERFACES_POLYGLOT_REF"
+          git -C zed-interfaces checkout --detach FETCH_HEAD
+      - name: Verify immutable interfaces pin
+        run: test "$(git -C zed-interfaces rev-parse HEAD)" = "$ZED_INTERFACES_POLYGLOT_REF"
+
+      - name: Install Dart SDK
+        uses: dart-lang/setup-dart@e51d8e571e22473a2ddebf0ef8a2123f0ab2c02c # v1.7.1
+
+      - name: Resolve dependencies
+        working-directory: zed-lib/src/dart
+        run: dart pub get
+
+      - name: Analyze
+        working-directory: zed-lib/src/dart
+        run: dart analyze --fatal-infos
+
+      - name: Run all behavior and conformance tests
+        working-directory: zed-lib/src/dart
+        run: dart test
+
+  typescript:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - shell: bash
+        run: |
+          git init -q zed-lib
+          git -C zed-lib fetch --depth=1 https://github.com/zed-pkg/zed-lib-core.git 81ac04ecf1cf140647f66c24017d16be54616a4f
+          git -C zed-lib checkout --detach FETCH_HEAD
+          test "$(git -C zed-lib rev-parse HEAD)" = 81ac04ecf1cf140647f66c24017d16be54616a4f
+          git init -q zed-interfaces
+          git -C zed-interfaces fetch --depth=1 https://github.com/zed-pkg/zed-interfaces.git "$ZED_INTERFACES_POLYGLOT_REF"
+          git -C zed-interfaces checkout --detach FETCH_HEAD
+      - name: Verify immutable interfaces pin
+        run: test "$(git -C zed-interfaces rev-parse HEAD)" = "$ZED_INTERFACES_POLYGLOT_REF"
+
+      - name: Install dependencies
+        working-directory: zed-lib/src/ts
+        run: |
+          npm install
+          npm install --no-save typescript@5 @types/node
+
+      - name: Typecheck
+        working-directory: zed-lib/src/ts
+        run: npx tsc --noEmit
+
+      - name: Run all behavior and conformance tests
+        working-directory: zed-lib/src/ts
+        run: npm test
