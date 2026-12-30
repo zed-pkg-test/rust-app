@@ -1,0 +1,36 @@
+name: Verify public CLI
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git a8d5194b76ca8d28e55d8866756c0be7f4e9c44a
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = a8d5194b76ca8d28e55d8866756c0be7f4e9c44a
+      - run: python3 scripts/audit-github-actions.py
+      - run: cargo fmt --all -- --check
+      - run: cargo build --locked --bin zed --bin zed-cargo-vendor --bin zed-npm-ci
+      - run: bash scripts/check-npm-workspaces.sh
+      - run: bash scripts/check-native-add.sh
+      - run: bash scripts/check-native-install.sh
+      - run: python3 scripts/check-npm-graph.py target/debug/zed-npm-ci
+      - run: ZED_TEST_CLI="$PWD/target/debug/zed" bash scripts/check-zed-go-mvs.sh --build
+      - run: python3 scripts/check-cargo-vendor.py target/debug/zed-cargo-vendor
+      - run: cargo test --locked --lib
+      - run: |
+          target/debug/zed attolang layers --help
+          python3 - <<'PY'
+          import json,subprocess,tempfile
+          with tempfile.NamedTemporaryFile('w') as f:
+              json.dump(json.loads('{"schema":"atto.library.layers.v1","status":"CANDIDATE_NOT_EXECUTED","proof":{"compiledGuestCases":0,"freestandingImageLinked":false,"backendParityVerified":false},"sources":[{"path":"stdlib/test.atto","layer":"std","capabilities":["os.stdio"],"imports":["stdlib/alloc/a.atto"],"execution":"NOT_EXECUTED"},{"path":"stdlib/alloc/a.atto","layer":"alloc","capabilities":["allocator"],"imports":["stdlib/core/b.atto"],"execution":"NOT_EXECUTED"},{"path":"stdlib/core/b.atto","layer":"core","capabilities":["pure"],"imports":[],"execution":"NOT_EXECUTED"}]}'),f)
+              f.flush()
+              for n,p in enumerate(('core','alloc','std'),1):
+                  r=json.loads(subprocess.check_output(['target/debug/zed','attolang','layers',f.name,'--profile',p]))
+                  assert len(r['paths'])==n and r['execution']=='NOT_EXECUTED'
+                  print('PASS',p,r)
+          PY
+      - run: cargo test --locked --test atto_manifests --test attolang_paths_cli
