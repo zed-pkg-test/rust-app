@@ -12,5 +12,5 @@ jobs:
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = 18141d8a0fcd96ec0e19a50020d642ecf9ec7f0d
       - run: cargo fmt --all -- --check
-      - run: cargo test --locked --test atto_manifests --test attolang_paths_cli --test helper_programs_help --test global_cli
+      - run: cargo test --locked --test atto_manifests --test attolang_paths_cli --test three_level_names --test global_cli
       - run: cargo test --locked --lib
