@@ -1,0 +1,27 @@
+name: Verify public CLI
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 19956dd82550f8eea4091dac6007aa4cb178b427
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 19956dd82550f8eea4091dac6007aa4cb178b427
+          git rev-parse HEAD^{tree}
+      - run: python3 scripts/audit-github-actions.py
+      - run: cargo fmt --all -- --check
+        id: format
+        continue-on-error: true
+      - run: cargo build --locked --bin zed --bin zed-cargo-vendor --bin zed-npm-ci
+      - run: bash scripts/check-native-add.sh
+      - run: bash scripts/check-native-install.sh
+      - run: python3 scripts/check-npm-graph.py target/debug/zed-npm-ci
+      - run: ZED_TEST_CLI="$PWD/target/debug/zed" bash scripts/check-zed-go-mvs.sh --build
+      - run: python3 scripts/check-cargo-vendor.py target/debug/zed-cargo-vendor
+      - run: cargo test --locked --lib
+      - run: cargo test --locked --test attolang_paths_cli
+      - run: test "${{ steps.format.outcome }}" = success
