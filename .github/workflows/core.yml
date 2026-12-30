@@ -1,0 +1,17 @@
+name: Core public graph model
+on: pull_request
+permissions: {}
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-lib-core.git c2812aeb5fc0d91de2d7c542a797e66aee461e1c
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = c2812aeb5fc0d91de2d7c542a797e66aee461e1c
+          git rev-parse HEAD^{tree}
+          node formal/attolang/model_check.mjs
+          grep -q '281fc4fbf57a46c81ea224c59c1bddd7784b0719' src/rust/Cargo.toml
+          grep -q 'INTERFACES_SHA: 281fc4fbf57a46c81ea224c59c1bddd7784b0719' .github/workflows/rust-git-consumer-boundary.yml
