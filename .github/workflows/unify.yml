@@ -1,0 +1,55 @@
+name: Verify public Zed stack
+on: pull_request
+permissions: {}
+jobs:
+  cli581:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          git init -q
+          git fetch -q --depth=100 https://github.com/zed-pkg/zed-cli.git 87b9dbe9e4ac50f646f74c5e1b9af976f544a816 ab72d94bf91da112452b9f2227915aafb7ed27f1
+          git checkout --detach 87b9dbe9e4ac50f646f74c5e1b9af976f544a816
+          git -c user.name=CI -c user.email=test@example.invalid merge --no-ff --no-commit ab72d94bf91da112452b9f2227915aafb7ed27f1
+          git write-tree
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked --test project_code_cli --test validate_cli --test global_cli
+  cli603:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          git init -q
+          git fetch -q --depth=100 https://github.com/zed-pkg/zed-cli.git 87b9dbe9e4ac50f646f74c5e1b9af976f544a816 1fa4486dc5c4aaf2d86875628e4a27e430b174bc
+          git checkout --detach 87b9dbe9e4ac50f646f74c5e1b9af976f544a816
+          git -c user.name=CI -c user.email=test@example.invalid merge --no-ff --no-commit 1fa4486dc5c4aaf2d86875628e4a27e430b174bc
+          git write-tree
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked --test three_level_names --test frozen_fetch_cli --test tree_cli --test shared_client_ownership
+  cli604:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          git init -q
+          git fetch -q --depth=100 https://github.com/zed-pkg/zed-cli.git 87b9dbe9e4ac50f646f74c5e1b9af976f544a816 068516102692fb57b7b08e41451e3da504f01a3b
+          git checkout --detach 87b9dbe9e4ac50f646f74c5e1b9af976f544a816
+          git -c user.name=CI -c user.email=test@example.invalid merge --no-ff --no-commit 068516102692fb57b7b08e41451e3da504f01a3b
+          git write-tree
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked --lib source_fallback
+  cli607:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          git init -q
+          git fetch -q --depth=100 https://github.com/zed-pkg/zed-cli.git 87b9dbe9e4ac50f646f74c5e1b9af976f544a816 86a785bb92426e72324682de9962fba7ec777d5e
+          git checkout --detach 87b9dbe9e4ac50f646f74c5e1b9af976f544a816
+          git -c user.name=CI -c user.email=test@example.invalid merge --no-ff --no-commit 86a785bb92426e72324682de9962fba7ec777d5e
+          git write-tree
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked --test atto_manifests --test attolang_paths_cli --test three_level_names --test project_code_cli --test helper_programs_help
+      - run: cargo test --locked --lib
+      - run: cargo build --locked --bin zed --bin zed-npm-ci
+      - run: bash scripts/check-npm-workspaces.sh
