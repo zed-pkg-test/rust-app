@@ -1,0 +1,29 @@
+name: Verify public CLI
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 5e702d15e0ef1a85a5539b9da933e3be69927a25
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 5e702d15e0ef1a85a5539b9da933e3be69927a25
+          git fetch --depth=10 https://github.com/zed-pkg/zed-cli.git 61ca45ed5bf0032bd35a90df77c090af921cc819
+          git fetch --depth=10 https://github.com/zed-pkg/zed-cli.git 5e702d15e0ef1a85a5539b9da933e3be69927a25
+          git -c user.name=CI -c user.email=test@example.invalid merge --no-ff --no-commit 61ca45ed5bf0032bd35a90df77c090af921cc819
+          git write-tree
+      - run: bash scripts/check-zed-go-mvs.sh --no-build
+      - run: python3 scripts/audit-github-actions.py
+      - run: cargo fmt --all -- --check
+      - run: cargo build --locked --bin zed --bin zed-cargo-vendor --bin zed-npm-ci
+      - run: bash scripts/check-npm-workspaces.sh
+      - run: bash scripts/check-native-add.sh
+      - run: bash scripts/check-native-install.sh
+      - run: python3 scripts/check-npm-graph.py target/debug/zed-npm-ci
+      - run: ZED_TEST_CLI="$PWD/target/debug/zed" bash scripts/check-zed-go-mvs.sh --build
+      - run: python3 scripts/check-cargo-vendor.py target/debug/zed-cargo-vendor
+      - run: cargo test --locked --lib
+      - run: cargo test --locked --test atto_manifests --test attolang_paths_cli
