@@ -1,0 +1,22 @@
+name: Verify shared npm cache
+on:
+  pull_request:
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 3e4cbd6d209fea1d1b8d7f3f2f926c0496b728ed
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 3e4cbd6d209fea1d1b8d7f3f2f926c0496b728ed
+          test "$(git rev-parse HEAD^{tree})" = a0e0096de3860cd140e3cb72463b0f8cf7ff1ee3
+          git ls-files -s Cargo.toml src/npm_ci scripts/check-npm-shared-cache.py
+      - run: cargo build --locked --bin zed-npm-ci --bin zed
+      - run: python3 scripts/check-npm-shared-cache.py target/debug/zed
+      - run: python3 scripts/check-npm-ci.py target/debug/zed-npm-ci
+      - run: python3 scripts/check-npm-graph.py target/debug/zed-npm-ci
+      - run: rustfmt --edition 2024 --check src/npm_ci/cache.rs
+      - run: cargo test --locked --lib npm_ci
