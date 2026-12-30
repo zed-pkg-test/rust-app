@@ -1,0 +1,54 @@
+name: Verify public CLI
+on: pull_request
+permissions: {}
+jobs:
+  workspace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 69613b3674e7c286de77114730214eca60f31939
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 69613b3674e7c286de77114730214eca60f31939
+      - run: cargo fmt --all -- --check
+      - run: cargo build --locked --bin zed --bin zed-cargo-vendor --bin zed-npm-ci
+      - run: bash scripts/check-npm-workspaces.sh
+      - run: bash scripts/check-native-add.sh
+      - run: bash scripts/check-native-install.sh
+      - run: python3 scripts/check-npm-graph.py target/debug/zed-npm-ci
+      - run: ZED_TEST_CLI="$PWD/target/debug/zed" bash scripts/check-zed-go-mvs.sh --build
+      - run: python3 scripts/check-cargo-vendor.py target/debug/zed-cargo-vendor
+      - run: cargo test --locked --lib
+  helpers:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 7f9706c6c674005260c6b42d7dd5129e540d813e
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 7f9706c6c674005260c6b42d7dd5129e540d813e
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked --test helper_programs_help --test global_cli
+      - run: target/debug/zed.exe --help
+  manifests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 3d6eb7268699cf3c4293c2de8d73d2ff8b0c6071
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 3d6eb7268699cf3c4293c2de8d73d2ff8b0c6071
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked --test atto_manifests --test attolang_paths_cli
