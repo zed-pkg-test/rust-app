@@ -1,0 +1,23 @@
+name: Combined public interface contracts
+on: pull_request
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: |
+          set -euo pipefail
+          git init -q
+          git fetch --no-tags https://github.com/zed-pkg/zed-interfaces.git 00ee339017ff40f0a66cade4f8b509b0d6e08b9d 9aa495b561515fe79c720599d9c2f43266e59f22
+          git checkout --detach 00ee339017ff40f0a66cade4f8b509b0d6e08b9d
+          git -c user.email=verify@example.invalid -c user.name=Verification merge --no-commit --no-ff 9aa495b561515fe79c720599d9c2f43266e59f22
+          git write-tree
+          git diff --cached --check
+          git ls-files -s src/rust/lib.rs
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: |
+          cargo run --locked --example generate_schemas
+          cargo run --locked --example generate_fixtures
+          git diff --exit-code -- schemas fixtures
