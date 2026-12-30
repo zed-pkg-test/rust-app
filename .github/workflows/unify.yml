@@ -1,0 +1,24 @@
+name: Verify public CLI
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 4dab5d6af8d068cf2f6429785843ab8bdbaa4f6c
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 4dab5d6af8d068cf2f6429785843ab8bdbaa4f6c
+          git rev-parse HEAD^{tree}
+      - run: python3 scripts/audit-github-actions.py
+      - run: cargo fmt --all -- --check
+        id: format
+        continue-on-error: true
+      - run: bash scripts/check-zed-go-mvs.sh --build
+      - run: cargo build --locked --bin zed
+      - run: ZED_TEST_CLI="$PWD/target/debug/zed" bash scripts/check-zed-go-mvs.sh --build
+      - run: bash scripts/check-native-install.sh
+      - run: cargo test --locked --lib
+      - run: test "${{ steps.format.outcome }}" = success
