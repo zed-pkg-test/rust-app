@@ -1,0 +1,37 @@
+name: Verify public Zed stack
+on: pull_request
+permissions: {}
+jobs:
+  atto:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          git init -q
+          git fetch -q --depth=100 https://github.com/zed-pkg/zed-cli.git 8d291f414e6e9e2075233264b87a0275791680fe 068516102692fb57b7b08e41451e3da504f01a3b 86a785bb92426e72324682de9962fba7ec777d5e 0ebc2e9706c286631a0fe97d90e1bf6c0c510fe6 d9fc039ae845b7f549dcd67e0c3c9b5060246ee3
+          git checkout --detach 8d291f414e6e9e2075233264b87a0275791680fe
+          git config user.name CI
+          git config user.email test@example.invalid
+          git merge --no-ff --no-edit 068516102692fb57b7b08e41451e3da504f01a3b
+          git merge --no-ff --no-edit 86a785bb92426e72324682de9962fba7ec777d5e
+          git merge --no-ff --no-edit 0ebc2e9706c286631a0fe97d90e1bf6c0c510fe6
+          git merge --no-ff --no-edit d9fc039ae845b7f549dcd67e0c3c9b5060246ee3
+          git rev-parse HEAD^{tree}
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked --test atto_manifests --test attolang_paths_cli --test three_level_names --test project_code_cli
+      - run: cargo test --locked --lib
+      - run: bash scripts/check-npm-workspaces.sh
+  npm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git d9fc039ae845b7f549dcd67e0c3c9b5060246ee3
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d9fc039ae845b7f549dcd67e0c3c9b5060246ee3
+      - run: cargo fmt --all -- --check
+      - run: cargo build --locked --bin zed --bin zed-npm-ci
+      - run: bash scripts/check-npm-workspaces.sh
+      - run: python3 scripts/check-npm-graph.py target/debug/zed-npm-ci
+      - run: cargo test --locked --lib npm_ci
