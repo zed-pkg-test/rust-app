@@ -1,0 +1,21 @@
+name: Verify explicit npm peers
+on:
+  pull_request:
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 6105cc8b54de9172af299d0d88ec5afb65d8bdc7
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6105cc8b54de9172af299d0d88ec5afb65d8bdc7
+          test "$(git rev-parse HEAD^{tree})" = 1c0ddd0dbab55df051ad0a88a1737c0ef08ca1f2
+          git ls-files -s Cargo.toml src/npm_ci scripts/check-npm-graph.py
+      - run: cargo build --locked --bin zed-npm-ci --bin zed
+      - run: python3 scripts/check-npm-ci.py target/debug/zed-npm-ci
+      - run: python3 scripts/check-npm-graph.py target/debug/zed-npm-ci
+      - run: rustfmt --edition 2024 --check src/npm_ci/mod.rs
+      - run: cargo test --locked --lib npm_ci
