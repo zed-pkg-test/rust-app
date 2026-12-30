@@ -1,0 +1,21 @@
+name: Check public Go transitive selection
+on:
+  pull_request:
+permissions: {}
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 6177ab2c16bccbcf188f8c0b25871a38bfe48c3d
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 6177ab2c16bccbcf188f8c0b25871a38bfe48c3d
+          git rev-parse HEAD^{tree}
+          git ls-files -s scripts/zed-go.py scripts/check-zed-go-mvs.sh
+      - run: python3 scripts/audit-github-actions.py
+      - run: go version
+      - run: bash scripts/check-zed-go-mvs.sh --build
+      - run: bash scripts/check-zed-go.sh
+      - run: bash scripts/check-zed-go-shared.sh --build
