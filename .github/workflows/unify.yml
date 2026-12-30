@@ -17,7 +17,7 @@ jobs:
         id: format
         continue-on-error: true
       - run: bash scripts/check-zed-go-mvs.sh --build
-      - run: cargo build --locked --bin zed
+      - run: cargo build --locked --bin zed --bin zed-npm-ci
       - run: ZED_TEST_CLI="$PWD/target/debug/zed" bash scripts/check-zed-go-mvs.sh --build
       - run: bash scripts/check-native-install.sh
       - run: cargo test --locked --lib
