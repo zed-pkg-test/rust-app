@@ -8,9 +8,9 @@ jobs:
     steps:
       - run: |
           git init -q
-          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 72879aacfa8341ab3085918ed1348f812a318037
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 3949c5c9e1004910b613e962bb8253f176586b33
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 72879aacfa8341ab3085918ed1348f812a318037
+          test "$(git rev-parse HEAD)" = 3949c5c9e1004910b613e962bb8253f176586b33
           git rev-parse HEAD^{tree}
       - run: python3 scripts/audit-github-actions.py
       - run: cargo fmt --all -- --check
