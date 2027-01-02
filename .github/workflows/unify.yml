@@ -1,0 +1,44 @@
+name: Public revision checks
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - run: |
+          git init -q .
+          git -C . fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.graal.git 898e0df5ee13354d724e833c50c8708b2d292949
+          git -C . checkout -q --detach FETCH_HEAD
+          test "$(git -C . rev-parse HEAD)" = 898e0df5ee13354d724e833c50c8708b2d292949
+          git -C . rev-parse 'HEAD^{tree}'
+          git init -q ../platform
+          git -C ../platform fetch --quiet --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 600cb63b597c10d545e11df9e7f7fe842a207f1a
+          git -C ../platform checkout -q --detach FETCH_HEAD
+          test "$(git -C ../platform rev-parse HEAD)" = 600cb63b597c10d545e11df9e7f7fe842a207f1a
+          git -C ../platform rev-parse 'HEAD^{tree}'
+          git init -q ../common
+          git -C ../common fetch --quiet --depth=1 https://github.com/atto-lang/atto-common-source.git 00220b69e60e2a28ea254685c59fce1dba91efcc
+          git -C ../common checkout -q --detach FETCH_HEAD
+          test "$(git -C ../common rev-parse HEAD)" = 00220b69e60e2a28ea254685c59fce1dba91efcc
+          git -C ../common rev-parse 'HEAD^{tree}'
+          git init -q ../java
+          git -C ../java fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.java.git 830a021d60cf190f0ce602bd1e06a8bb61319bad
+          git -C ../java checkout -q --detach FETCH_HEAD
+          test "$(git -C ../java rev-parse HEAD)" = 830a021d60cf190f0ce602bd1e06a8bb61319bad
+          git -C ../java rev-parse 'HEAD^{tree}'
+          git init -q ../spec
+          git -C ../spec fetch --quiet --depth=1 https://github.com/atto-lang/atto-spec.git 6b4dae81f8e736251bcd98c85d5127ed1c8413db
+          git -C ../spec checkout -q --detach FETCH_HEAD
+          test "$(git -C ../spec rev-parse HEAD)" = 6b4dae81f8e736251bcd98c85d5127ed1c8413db
+          git -C ../spec rev-parse 'HEAD^{tree}'
+      - run: |
+          cmp src/test/resources/imports/package-dependencies-v1.json ../spec/conformance/package-dependencies-v1.json
+          cd ../platform
+          ATTO_COMMON_SOURCE="$PWD/../common" node --test tests/atto-library-profiles-v1.test.mjs tests/atto-library-profile-import-candidates-v2.test.mjs tests/core-alloc-std-v1.test.mjs
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+      - run: mvn -B -ntp -Dtest=PackageGraphTest,PackageImportTest,CoreStdLibraryProfileAdmissionTest test
+      - run: cd ../java && mvn -B -ntp -Dtest=PackageGraphTest,PackageImportTest,CoreStdLibraryProfileAdmissionTest test
