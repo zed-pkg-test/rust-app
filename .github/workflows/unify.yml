@@ -1,0 +1,46 @@
+name: Public revision checks
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - run: |
+          git init -q .
+          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 6030ef29657b3833f1792cba745556ce23d4c47a
+          git -C . checkout -q --detach FETCH_HEAD
+          test "$(git -C . rev-parse HEAD)" = 6030ef29657b3833f1792cba745556ce23d4c47a
+          git -C . rev-parse 'HEAD^{tree}'
+          echo CARGO_PROFILE_DEV_DEBUG=0 >> "$GITHUB_ENV"
+          echo ZED_PKG_INTERACTIVE=false >> "$GITHUB_ENV"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - run: |
+          export CARGO_PROFILE_DEV_DEBUG=0
+          python3 scripts/audit-github-actions.py
+          cargo fmt --all -- --check
+          cargo test --locked --no-fail-fast --lib --test atto_foreign --test atto_manifests --test attolang_paths_cli --test transaction_recovery_cli --test mise_export_api_boundaries
+      - run: |
+          set -euo pipefail
+          git fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 04b8bb13e95ece323fc5400daf2fbb50341a3035
+          dir=$(mktemp -d)
+          git archive 04b8bb13e95ece323fc5400daf2fbb50341a3035 | tar -x -C "$dir"
+          scan=tools/fp-conformance/fp_conformance.py
+          (cd "$dir" && python3 "$scan" . --write-budget "$RUNNER_TEMP/b.json" > "$RUNNER_TEMP/base")
+          python3 "$dir/$scan" . --budget "$RUNNER_TEMP/b.json" --limit 1
+      - name: Native installers and npm interoperability
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin zed --bin zed-npm-ci
+          python3 scripts/check-npm-ci.py target/debug/zed-npm-ci
+          python3 scripts/check-npm-graph.py target/debug/zed-npm-ci
+          python3 scripts/check-npm-shared-cache.py target/debug/zed
+          bash scripts/check-npm-workspaces.sh
+          bash scripts/check-native-install.sh
+          bash scripts/check-native-add.sh
+      - name: Check warnings
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
