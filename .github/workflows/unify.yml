@@ -1,0 +1,52 @@
+name: Public revision checks
+on: pull_request
+permissions: {}
+concurrency:
+  group: public-jan-q658-658
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - run: |
+          git init -q .
+          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 5ccaadb2d63a27579e19c714714aff8e21175ef5
+          git -C . checkout -q --detach FETCH_HEAD
+          test "$(git -C . rev-parse HEAD)" = 5ccaadb2d63a27579e19c714714aff8e21175ef5
+          git -C . rev-parse 'HEAD^{tree}'
+          echo CARGO_PROFILE_DEV_DEBUG=0 >> "$GITHUB_ENV"
+          echo ZED_PKG_INTERACTIVE=false >> "$GITHUB_ENV"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - run: |
+          cargo fmt --all -- --check
+          python3 scripts/audit-github-actions.py
+          cargo test --locked --no-fail-fast --lib --test zed_go_cli --test helper_programs_help --test atto_manifests
+      - name: Exercise the native Go binary and public registry clients
+        run: |
+          set -euo pipefail
+          go version
+          cargo build --locked --bin zed --bin zed-go --bin zed-cargo-vendor --bin zed-npm-ci
+          bash scripts/check-zed-go.sh
+          bash scripts/check-zed-go-shared.sh --build
+          ZED_TEST_CLI="$PWD/target/debug/zed" bash scripts/check-zed-go-mvs.sh --build
+          bash scripts/check-native-add.sh
+          bash scripts/check-native-install.sh
+          bash scripts/check-npm-workspaces.sh
+          python3 scripts/check-npm-graph.py target/debug/zed-npm-ci
+          python3 scripts/check-cargo-vendor.py target/debug/zed-cargo-vendor
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Check functional style against the PR base
+        if: always()
+        run: |
+          set -euo pipefail
+          git fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git ef0df62560122d4ef249d6f6fd3b1fc175da6dfe
+          dir=$(mktemp -d)
+          git archive ef0df62560122d4ef249d6f6fd3b1fc175da6dfe | tar -x -C "$dir"
+          scan=tools/fp-conformance/fp_conformance.py
+          (cd "$dir" && python3 "$scan" . --write-budget "$RUNNER_TEMP/b.json" > "$RUNNER_TEMP/base")
+          python3 "$dir/$scan" . --budget "$RUNNER_TEMP/b.json" --limit 1
