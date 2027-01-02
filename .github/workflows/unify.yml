@@ -1,0 +1,19 @@
+name: Public revision checks
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - run: |
+          git init -q .
+          git -C . fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.java.git 4d48aa28ed6afdf5a1a40dc4feca60d1fe90634a
+          git -C . checkout -q --detach FETCH_HEAD
+          test "$(git -C . rev-parse HEAD)" = 4d48aa28ed6afdf5a1a40dc4feca60d1fe90634a
+          git -C . rev-parse 'HEAD^{tree}'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+      - run: mvn -B -ntp -Dtest=PackageGraphTest,PackageImportTest,CoreStdLibraryProfileAdmissionTest test
