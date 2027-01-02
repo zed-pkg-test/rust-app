@@ -1,0 +1,41 @@
+name: Public revision checks
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - run: |
+          git init -q .
+          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 8db48c529f2b1438b683185196f8e441c7099331
+          git -C . checkout -q --detach FETCH_HEAD
+          test "$(git -C . rev-parse HEAD)" = 8db48c529f2b1438b683185196f8e441c7099331
+          git -C . rev-parse 'HEAD^{tree}'
+          git init -q ../atto-java
+          git -C ../atto-java fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.java.git 94c32445d708b50ee520159b20dfd3046736bce6
+          git -C ../atto-java checkout -q --detach FETCH_HEAD
+          test "$(git -C ../atto-java rev-parse HEAD)" = 94c32445d708b50ee520159b20dfd3046736bce6
+          git -C ../atto-java rev-parse 'HEAD^{tree}'
+          git init -q ../atto-graal
+          git -C ../atto-graal fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.graal.git a12291fc32b9ac54eadfb5763b86b13ece074eed
+          git -C ../atto-graal checkout -q --detach FETCH_HEAD
+          test "$(git -C ../atto-graal rev-parse HEAD)" = a12291fc32b9ac54eadfb5763b86b13ece074eed
+          git -C ../atto-graal rev-parse 'HEAD^{tree}'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+      - run: |
+          set -euo pipefail
+          for backend in java graal; do
+            (cd ../atto-$backend && mvn -B -ntp -Dtest=PackageGraphTest,PackageImportTest,CoreStdLibraryProfileAdmissionTest test dependency:build-classpath -Dmdep.outputFile=target/zed.classpath)
+          done
+          export CARGO_PROFILE_DEV_DEBUG=0
+          cargo build --locked --bin zed
+          backend_classpath() {
+            local root
+            root=$(realpath "../atto-$1")
+            printf '%s/target/classes:%s' "$root" "$(cat "$root/target/zed.classpath")"
+          }
+          bash scripts/check-atto-shared-lock.sh target/debug/zed "$(backend_classpath java)" "$(backend_classpath graal)"
