@@ -1,0 +1,24 @@
+name: Check public Rust Go exclusions
+on:
+  pull_request:
+permissions: {}
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: |
+          git init -q
+          git fetch --depth=1 https://github.com/zed-pkg/zed-cli.git 8db8060bb65a798a7f14d0eea035e2764305df99
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 8db8060bb65a798a7f14d0eea035e2764305df99
+          git rev-parse HEAD^{tree}
+          git ls-files -s src/go_install scripts/check-zed-go-mvs.sh
+      - run: go version
+      - run: cargo fmt --all -- --check
+      - run: cargo build --locked --bin zed-go --bin zed
+      - run: ZED_TEST_CLI="$PWD/target/debug/zed" bash scripts/check-zed-go-mvs.sh --build
+      - run: cargo test --locked --lib go_install
+      - run: cargo test --locked --test zed_go_cli
+      - run: bash scripts/check-zed-go.sh
+      - run: bash scripts/check-zed-go-shared.sh --build
