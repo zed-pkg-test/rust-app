@@ -1,0 +1,38 @@
+name: Public revision checks
+on: pull_request
+permissions: {}
+concurrency:
+  group: public-jan-native-660
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - run: |
+          git init -q .
+          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 9e44f01650cde6296aafa446f9aeccff631493dc
+          git -C . checkout -q --detach FETCH_HEAD
+          test "$(git -C . rev-parse HEAD)" = 9e44f01650cde6296aafa446f9aeccff631493dc
+          git -C . rev-parse 'HEAD^{tree}'
+          git init -q ../graal
+          git -C ../graal fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.graal.git dced8164ac76d5ae93017a1a7e93f62694baa1c9
+          git -C ../graal checkout -q --detach FETCH_HEAD
+          test "$(git -C ../graal rev-parse HEAD)" = dced8164ac76d5ae93017a1a7e93f62694baa1c9
+          git -C ../graal rev-parse 'HEAD^{tree}'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          version: '25.3'
+          distribution: 'graalvm'
+      - name: Verify component pin and build Graal Native Image
+        run: |
+          cd ../graal
+          native-image --version
+          bash scripts/verify-native-image-component-version.sh pom.xml
+          mvn -B -ntp -Pnative-aot -Dmaven.test.skip=true -Dnative.image.optimization=-Ob package
+      - name: Run a frozen multi-package CLI with no JVM fallback
+        run: |
+          export CARGO_PROFILE_DEV_DEBUG=0
+          cargo build --locked --bin zed
+          bash scripts/check-atto-shared-lock.sh target/debug/zed --graal-native ../graal/target/ores-aot
