@@ -1,0 +1,20 @@
+name: Public revision checks
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - run: |
+          git init -q .
+          git -C . fetch --quiet --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 481753c8297dd0877db74df701e26cce628bea10
+          git -C . checkout -q --detach FETCH_HEAD
+          test "$(git -C . rev-parse HEAD)" = 481753c8297dd0877db74df701e26cce628bea10
+          git -C . rev-parse 'HEAD^{tree}'
+          git init -q ../common
+          git -C ../common fetch --quiet --depth=1 https://github.com/atto-lang/atto-common-source.git 00220b69e60e2a28ea254685c59fce1dba91efcc
+          git -C ../common checkout -q --detach FETCH_HEAD
+          test "$(git -C ../common rev-parse HEAD)" = 00220b69e60e2a28ea254685c59fce1dba91efcc
+          git -C ../common rev-parse 'HEAD^{tree}'
+      - run: ATTO_COMMON_SOURCE="$PWD/../common" node --test tests/atto-library-profiles-v1.test.mjs tests/atto-library-profile-import-candidates-v2.test.mjs tests/core-alloc-std-v1.test.mjs
