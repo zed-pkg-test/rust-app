@@ -1,0 +1,48 @@
+name: Native Rust target and feature conformance
+on: pull_request
+permissions: {}
+concurrency:
+  group: rust-targets-662
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - name: Verify public source revision and tree
+        run: |
+          set -euo pipefail
+          git init -q .
+          git fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git a2508729bd1adb7c6f8a75afe674f6f71757a6f0
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = a2508729bd1adb7c6f8a75afe674f6f71757a6f0
+          git rev-parse 'HEAD^{tree}'
+          test "$(git rev-parse 'HEAD^{tree}')" = 6060497558d348b2bde11486ef7e119d4b27dae3
+          cargo --version
+          rustc --version
+      - name: Workflow, style and formatting
+        run: |
+          set -euo pipefail
+          python3 scripts/audit-github-actions.py
+          git fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git ef0df62560122d4ef249d6f6fd3b1fc175da6dfe
+          dir=$(mktemp -d)
+          git archive ef0df62560122d4ef249d6f6fd3b1fc175da6dfe | tar -x -C "$dir"
+          scan=tools/fp-conformance/fp_conformance.py
+          (cd "$dir" && python3 "$scan" . --write-budget "$RUNNER_TEMP/b.json" > "$RUNNER_TEMP/base")
+          python3 "$dir/$scan" . --budget "$RUNNER_TEMP/b.json" --limit 1
+          cargo fmt --all -- --check
+      - name: Target and feature tests
+        if: always()
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib
+          cargo build --locked --bin zed --bin zed-cargo-vendor
+          sha256sum target/debug/zed
+          bash scripts/check-cargo-targets.sh target/debug/zed
+          python3 scripts/check-cargo-vendor.py target/debug/zed-cargo-vendor
+          python3 scripts/check-cargo-shared-cache.py target/debug/zed-cargo-vendor
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
