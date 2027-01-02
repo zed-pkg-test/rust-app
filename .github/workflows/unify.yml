@@ -1,0 +1,31 @@
+name: Public revision checks
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - run: |
+          git init -q .
+          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 3271566ee84ee331272ed9439ea51f858ad428a9
+          git -C . checkout -q --detach FETCH_HEAD
+          test "$(git -C . rev-parse HEAD)" = 3271566ee84ee331272ed9439ea51f858ad428a9
+          git -C . rev-parse 'HEAD^{tree}'
+          git init -q ../common
+          git -C ../common fetch --quiet --depth=1 https://github.com/atto-lang/atto-common-source.git 00220b69e60e2a28ea254685c59fce1dba91efcc
+          git -C ../common checkout -q --detach FETCH_HEAD
+          test "$(git -C ../common rev-parse HEAD)" = 00220b69e60e2a28ea254685c59fce1dba91efcc
+          git -C ../common rev-parse 'HEAD^{tree}'
+          git init -q ../platform
+          git -C ../platform fetch --quiet --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 1df2f8e02358a052afa13fd44f0c6ac308123288
+          git -C ../platform checkout -q --detach FETCH_HEAD
+          test "$(git -C ../platform rev-parse HEAD)" = 1df2f8e02358a052afa13fd44f0c6ac308123288
+          git -C ../platform rev-parse 'HEAD^{tree}'
+      - run: node ../common/src/library-layers.mjs ../common
+      - run: python3 scripts/audit-github-actions.py
+      - run: cargo fmt --all -- --check
+      - run: cargo build --locked --bin zed
+      - run: cargo test --locked --lib
+      - run: cargo test --locked --test atto_manifests --test attolang_paths_cli
+      - run: node scripts/check-atto-profiles.mjs target/debug/zed ../common/contracts/library-layers-v1.json ../platform
