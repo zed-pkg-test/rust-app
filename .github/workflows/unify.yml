@@ -8,16 +8,15 @@ jobs:
     steps:
       - run: |
           git init -q .
-          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git ec156b62e2433b3e48842bdaf52e286050b17c9d
+          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git e02b855fdc1d776b7d0493da8975f3ef58e65013
           git -C . checkout -q --detach FETCH_HEAD
-          test "$(git -C . rev-parse HEAD)" = ec156b62e2433b3e48842bdaf52e286050b17c9d
+          test "$(git -C . rev-parse HEAD)" = e02b855fdc1d776b7d0493da8975f3ef58e65013
           git -C . rev-parse 'HEAD^{tree}'
       - run: |
           export CARGO_PROFILE_DEV_DEBUG=0
           python3 scripts/audit-github-actions.py
           cargo fmt --all -- --check
-          cargo test --locked --lib
-          cargo test --locked --test atto_manifests --test attolang_paths_cli --test transaction_recovery_cli --test mise_export_api_boundaries
+          cargo test --locked --no-fail-fast --lib --test atto_manifests --test attolang_paths_cli --test transaction_recovery_cli --test mise_export_api_boundaries
       - run: |
           set -euo pipefail
           git fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 0e9b958c2dbb0c79b2266c9c399bb4f6b0d5e6b3
