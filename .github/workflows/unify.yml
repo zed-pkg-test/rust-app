@@ -1,0 +1,30 @@
+name: Public revision checks
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - run: |
+          git init -q .
+          git -C . fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.graal.git d054972bb6b4c6761fac10586dc69231accbf79a
+          git -C . checkout -q --detach FETCH_HEAD
+          test "$(git -C . rev-parse HEAD)" = d054972bb6b4c6761fac10586dc69231accbf79a
+          git -C . rev-parse 'HEAD^{tree}'
+          git init -q ../java
+          git -C ../java fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.java.git d11db7373af48998261b2f917516d46f2119f6ce
+          git -C ../java checkout -q --detach FETCH_HEAD
+          test "$(git -C ../java rev-parse HEAD)" = d11db7373af48998261b2f917516d46f2119f6ce
+          git -C ../java rev-parse 'HEAD^{tree}'
+          cmp src/main/java/dev/oreslang/config/PackageFolder.java ../java/src/main/java/dev/oreslang/config/PackageFolder.java
+          cmp src/main/java/dev/oreslang/config/OresProjectConfig.java ../java/src/main/java/dev/oreslang/config/OresProjectConfig.java
+          cmp src/main/java/dev/oreslang/config/PackageLock.java ../java/src/main/java/dev/oreslang/config/PackageLock.java
+          cmp src/main/java/dev/oreslang/config/PackageGraph.java ../java/src/main/java/dev/oreslang/config/PackageGraph.java
+          cmp src/test/java/dev/oreslang/config/PackageGraphTest.java ../java/src/test/java/dev/oreslang/config/PackageGraphTest.java
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+      - run: mvn -B -ntp -Dtest=PackageGraphTest,PackageImportTest,CoreStdLibraryProfileAdmissionTest test
+      - run: cd ../java && mvn -B -ntp -Dtest=PackageGraphTest,PackageImportTest,CoreStdLibraryProfileAdmissionTest test
