@@ -8,9 +8,9 @@ jobs:
     steps:
       - run: |
           git init -q .
-          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 98be69ce4dc3b2fcd939bc0cd1e8d986e298252f
+          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 134bf727b75a4e1fea455a7f433f0a761bc830ae
           git -C . checkout -q --detach FETCH_HEAD
-          test "$(git -C . rev-parse HEAD)" = 98be69ce4dc3b2fcd939bc0cd1e8d986e298252f
+          test "$(git -C . rev-parse HEAD)" = 134bf727b75a4e1fea455a7f433f0a761bc830ae
           git -C . rev-parse 'HEAD^{tree}'
           echo CARGO_PROFILE_DEV_DEBUG=0 >> "$GITHUB_ENV"
           echo ZED_PKG_INTERACTIVE=false >> "$GITHUB_ENV"
@@ -32,6 +32,7 @@ jobs:
           (cd "$dir" && python3 "$scan" . --write-budget "$RUNNER_TEMP/b.json" > "$RUNNER_TEMP/base")
           python3 "$dir/$scan" . --budget "$RUNNER_TEMP/b.json" --limit 1
       - name: Native installers and npm interoperability
+        if: always()
         run: |
           set -euo pipefail
           node --version
