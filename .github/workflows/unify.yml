@@ -1,0 +1,59 @@
+name: Verify public npm override revision
+on: pull_request
+permissions: {}
+concurrency:
+  group: zed-npm-override-661
+  cancel-in-progress: true
+jobs:
+  npm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      ZED_PKG_INTERACTIVE: "false"
+    steps:
+      - name: Check out the exact public source tree
+        run: |
+          set -euo pipefail
+          git init -q .
+          git fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git fefe3a05311fbb7af8f78fa20585c370ee8ba11c ef0df62560122d4ef249d6f6fd3b1fc175da6dfe
+          git checkout -q --detach fefe3a05311fbb7af8f78fa20585c370ee8ba11c
+          test "$(git rev-parse HEAD)" = fefe3a05311fbb7af8f78fa20585c370ee8ba11c
+          git rev-parse 'HEAD^{tree}'
+          test "$(git rev-parse 'HEAD^{tree}')" = bfd82d321dface59a519c76e91420ea2605e6e5f
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Verify formatting, workflow policy and functional style
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+          python3 scripts/audit-github-actions.py
+          dir=$(mktemp -d)
+          git archive ef0df62560122d4ef249d6f6fd3b1fc175da6dfe | tar -x -C "$dir"
+          scan=tools/fp-conformance/fp_conformance.py
+          (cd "$dir" && python3 "$scan" . --write-budget "$RUNNER_TEMP/b.json" > "$RUNNER_TEMP/base")
+          python3 "$dir/$scan" . --budget "$RUNNER_TEMP/b.json" --limit 1
+      - name: Run library tests
+        run: cargo test --locked --lib
+      - name: Exercise Zed and npm in both directions
+        if: always()
+        run: |
+          set -euo pipefail
+          node --version
+          npm --version
+          cargo build --locked --bin zed --bin zed-npm-ci
+          sha256sum target/debug/zed target/debug/zed-npm-ci
+          bash scripts/check-npm-overrides.sh target/debug/zed
+      - name: Check offline locks, spurious overrides, workspaces and cache
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 scripts/check-npm-graph.py target/debug/zed-npm-ci
+          python3 scripts/check-npm-ci.py target/debug/zed-npm-ci
+          python3 scripts/check-npm-shared-cache.py target/debug/zed
+          bash scripts/check-npm-workspaces.sh
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
