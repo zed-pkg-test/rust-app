@@ -8,9 +8,9 @@ jobs:
     steps:
       - run: |
           git init -q .
-          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git e37eb70504dd353b8f5493dd464d4785a8925d6b
+          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git adfe2a2b4ac26386f8cc3b18b6a10353301f939e
           git -C . checkout -q --detach FETCH_HEAD
-          test "$(git -C . rev-parse HEAD)" = e37eb70504dd353b8f5493dd464d4785a8925d6b
+          test "$(git -C . rev-parse HEAD)" = adfe2a2b4ac26386f8cc3b18b6a10353301f939e
           git -C . rev-parse 'HEAD^{tree}'
       - run: |
           git init -q ../compiler
@@ -66,6 +66,13 @@ jobs:
             "$zed" --registry "file://$work/registry" --home "$work/home" install --frozen --install-mode copy
           }
           restore
+          archive=$(find "$work/home/cache" -name '*.tar.gz' -print -quit)
+          test -n "$archive"
+          cp "$archive" "$work/clean"
+          printf 'tampered' >> "$archive"
+          if restore > "$work/cache-rejection" 2>&1; then exit 1; fi
+          grep -F 'Atto cache mismatch' "$work/cache-rejection"
+          cp "$work/clean" "$archive"
           names=(base middle root)
           for i in 0 1 2; do
             for member in main.atto .zpkg.toml; do
