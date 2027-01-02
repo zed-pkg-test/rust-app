@@ -1,0 +1,56 @@
+name: Public revision checks
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - run: |
+          git init -q .
+          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 8e87ff6db78a5a0f19c2f4bdcaabe69588ab164f
+          git -C . checkout -q --detach FETCH_HEAD
+          test "$(git -C . rev-parse HEAD)" = 8e87ff6db78a5a0f19c2f4bdcaabe69588ab164f
+          git -C . rev-parse 'HEAD^{tree}'
+      - run: |
+          export CARGO_PROFILE_DEV_DEBUG=0
+          python3 scripts/audit-github-actions.py
+          cargo fmt --all -- --check
+          cargo test --locked --no-fail-fast --lib --test atto_manifests --test attolang_paths_cli --test transaction_recovery_cli --test mise_export_api_boundaries
+      - run: |
+          set -euo pipefail
+          git fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git bb6d2ec429142bfa52d3d7b66c4959f2b94e925f
+          dir=$(mktemp -d)
+          git archive bb6d2ec429142bfa52d3d7b66c4959f2b94e925f | tar -x -C "$dir"
+          scan=tools/fp-conformance/fp_conformance.py
+          (cd "$dir" && python3 "$scan" . --write-budget "$RUNNER_TEMP/b.json" > "$RUNNER_TEMP/base")
+          python3 "$dir/$scan" . --budget "$RUNNER_TEMP/b.json" --limit 1
+      - run: |
+          git init -q ../atto-java
+          git -C ../atto-java fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.java.git d11db7373af48998261b2f917516d46f2119f6ce
+          git -C ../atto-java checkout -q --detach FETCH_HEAD
+          test "$(git -C ../atto-java rev-parse HEAD)" = d11db7373af48998261b2f917516d46f2119f6ce
+          git -C ../atto-java rev-parse 'HEAD^{tree}'
+          git init -q ../atto-graal
+          git -C ../atto-graal fetch --quiet --depth=1 https://github.com/atto-lang/atto-source.graal.git 052adb6e50f554d32573e91917634880bd25e275
+          git -C ../atto-graal checkout -q --detach FETCH_HEAD
+          test "$(git -C ../atto-graal rev-parse HEAD)" = 052adb6e50f554d32573e91917634880bd25e275
+          git -C ../atto-graal rev-parse 'HEAD^{tree}'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+      - run: |
+          set -euo pipefail
+          for backend in java graal; do
+            (cd ../atto-$backend && mvn -B -ntp -Dtest=PackageGraphTest,PackageImportTest,ProjectManifestImportTest,CoreStdLibraryProfileAdmissionTest test dependency:build-classpath -Dmdep.outputFile=target/zed.classpath)
+          done
+          export CARGO_PROFILE_DEV_DEBUG=0
+          cargo build --locked --bin zed
+          backend_classpath() {
+            local root
+            root=$(realpath "../atto-$1")
+            printf '%s/target/classes:%s' "$root" "$(cat "$root/target/zed.classpath")"
+          }
+          python3 scripts/check-atto-owners.py target/debug/zed "$(backend_classpath java)" "$(backend_classpath graal)"
+          bash scripts/check-atto-shared-lock.sh target/debug/zed "$(backend_classpath java)" "$(backend_classpath graal)"
