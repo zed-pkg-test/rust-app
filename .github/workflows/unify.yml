@@ -8,21 +8,93 @@ jobs:
     steps:
       - run: |
           git init -q .
-          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git fadcbfd96bfa9f3a57e26a8280c171a859ac4669
+          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git f0f233dd63c63b5ded09e597e8606ad3da0d5bac
           git -C . checkout -q --detach FETCH_HEAD
-          test "$(git -C . rev-parse HEAD)" = fadcbfd96bfa9f3a57e26a8280c171a859ac4669
+          test "$(git -C . rev-parse HEAD)" = f0f233dd63c63b5ded09e597e8606ad3da0d5bac
           git -C . rev-parse 'HEAD^{tree}'
+      - run: |
+          git init -q ../compiler
+          git -C ../compiler fetch --depth=1 https://github.com/atto-lang/atto-source.rs.git 8adeab1b369ceff78fb2b0c8ca19dd25ef771498
+          git -C ../compiler checkout --detach FETCH_HEAD
+          git init -q ../formal
+          git -C ../formal fetch --depth=1 https://github.com/atto-lang/atto-formal-verification.git c291785543b61d6fc0f1e59db805e990b870c2d2
+          git -C ../formal checkout --detach FETCH_HEAD
+          cd ..
+          set -euo pipefail
+          work="$RUNNER_TEMP/atto"
+          mkdir "$work"
+          export ATTO_LOAN_CHECKER="$work/check-loan"
+          export ATTO_ZED_EXPORT_FIXTURE="$work/policy"
+          cc -std=c11 -Wall -Wextra -Werror -O2 formal/experiments/verify_loan_v1.c -o "$ATTO_LOAN_CHECKER"
+          cargo build --offline --manifest-path compiler/Cargo.toml --lib --target-dir "$work/target"
+          flags=(--edition=2021 --cfg atto_loan_replay --cfg atto_c_loan_replay --extern "atto_compiler=$work/target/debug/libatto_compiler.rlib")
+          rustc "${flags[@]}" --test formal/experiments/verify_zed_v0.rs -o "$work/generate"
+          "$work/generate" --exact tests::offline_snapshot --nocapture
+          rustc "${flags[@]}" formal/experiments/verify_zed_v0.rs -o "$work/policy/verify-zed-both"
+          "$work/policy/verify-zed-both" "$work/policy" "$work/policy/proof.apb" 7 wasm32-shared-class-loan-v1
       - run: |
           export CARGO_PROFILE_DEV_DEBUG=0
           python3 scripts/audit-github-actions.py
           cargo fmt --all -- --check
           cargo test --locked --lib
-          cargo test --locked --test atto_manifests --test attolang_paths_cli --test transaction_recovery_cli --test mise_export_api_boundaries
+          cargo test --locked --test attolang_paths_cli --test atto_manifests --test transaction_recovery_cli --test mise_export_api_boundaries
+          set -euo pipefail
+          work="$RUNNER_TEMP/atto"
+          export ZED_ATTO_RECEIPT_DIR="$work/policy"
+          export ZED_PKG_INTERACTIVE=false
+          cargo build --locked --bin zed
+          zed="$PWD/target/debug/zed"
+          mkdir -p "$work/home/cache" "$work/project" "$work/registry"
+          cd "$work/project"
+          cat > .zpkg.toml <<'MANIFEST'
+          [package]
+          org = "example"
+          name = "consumer"
+          version = "1.0.0"
+          [package.repository]
+          vcs = "git"
+          url = "https://github.com/example/consumer"
+          [dependencies]
+          "example/root" = "=1.2.3"
+          MANIFEST
+          policy="$ZED_ATTO_RECEIPT_DIR"
+          cp "$policy/.zpkg.lock" .
+          for archive in "$policy"/*.tar.gz; do
+            sha=$(sha256sum "$archive" | cut -d' ' -f1)
+            cp "$archive" "$work/home/cache/$sha.tar.gz"
+          done
+          restore() {
+            "$zed" --registry "file://$work/registry" --home "$work/home" install --frozen --install-mode copy
+          }
+          restore
+          archive=$(find "$work/home/cache" -name '*.tar.gz' -print -quit)
+          test -n "$archive"
+          cp "$archive" "$work/clean"
+          printf 'tampered' >> "$archive"
+          if restore > "$work/cache-rejection" 2>&1; then exit 1; fi
+          grep -F 'Atto cache mismatch' "$work/cache-rejection"
+          cp "$work/clean" "$archive"
+          names=(base middle root)
+          for i in 0 1 2; do
+            for member in main.atto .zpkg.toml; do
+              tar -xOzf "$policy/$i.tar.gz" "$member" | cmp - "zed_modules/example/${names[i]}/$member"
+            done
+          done
+          mv zed_modules "$work/first"
+          cp "$policy/0.mir" "$work/original"
+          printf 'extra\n' >> "$policy/0.mir"
+          if restore > "$work/rejection" 2>&1; then exit 1; fi
+          cat "$work/rejection"
+          grep -F 'Atto combined receipt replay failed' "$work/rejection"
+          test ! -e zed_modules/example/root/main.atto
+          cp "$work/original" "$policy/0.mir"
+          restore
+          cmp "$work/first/example/base/main.atto" zed_modules/example/base/main.atto
       - run: |
           set -euo pipefail
-          git fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 419d0971b8e422daec5c69e1327dfb2f124913fc
+          git fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 933cdb51d13b161f5610749726eb3b22d2f9931b
           dir=$(mktemp -d)
-          git archive 419d0971b8e422daec5c69e1327dfb2f124913fc | tar -x -C "$dir"
+          git archive 933cdb51d13b161f5610749726eb3b22d2f9931b | tar -x -C "$dir"
           scan=tools/fp-conformance/fp_conformance.py
           (cd "$dir" && python3 "$scan" . --write-budget "$RUNNER_TEMP/b.json" > "$RUNNER_TEMP/base")
           python3 "$dir/$scan" . --budget "$RUNNER_TEMP/b.json" --limit 1
