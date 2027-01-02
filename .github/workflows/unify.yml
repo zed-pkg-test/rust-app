@@ -1,0 +1,81 @@
+name: Public revision checks
+on: pull_request
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - run: |
+          git init -q .
+          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 39155ca541b3d09fa98b5ed586a1f830efb29c3e
+          git -C . checkout -q --detach FETCH_HEAD
+          test "$(git -C . rev-parse HEAD)" = 39155ca541b3d09fa98b5ed586a1f830efb29c3e
+          git -C . rev-parse 'HEAD^{tree}'
+          git init -q .roundtrip-harness
+          git -C .roundtrip-harness fetch --quiet --depth=1 https://github.com/zed-pkg/zed-e2e.git 44e8370bf64f1d0058484dd29e6b26d0d2add791
+          git -C .roundtrip-harness checkout -q --detach FETCH_HEAD
+          test "$(git -C .roundtrip-harness rev-parse HEAD)" = 44e8370bf64f1d0058484dd29e6b26d0d2add791
+          echo "ERL_FLAGS=+S 2:2" >> "$GITHUB_ENV"
+          echo CARGO_PROFILE_DEV_DEBUG=0 >> "$GITHUB_ENV"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+        with:
+          otp-version: '27.3.4.1'
+          elixir-version: '1.18.4'
+      - name: Prepare toolchains and verify release downloads
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y mercurial python3-venv
+          cd "$RUNNER_TEMP"
+          python3 -m venv consumer-env
+          consumer-env/bin/python -m pip install setuptools wheel
+          mkdir consumer-bin
+          npm install --prefix consumer-tools --ignore-scripts pnpm@10.28.0
+          curl -fsSL --retry 2 --max-time 90 https://github.com/jj-vcs/jj/releases/download/v0.48.0/jj-v0.48.0-x86_64-unknown-linux-musl.tar.gz -o jj.tar.gz
+          echo '8b9f6a597d9c06a6e12cc4462438ce0b19c8bf493344423f8d66a099601ffd2e  jj.tar.gz' | sha256sum -c -
+          tar xzf jj.tar.gz -C consumer-bin ./jj
+          curl -fsSL --retry 2 --max-time 90 https://github.com/gleam-lang/gleam/releases/download/v1.20.0/gleam-v1.20.0-x86_64-unknown-linux-musl.tar.gz -o gleam.tar.gz
+          echo 'e956f644dc0417c96bd4c950e76923b688c095966c44fc1a32444a93e96bf786  gleam.tar.gz' | sha256sum -c -
+          tar xzf gleam.tar.gz -C consumer-bin gleam
+          printf '%s\n' "$PWD/consumer-bin" "$PWD/consumer-env/bin" "$PWD/consumer-tools/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: |
+          export CARGO_PROFILE_DEV_DEBUG=0
+          python3 scripts/audit-github-actions.py
+          cargo fmt --all -- --check
+          cargo test --locked --no-fail-fast --lib --test atto_foreign --test atto_manifests --test attolang_paths_cli --test transaction_recovery_cli --test mise_export_api_boundaries
+      - run: |
+          set -euo pipefail
+          git fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 1579418f732af863c76ef44c7e94a8c429ba218d
+          dir=$(mktemp -d)
+          git archive 1579418f732af863c76ef44c7e94a8c429ba218d | tar -x -C "$dir"
+          scan=tools/fp-conformance/fp_conformance.py
+          (cd "$dir" && python3 "$scan" . --write-budget "$RUNNER_TEMP/b.json" > "$RUNNER_TEMP/base")
+          python3 "$dir/$scan" . --budget "$RUNNER_TEMP/b.json" --limit 1
+      - run: cargo build --locked --bin zed
+      - name: Publish, reinstall and execute every lane
+        run: |
+          set -euo pipefail
+          export RUSTUP_HOME="$(rustup show home)" CARGO_HOME="$HOME/.cargo" ZED_BIN="$PWD/target/debug/zed"
+          failed=0
+          timeout 120 bash tests/vcs-publish-roundtrip.sh || failed=1
+          for lane in cargo maven pip npm pnpm elixir gleam; do
+            echo "::group::$lane"
+            timeout 300 bash tests/native-consumers.sh "$lane" || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
+      - name: Install verified Zed release and exercise isolated publish and restore
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 --max-time 90 https://github.com/zed-pkg/zed-cli/releases/download/v0.3.0/zed-x86_64-unknown-linux-gnu.tar.gz -o zed.tar.gz
+          echo 'f87576bc289e43ed647902527e7be70566445d2f1fd11249f067ab35547d4b8a  zed.tar.gz' | sha256sum -c -
+          tar -xzf zed.tar.gz zed
+          cd "$GITHUB_WORKSPACE"
+          ZED_BIN="$RUNNER_TEMP/zed" bash .roundtrip-harness/suites/cli/repository-roundtrip.sh '.zpkg.toml'
