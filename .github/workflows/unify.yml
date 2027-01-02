@@ -8,9 +8,9 @@ jobs:
     steps:
       - run: |
           git init -q .
-          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git 6030ef29657b3833f1792cba745556ce23d4c47a
+          git -C . fetch --quiet --depth=1 https://github.com/zed-pkg/zed-cli.git d6de869b239216056a4491dc59dfffa6fceb4960
           git -C . checkout -q --detach FETCH_HEAD
-          test "$(git -C . rev-parse HEAD)" = 6030ef29657b3833f1792cba745556ce23d4c47a
+          test "$(git -C . rev-parse HEAD)" = d6de869b239216056a4491dc59dfffa6fceb4960
           git -C . rev-parse 'HEAD^{tree}'
           echo CARGO_PROFILE_DEV_DEBUG=0 >> "$GITHUB_ENV"
           echo ZED_PKG_INTERACTIVE=false >> "$GITHUB_ENV"
